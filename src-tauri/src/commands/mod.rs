@@ -5,15 +5,15 @@ use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
-    AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, HistoryEntry, ListeningActivity,
-    PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState,
-    SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
+    AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
+    ListeningActivity, PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow,
+    QueueState, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, apply_global_shortcuts_best_effort, GlobalShortcutsConfig,
     SETTING_GLOBAL_SHORTCUTS,
 };
-use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
+use crate::system::{self, ResourceUsage, SystemManager, SETTING_ECO_TRAY};
 use chrono::Datelike;
 use serde::Serialize;
 use std::sync::Arc;
@@ -1386,4 +1386,77 @@ pub async fn get_listening_activity(
         daily,
         items: merged,
     })
+}
+
+#[tauri::command]
+pub fn get_resource_usage() -> ResourceUsage {
+    system::get_resource_usage()
+}
+
+#[tauri::command]
+pub async fn get_top_tracks_month(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> Result<Vec<TrackItem>, String> {
+    let max = limit.unwrap_or(10).clamp(1, 30);
+    if let Ok(tracks) = state.spotify.get_top_tracks("short_term", max).await {
+        if !tracks.is_empty() {
+            return Ok(tracks);
+        }
+    }
+
+    // Fallback: top played tracks from local SQLite listening history
+    let raw_history = state.cache.get_play_history(250);
+    let mut counts: std::collections::HashMap<String, (TrackItem, usize)> =
+        std::collections::HashMap::new();
+    for (json, _) in raw_history {
+        if let Ok(track) = serde_json::from_str::<TrackItem>(&json) {
+            let entry = counts
+                .entry(track.uri.clone())
+                .or_insert_with(|| (track, 0));
+            entry.1 += 1;
+        }
+    }
+    let mut ranked: Vec<(TrackItem, usize)> = counts.into_values().collect();
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
+    Ok(ranked
+        .into_iter()
+        .take(max as usize)
+        .map(|(t, _)| t)
+        .collect())
+}
+
+#[tauri::command]
+pub async fn get_followed_artists(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+) -> Result<Vec<ArtistSummary>, String> {
+    let max = limit.unwrap_or(20).clamp(1, 50);
+    Ok(state
+        .spotify
+        .get_followed_artists(max)
+        .await
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn get_friend_activity(
+    state: State<'_, AppState>,
+) -> Result<FriendActivityResponse, String> {
+    match state.audio.fetch_spclient_friend_activity().await {
+        Ok(items) => {
+            let note = if items.is_empty() {
+                Some("Spotify'da dinleme etkinliğini paylaşan takip ettiğin arkadaş bulunamadı.".to_string())
+            } else {
+                None
+            };
+            Ok(FriendActivityResponse { items, note })
+        }
+        Err(err) => Ok(FriendActivityResponse {
+            items: Vec::new(),
+            note: Some(format!(
+                "Arkadaş etkinliği Spotify tarafından sınırlandırıldı veya henüz erişilemiyor ({err})."
+            )),
+        }),
+    }
 }

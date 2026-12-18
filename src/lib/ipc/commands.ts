@@ -744,3 +744,62 @@ export async function getListeningActivity(): Promise<ListeningActivity> {
   }
   return invoke<ListeningActivity>("get_listening_activity");
 }
+
+export interface ResourceUsage {
+  coreRamMb: number;
+  uiRamMb: number;
+  totalRamMb: number;
+  processCount: number;
+  onBattery: boolean;
+  powerLabel: string;
+}
+
+export interface FriendActivityItem {
+  timestampMs: number;
+  userName: string;
+  userUri: string;
+  userImageUrl: string | null;
+  trackName: string;
+  trackUri: string;
+  trackImageUrl: string | null;
+  artistName: string;
+  artistUri: string | null;
+  albumName: string;
+  albumUri: string | null;
+  contextName: string | null;
+  contextUri: string | null;
+}
+
+export interface FriendActivityResponse {
+  items: FriendActivityItem[];
+  note: string | null;
+}
+
+export async function getResourceUsage(): Promise<ResourceUsage> {
+  if (!isTauriRuntime()) {
+    return {
+      coreRamMb: 15,
+      uiRamMb: 125,
+      totalRamMb: 140,
+      processCount: 6,
+      onBattery: false,
+      powerLabel: "Çok Düşük Tüketim",
+    };
+  }
+  return invoke<ResourceUsage>("get_resource_usage");
+}
+
+export async function getTopTracksMonth(limit = 10): Promise<TrackItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TrackItem[]>("get_top_tracks_month", { limit });
+}
+
+export async function getFollowedArtists(limit = 20): Promise<ArtistSummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<ArtistSummary[]>("get_followed_artists", { limit });
+}
+
+export async function getFriendActivity(): Promise<FriendActivityResponse> {
+  if (!isTauriRuntime()) return { items: [], note: null };
+  return invoke<FriendActivityResponse>("get_friend_activity");
+}

@@ -3,7 +3,7 @@ import { setUiZoom, type CoverTint } from "../ipc/commands";
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
 export type ThemeMode = "dark" | "light";
-export type RightPaneMode = "info" | "queue";
+export type RightPaneMode = "info" | "queue" | "friends";
 
 export const UI_SCALE_PRESETS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
 const DEFAULT_UI_SCALE = 1.1;

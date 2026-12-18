@@ -157,6 +157,10 @@ pub fn run() {
             commands::set_audio_quality,
             commands::get_top_artists_month,
             commands::get_listening_activity,
+            commands::get_resource_usage,
+            commands::get_top_tracks_month,
+            commands::get_followed_artists,
+            commands::get_friend_activity,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

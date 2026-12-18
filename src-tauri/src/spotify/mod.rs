@@ -754,6 +754,48 @@ impl SpotifyClient {
         Ok(items)
     }
 
+    pub async fn get_top_tracks(
+        &self,
+        time_range: &str,
+        limit: u32,
+    ) -> Result<Vec<TrackItem>, SpotifyError> {
+        let range = match time_range {
+            "short_term" | "medium_term" | "long_term" => time_range,
+            _ => "short_term",
+        };
+        let cache_key = format!("top_tracks:{range}:{limit}");
+        if let Ok(Some(cached)) = self.cache.get_cached_json::<Vec<TrackItem>>(&cache_key) {
+            return Ok(cached);
+        }
+
+        let path = format!(
+            "/me/top/tracks?time_range={range}&limit={}",
+            limit.clamp(1, 30)
+        );
+        let raw: RawPaging<RawTrack> = self.get_json(&path).await?;
+        let items: Vec<TrackItem> = raw.items.into_iter().map(RawTrack::into_track_item).collect();
+        let _ = self.cache.set_cached_json(&cache_key, &items, 1800);
+        Ok(items)
+    }
+
+    pub async fn get_followed_artists(&self, limit: u32) -> Result<Vec<ArtistSummary>, SpotifyError> {
+        let cache_key = format!("followed_artists:{limit}");
+        if let Ok(Some(cached)) = self.cache.get_cached_json::<Vec<ArtistSummary>>(&cache_key) {
+            return Ok(cached);
+        }
+
+        let path = format!("/me/following?type=artist&limit={}", limit.clamp(1, 50));
+        let raw: RawFollowedArtistsResponse = self.get_json(&path).await?;
+        let items: Vec<ArtistSummary> = raw
+            .artists
+            .items
+            .into_iter()
+            .map(RawArtistFull::into_summary)
+            .collect();
+        let _ = self.cache.set_cached_json(&cache_key, &items, 1800);
+        Ok(items)
+    }
+
     pub async fn get_recently_played(&self, limit: u32) -> Result<Vec<HistoryEntry>, SpotifyError> {
         let cache_key = format!("recently_played:{limit}");
         if let Ok(Some(cached)) = self.cache.get_cached_json::<Vec<HistoryEntry>>(&cache_key) {
@@ -1144,6 +1186,36 @@ impl RawEpisode {
             image_url: pick_smallest_image(self.images.as_deref()),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendActivityItem {
+    pub timestamp_ms: i64,
+    pub user_name: String,
+    pub user_uri: String,
+    pub user_image_url: Option<String>,
+    pub track_name: String,
+    pub track_uri: String,
+    pub track_image_url: Option<String>,
+    pub artist_name: String,
+    pub artist_uri: Option<String>,
+    pub album_name: String,
+    pub album_uri: Option<String>,
+    pub context_name: Option<String>,
+    pub context_uri: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendActivityResponse {
+    pub items: Vec<FriendActivityItem>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawFollowedArtistsResponse {
+    artists: RawPaging<RawArtistFull>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

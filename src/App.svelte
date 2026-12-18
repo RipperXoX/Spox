@@ -7,10 +7,11 @@
   import LyricsView from "./lib/components/LyricsView.svelte";
   import HomeView from "./lib/components/HomeView.svelte";
   import ActivityView from "./lib/components/ActivityView.svelte";
+  import ProfileView from "./lib/components/ProfileView.svelte";
+  import SettingsView from "./lib/components/SettingsView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
+  import FriendActivityPanel from "./lib/components/FriendActivityPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
-  import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
-  import GlobalShortcutsPanel from "./lib/components/GlobalShortcutsPanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
   import SearchView from "./lib/components/SearchView.svelte";
   import ArtistView from "./lib/components/ArtistView.svelte";
@@ -18,7 +19,7 @@
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
-  import { appState, UI_SCALE_PRESETS, type LayoutProfile } from "./lib/stores/app.svelte";
+  import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
@@ -489,6 +490,7 @@
     if (kind === "home") return "home";
     if (kind === "liked") return "heart";
     if (kind === "activity") return "activity";
+    if (kind === "profile") return "user";
     if (kind === "search") return "search";
     if (kind === "podcasts") return "podcast";
     if (kind === "settings") return "settings";
@@ -520,6 +522,7 @@
             { id: "home", title: "Ana Sayfa", kind: "home" as const },
             { id: "liked", title: "Beğenilenler", kind: "liked" as const },
             { id: "activity", title: "Etkinlik", kind: "activity" as const },
+            { id: "profile", title: "Profil", kind: "profile" as const },
             { id: "search", title: "Keşfet & Ara", kind: "search" as const },
             { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
             { id: "settings", title: "Ayarlar", kind: "settings" as const },
@@ -880,322 +883,28 @@
           <PodcastsView />
         {:else if tabsStore.activeTab?.kind === "activity"}
           <ActivityView />
+        {:else if tabsStore.activeTab?.kind === "profile"}
+          <ProfileView />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
           <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}
           <SearchView />
         {:else if tabsStore.activeTab?.kind === "settings"}
-          <div class="min-h-0 flex-1 overflow-y-auto">
-            <div class="mx-auto w-full max-w-xl space-y-6 pb-4">
-            <div>
-              <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Ayarlar</h1>
-              <p class="mt-0.5 text-xs text-[#7d828e]">Görünüm, ses motoru ve önbellek tercihleri.</p>
-            </div>
-
-            <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.05]">
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Yerleşim Profili</div>
-                  <div class="text-[11.5px] text-[#787d89]">Kenar çubuğu ve içerik yoğunluğunu seç.</div>
-                </div>
-                <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
-                  {#each layouts as item (item.id)}
-                    <button
-                      type="button"
-                      onclick={() => appState.setLayout(item.id)}
-                      class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.layout === item.id
-                        ? 'bg-[#25272e] text-[#eceef2]'
-                        : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                    >
-                      {item.label}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Tema</div>
-                  <div class="text-[11.5px] text-[#787d89]">Soft koyu veya göz yormayan açık görünüm.</div>
-                </div>
-                <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
-                  <button
-                    type="button"
-                    onclick={() => appState.setTheme("dark")}
-                    class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.theme === 'dark'
-                      ? 'bg-[#25272e] text-[#eceef2]'
-                      : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                  >
-                    Koyu
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => appState.setTheme("light")}
-                    class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.theme === 'light'
-                      ? 'bg-[#25272e] text-[#eceef2]'
-                      : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                  >
-                    Açık
-                  </button>
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Arayüz Ölçeği (Zoom)</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    Tüm yazı, simge ve panelleri ölçekler (Ctrl + / Ctrl - / Ctrl 0).
-                  </div>
-                </div>
-                <div class="flex flex-wrap justify-end gap-1 rounded-xl bg-[#111214] p-1">
-                  {#each UI_SCALE_PRESETS as scale (scale)}
-                    {@const activeScale = Math.abs(appState.uiScale - scale) < 0.02}
-                    <button
-                      type="button"
-                      onclick={() => appState.setUiScale(scale)}
-                      class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {activeScale
-                        ? 'bg-[#25272e] text-[#eceef2]'
-                        : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                    >
-                      %{Math.round(scale * 100)}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Sözler Ses Akışı Arka Planı</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    Şarkı sözleri ekranında çalan müziğe duyarlı yumuşak dalga akışı gösterir (Eco'da kapalı).
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onclick={() => appState.toggleLyricsVisualizer()}
-                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {appState.lyricsVisualizerEnabled
-                    ? 'bg-white/[0.1] text-[#eceef2]'
-                    : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.08]'}"
-                >
-                  {appState.lyricsVisualizerEnabled ? "Açık" : "Kapalı"}
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Yumuşak Kapak Tonu</div>
-                  <div class="text-[11.5px] text-[#787d89]">Çalan albüm kapağından hafif üst ton üretir (Eco'da kapalı).</div>
-                </div>
-                <button
-                  type="button"
-                  onclick={() => appState.toggleAmbientTint()}
-                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {appState.ambientTintEnabled
-                    ? 'bg-white/[0.1] text-[#eceef2]'
-                    : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.08]'}"
-                >
-                  {appState.ambientTintEnabled ? "Açık" : "Kapalı"}
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Eco Tray Mode (Tepside Uyutma)</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    Pencere kapatıldığında WebView kapatılır; müzik arka planda ~15-25 MB RAM ile çalmaya devam eder.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onclick={handleToggleEcoTray}
-                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {ecoTrayEnabled
-                    ? 'bg-[#252822] text-[#b8d4a3]'
-                    : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1]'}"
-                >
-                  {ecoTrayEnabled ? "Açık" : "Kapalı"}
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Eco / Güç Tasarrufu Modu</div>
-                  <div class="text-[11.5px] text-[#787d89]">Animasyonları ve arka plan yoklamasını azaltır.</div>
-                </div>
-                <button
-                  type="button"
-                  onclick={() => appState.toggleEcoMode()}
-                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {appState.ecoMode
-                    ? 'bg-[#252822] text-[#b8d4a3]'
-                    : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1]'}"
-                >
-                  {appState.ecoMode ? "Açık" : "Kapalı"}
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Discord Rich Presence</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    Çalan parçayı Discord profilinde gösterir (Discord kapalıysa 0 CPU).
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onclick={handleToggleDiscordRpc}
-                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {discordRpcEnabled
-                    ? 'bg-[#252822] text-[#b8d4a3]'
-                    : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1]'}"
-                >
-                  {discordRpcEnabled ? "Açık" : "Kapalı"}
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Yerel Önbellek (SQLite + 250 MB LRU Kapak)</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    {spotifyStore.cacheStats?.cachedEntries ?? 0} kayıt ({formatBytes(
-                      spotifyStore.cacheStats?.dbSizeBytes ?? 0
-                    )}) • {spotifyStore.cacheStats?.coverCount ?? 0} kapak ({formatBytes(
-                      spotifyStore.cacheStats?.coverSizeBytes ?? 0
-                    )})
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onclick={() => spotifyStore.purgeCache()}
-                  class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
-                >
-                  Temizle
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div>
-                  <div class="text-[13px] text-[#eceef2]">Uygulama Güncellemeleri (v{health?.version ?? "0.1.0"})</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    {availableUpdate
-                      ? `Yeni sürüm mevcut: v${availableUpdate.version}`
-                      : "Yeni sürümler GitHub Releases üzerinden otomatik denetlenir."}
-                  </div>
-                </div>
-                {#if availableUpdate}
-                  <button
-                    type="button"
-                    disabled={installingUpdate}
-                    onclick={handleInstallUpdate}
-                    class="rounded-xl bg-[#eceef2] px-3 py-1.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
-                  >
-                    {installingUpdate ? "Kuruluyor..." : `v${availableUpdate.version} Kur`}
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    disabled={checkingUpdate}
-                    onclick={handleCheckForUpdate}
-                    class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
-                  >
-                    {checkingUpdate ? "Denetleniyor..." : "Denetle"}
-                  </button>
-                {/if}
-              </div>
-            </div>
-
-            <EqualizerPanel />
-            <GlobalShortcutsPanel />
-
-            {#if spotifyStore.isAuthenticated}
-              <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.05]">
-                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                  <div>
-                    <div class="text-[13px] text-[#eceef2]">Ses Kalitesi (Akış Bitrate)</div>
-                    <div class="text-[11.5px] text-[#787d89]">
-                      Yerel ses motorunun akış kalitesi (değiştirince motor anında yenilenir).
-                    </div>
-                  </div>
-                  <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
-                    {#each [
-                      { kbps: 96, label: "Düşük (96k)" },
-                      { kbps: 160, label: "Normal (160k)" },
-                      { kbps: 320, label: "Yüksek (320k)" },
-                    ] as q (q.kbps)}
-                      <button
-                        type="button"
-                        disabled={audioQualityBusy}
-                        onclick={() => void handleSetAudioQuality(q.kbps)}
-                        class="rounded-lg px-2.5 py-1 text-[11px] transition-colors disabled:opacity-50 {audioQualityKbps === q.kbps
-                          ? 'bg-[#25272e] text-[#eceef2]'
-                          : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                      >
-                        {q.label}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-
-                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                  <div>
-                    <div class="text-[13px] text-[#eceef2]">Yerel Ses Motoru (librespot)</div>
-                    <div class="text-[11.5px] text-[#787d89]">
-                      {spotifyStore.localEngine?.running
-                        ? "Çalışıyor — resmi Spotify kapalıyken doğrudan çalar."
-                        : "Kapalı (Spotify Premium gerektirir)."}
-                    </div>
-                    {#if spotifyStore.localEngine?.lastError}
-                      <div class="mt-1 text-[11px] text-amber-300/90">{spotifyStore.localEngine.lastError}</div>
-                    {/if}
-                  </div>
-                  <div class="flex gap-1.5">
-                    {#if spotifyStore.localEngine?.running}
-                      <button
-                        type="button"
-                        disabled={spotifyStore.localEngineBusy}
-                        onclick={() => spotifyStore.restartLocalAudio()}
-                        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1] disabled:opacity-50"
-                        title="Kulaklık/hoparlör değiştirdiysen ses çıkışını yenile"
-                      >
-                        Yeniden Başlat
-                      </button>
-                      <button
-                        type="button"
-                        disabled={spotifyStore.localEngineBusy}
-                        onclick={() => spotifyStore.stopLocalAudio()}
-                        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1] disabled:opacity-50"
-                      >
-                        Durdur
-                      </button>
-                    {:else}
-                      <button
-                        type="button"
-                        disabled={spotifyStore.localEngineBusy}
-                        onclick={() => spotifyStore.startLocalAudio()}
-                        class="rounded-xl bg-[#eceef2] px-3 py-1.5 text-xs font-medium text-[#111214] hover:bg-white"
-                      >
-                        Başlat
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                  <div>
-                    <div class="text-[13px] text-[#eceef2]">{spotifyStore.user?.displayName}</div>
-                    <div class="text-[11.5px] text-[#787d89]">
-                      Spotify {spotifyStore.user?.product ?? "hesabı"} bağlı
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onclick={() => spotifyStore.logout()}
-                    class="inline-flex items-center gap-1.5 rounded-xl bg-red-500/10 px-3 py-1.5 text-xs text-red-300 transition-colors hover:bg-red-500/20"
-                  >
-                    <Icon name="logout" size={13} />
-                    <span>Çıkış Yap</span>
-                  </button>
-                </div>
-              </div>
-            {/if}
-            </div>
-          </div>
+          <SettingsView
+            {health}
+            {ecoTrayEnabled}
+            {discordRpcEnabled}
+            {audioQualityKbps}
+            {audioQualityBusy}
+            {availableUpdate}
+            {checkingUpdate}
+            {installingUpdate}
+            onToggleEcoTray={() => void handleToggleEcoTray()}
+            onToggleDiscordRpc={() => void handleToggleDiscordRpc()}
+            onSetAudioQuality={(kbps) => void handleSetAudioQuality(kbps)}
+            onCheckForUpdate={() => void handleCheckForUpdate()}
+            onInstallUpdate={() => void handleInstallUpdate()}
+          />
         {:else}
           <HomeView {health} />
         {/if}
@@ -1220,20 +929,29 @@
                 <button
                   type="button"
                   onclick={() => (appState.rightPaneMode = "info")}
-                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.rightPaneMode === 'info'
-                    ? 'bg-[#22242a] text-[#eceef2]'
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'info'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
-                  Parça Bilgisi
+                  Parça
                 </button>
                 <button
                   type="button"
                   onclick={() => (appState.rightPaneMode = "queue")}
-                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.rightPaneMode === 'queue'
-                    ? 'bg-[#22242a] text-[#eceef2]'
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'queue'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
                   Sıra
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (appState.rightPaneMode = "friends")}
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'friends'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                >
+                  Arkadaşlar
                 </button>
               </div>
             {:else}
@@ -1252,6 +970,8 @@
           {#if split.kind === "now-playing" || split.kind === "lyrics"}
             {#if appState.rightPaneMode === "queue"}
               <QueuePanel />
+            {:else if appState.rightPaneMode === "friends"}
+              <FriendActivityPanel />
             {:else}
               <NowPlayingInfoPanel />
             {/if}

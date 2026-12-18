@@ -6,8 +6,8 @@ pub mod eq;
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::cache::CacheStore;
 use crate::spotify::{
-    AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
-    PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
+    AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, PagedTracks,
+    PlaylistSummary, PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
 };
 use librespot_connect::{
     ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions,
@@ -1532,6 +1532,109 @@ impl LocalAudioEngine {
 
         self.invalidate_liked_cache().await;
         Ok(())
+    }
+
+    /// Fetches Spotify Desktop's live Friend Activity (`presence-view/v1/buddylist`) via internal SpClient.
+    pub async fn fetch_spclient_friend_activity(&self) -> Result<Vec<FriendActivityItem>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::ACCEPT,
+            http::HeaderValue::from_static("application/json"),
+        );
+
+        let bytes = session
+            .spclient()
+            .request(
+                &http::Method::GET,
+                "/presence-view/v1/buddylist",
+                Some(headers),
+                None,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let friends = json
+            .get("friends")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut items: Vec<FriendActivityItem> = friends
+            .into_iter()
+            .filter_map(|f| {
+                let ts = f.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);
+                let user = f.get("user")?;
+                let track = f.get("track")?;
+                let user_name = user.get("name")?.as_str()?.to_string();
+                let user_uri = user
+                    .get("uri")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let user_image_url = user
+                    .get("imageUrl")
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_spotify_image_url);
+                let track_name = track.get("name")?.as_str()?.to_string();
+                let track_uri = track.get("uri")?.as_str()?.to_string();
+                let track_image_url = track
+                    .get("imageUrl")
+                    .and_then(|v| v.as_str())
+                    .and_then(normalize_spotify_image_url);
+                let artist_name = track
+                    .pointer("/artist/name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let artist_uri = track
+                    .pointer("/artist/uri")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+                let album_name = track
+                    .pointer("/album/name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let album_uri = track
+                    .pointer("/album/uri")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+                let context_name = track
+                    .pointer("/context/name")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+                let context_uri = track
+                    .pointer("/context/uri")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string);
+
+                Some(FriendActivityItem {
+                    timestamp_ms: ts,
+                    user_name,
+                    user_uri,
+                    user_image_url,
+                    track_name,
+                    track_uri,
+                    track_image_url,
+                    artist_name,
+                    artist_uri,
+                    album_name,
+                    album_uri,
+                    context_name,
+                    context_uri,
+                })
+            })
+            .collect();
+
+        items.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
+        Ok(items)
     }
 }
 

@@ -467,3 +467,187 @@ pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
 
     Ok(true)
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceUsage {
+    pub core_ram_mb: f64,
+    pub ui_ram_mb: f64,
+    pub total_ram_mb: f64,
+    pub process_count: u32,
+    pub on_battery: bool,
+    pub power_label: String,
+}
+
+/// Measures live RAM usage of Spox's Rust core (`spox.exe`) plus all its WebView2 child processes
+/// in < 1 ms using Win32 Toolhelp + PSAPI (zero external crates, zero subprocess overhead).
+pub fn get_resource_usage() -> ResourceUsage {
+    let on_battery = is_on_battery();
+    let (core_bytes, ui_bytes, count) = measure_process_tree_bytes();
+    let core_mb = (core_bytes as f64) / (1024.0 * 1024.0);
+    let ui_mb = (ui_bytes as f64) / (1024.0 * 1024.0);
+    let total_mb = core_mb + ui_mb;
+    let power_label = if on_battery {
+        "Pil Modu • Çok Düşük Güç".to_string()
+    } else if total_mb < 180.0 {
+        "Çok Düşük Tüketim".to_string()
+    } else if total_mb < 280.0 {
+        "Düşük Tüketim".to_string()
+    } else {
+        "Orta Tüketim (Uzun Liste)".to_string()
+    };
+
+    ResourceUsage {
+        core_ram_mb: (core_mb * 10.0).round() / 10.0,
+        ui_ram_mb: (ui_mb * 10.0).round() / 10.0,
+        total_ram_mb: (total_mb * 10.0).round() / 10.0,
+        process_count: count,
+        on_battery,
+        power_label,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn measure_process_tree_bytes() -> (u64, u64, u32) {
+    use std::collections::{HashMap, HashSet};
+    use std::ffi::c_void;
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    #[repr(C)]
+    struct ProcessMemoryCountersEx {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+        private_usage: usize,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> *mut c_void;
+        fn Process32FirstW(hSnapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(hSnapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut c_void;
+        fn CloseHandle(hObject: *mut c_void) -> i32;
+        fn K32GetProcessMemoryInfo(
+            Process: *mut c_void,
+            ppsmemCounters: *mut ProcessMemoryCountersEx,
+            cb: u32,
+        ) -> i32;
+    }
+
+    let self_pid = std::process::id();
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+            return (0, 0, 1);
+        }
+
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                children_by_parent
+                    .entry(entry.th32_parent_process_id)
+                    .or_default()
+                    .push(entry.th32_process_id);
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+
+        // BFS from self_pid to collect all Spox-owned descendant processes (WebView2 tree).
+        let mut visited = HashSet::new();
+        let mut stack = vec![self_pid];
+        visited.insert(self_pid);
+        let mut ui_pids = Vec::new();
+        while let Some(pid) = stack.pop() {
+            if let Some(kids) = children_by_parent.get(&pid) {
+                for &kid in kids {
+                    if visited.insert(kid) {
+                        ui_pids.push(kid);
+                        stack.push(kid);
+                    }
+                }
+            }
+        }
+
+        let query_private = |pid: u32| -> u64 {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return 0;
+            }
+            let mut counters = ProcessMemoryCountersEx {
+                cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
+                page_fault_count: 0,
+                peak_working_set_size: 0,
+                working_set_size: 0,
+                quota_peak_paged_pool_usage: 0,
+                quota_paged_pool_usage: 0,
+                quota_peak_non_paged_pool_usage: 0,
+                quota_non_paged_pool_usage: 0,
+                pagefile_usage: 0,
+                peak_pagefile_usage: 0,
+                private_usage: 0,
+            };
+            let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+            CloseHandle(handle);
+            if ok != 0 {
+                counters.private_usage as u64
+            } else {
+                0
+            }
+        };
+
+        let core_bytes = query_private(self_pid);
+        let mut ui_bytes = 0u64;
+        for pid in &ui_pids {
+            ui_bytes = ui_bytes.saturating_add(query_private(*pid));
+        }
+
+        (core_bytes, ui_bytes, 1 + ui_pids.len() as u32)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn measure_process_tree_bytes() -> (u64, u64, u32) {
+    (0, 0, 1)
+}

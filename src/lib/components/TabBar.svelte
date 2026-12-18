@@ -500,6 +500,50 @@
 
   <!-- Right actions -->
   <div class="flex shrink-0 items-center gap-1 pr-2">
+    {#if spotifyStore.isAuthenticated}
+      {@const friendsOpen =
+        (tabsStore.splitTab?.kind === "now-playing" || tabsStore.splitTab?.kind === "lyrics") &&
+        appState.rightPaneMode === "friends"}
+      <button
+        type="button"
+        onclick={() => {
+          if (friendsOpen) {
+            tabsStore.toggleSplit();
+          } else {
+            appState.rightPaneMode = "friends";
+            tabsStore.openNowPlayingSplit();
+          }
+        }}
+        class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {friendsOpen
+          ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+          : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+        title="Arkadaş Etkinliği"
+        aria-label="Arkadaş Etkinliği"
+      >
+        <Icon name="users" size={14} />
+      </button>
+
+      <button
+        type="button"
+        onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
+        class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'profile'
+          ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+          : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+        title={spotifyStore.user?.displayName ? `Profil (${spotifyStore.user.displayName})` : "Profil"}
+        aria-label="Profil"
+      >
+        {#if spotifyStore.user?.avatarUrl}
+          <img
+            src={cachedCoverUrl(spotifyStore.user.avatarUrl)}
+            alt=""
+            class="h-4.5 w-4.5 rounded-full object-cover"
+          />
+        {:else}
+          <Icon name="user" size={14} />
+        {/if}
+      </button>
+    {/if}
+
     <button
       type="button"
       onclick={() => tabsStore.toggleSplit()}
