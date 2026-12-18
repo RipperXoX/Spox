@@ -223,7 +223,9 @@
         <div>
           <div class="text-[#6d727e]">Ses Çıkışı</div>
           <div class="mt-0.5 truncate text-[#c5c9d2]">
-            {isLocal ? "Spox • 320 kbps" : (activeDevice?.name ?? "Spotify Connect")}
+            {isLocal
+              ? `Spox • ${spotifyStore.localEngine?.bitrateKbps ?? 320} kbps`
+              : (activeDevice?.name ?? "Spotify Connect")}
           </div>
         </div>
         {#if albumDetail?.label}

@@ -10,6 +10,7 @@ export interface LocalEngineStatus {
   shuffle: boolean;
   repeatMode: RepeatMode;
   volumePercent: number;
+  bitrateKbps?: number;
   positionMs: number;
   currentTrackUri: string | null;
   currentTrack: TrackItem | null;
@@ -689,4 +690,56 @@ export async function getAudioLevels(): Promise<AudioLevels> {
 export async function setUiZoom(scale: number): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("set_ui_zoom", { scale }).catch(() => {});
+}
+
+export interface HistoryEntry {
+  track: TrackItem;
+  playedAt: number;
+}
+
+export interface DailyActivity {
+  label: string;
+  count: number;
+}
+
+export interface ListeningActivity {
+  totalPlays: number;
+  totalMinutes: number;
+  topArtist: string | null;
+  topTrack: string | null;
+  daily: DailyActivity[];
+  items: HistoryEntry[];
+}
+
+export async function getAudioQuality(): Promise<number> {
+  if (!isTauriRuntime()) return 320;
+  try {
+    return await invoke<number>("get_audio_quality");
+  } catch {
+    return 320;
+  }
+}
+
+export async function setAudioQuality(kbps: number): Promise<number> {
+  if (!isTauriRuntime()) return kbps;
+  return invoke<number>("set_audio_quality", { kbps });
+}
+
+export async function getTopArtistsMonth(limit = 14): Promise<ArtistSummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<ArtistSummary[]>("get_top_artists_month", { limit });
+}
+
+export async function getListeningActivity(): Promise<ListeningActivity> {
+  if (!isTauriRuntime()) {
+    return {
+      totalPlays: 0,
+      totalMinutes: 0,
+      topArtist: null,
+      topTrack: null,
+      daily: [],
+      items: [],
+    };
+  }
+  return invoke<ListeningActivity>("get_listening_activity");
 }

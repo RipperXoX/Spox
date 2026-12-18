@@ -82,7 +82,16 @@ impl CacheStore {
                  file_path TEXT NOT NULL,
                  size_bytes INTEGER NOT NULL,
                  last_accessed INTEGER NOT NULL
-             );",
+             );
+
+             CREATE TABLE IF NOT EXISTS listening_history (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 track_uri TEXT NOT NULL,
+                 track_json TEXT NOT NULL,
+                 played_at INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_listening_history_played_at
+                 ON listening_history (played_at DESC);",
         )?;
 
         // Prune expired metadata rows on startup so SQLite never grows unbounded.
@@ -395,5 +404,55 @@ fn detect_image_mime(bytes: &[u8]) -> &'static str {
         "image/webp"
     } else {
         "image/jpeg"
+    }
+}
+
+impl CacheStore {
+    /// Logs a played track into local SQLite listening history (skips duplicate of same track within 90s).
+    pub fn record_play_history(&self, track_uri: &str, track_json: &str) {
+        let now = Utc::now().timestamp();
+        let Ok(conn) = self.conn.lock() else {
+            return;
+        };
+        let last: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT track_uri, played_at FROM listening_history ORDER BY played_at DESC, id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+
+        if let Some((last_uri, last_ts)) = last {
+            if last_uri == track_uri && (now - last_ts).abs() < 90 {
+                return;
+            }
+        }
+
+        let _ = conn.execute(
+            "INSERT INTO listening_history (track_uri, track_json, played_at) VALUES (?1, ?2, ?3)",
+            params![track_uri, track_json, now],
+        );
+        let _ = conn.execute(
+            "DELETE FROM listening_history WHERE id NOT IN (SELECT id FROM listening_history ORDER BY played_at DESC, id DESC LIMIT 500)",
+            [],
+        );
+    }
+
+    /// Returns up to `limit` most recent `(track_json, played_at_unix_secs)` entries.
+    pub fn get_play_history(&self, limit: usize) -> Vec<(String, i64)> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_json, played_at FROM listening_history ORDER BY played_at DESC, id DESC LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![limit.min(500) as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+            .ok()
+            .map(|iter| iter.flatten().collect())
+            .unwrap_or_default()
     }
 }

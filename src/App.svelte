@@ -6,6 +6,7 @@
   import TrackList from "./lib/components/TrackList.svelte";
   import LyricsView from "./lib/components/LyricsView.svelte";
   import HomeView from "./lib/components/HomeView.svelte";
+  import ActivityView from "./lib/components/ActivityView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
@@ -24,11 +25,13 @@
     cachedCoverUrl,
     checkForUpdate,
     extractCoverTint,
+    getAudioQuality,
     getDiscordRpcEnabled,
     getSystemHealth,
     installUpdate,
     listenMediaKeys,
     listenPowerChanges,
+    setAudioQuality,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
     syncOsMedia,
@@ -40,6 +43,8 @@
   let health = $state<SystemHealth | null>(null);
   let ecoTrayEnabled = $state(true);
   let discordRpcEnabled = $state(false);
+  let audioQualityKbps = $state<number>(320);
+  let audioQualityBusy = $state(false);
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
   let playlistModalOpen = $state(false);
@@ -217,6 +222,9 @@
     void getDiscordRpcEnabled().then((enabled) => {
       discordRpcEnabled = enabled;
     });
+    void getAudioQuality().then((kbps) => {
+      audioQualityKbps = kbps;
+    });
     void spotifyStore.bootstrap();
 
     // Quiet background update check 5s after startup (non-blocking, silent if offline).
@@ -324,6 +332,21 @@
     const next = !discordRpcEnabled;
     discordRpcEnabled = next;
     await setDiscordRpcEnabled(next);
+  }
+
+  async function handleSetAudioQuality(kbps: number) {
+    if (audioQualityBusy || audioQualityKbps === kbps) return;
+    audioQualityBusy = true;
+    try {
+      const applied = await setAudioQuality(kbps);
+      audioQualityKbps = applied;
+      await spotifyStore.refreshPlayback();
+      spotifyStore.showToast(`Ses kalitesi ${applied} kbps olarak ayarlandı`);
+    } catch (err) {
+      spotifyStore.errorMessage = String(err);
+    } finally {
+      audioQualityBusy = false;
+    }
   }
 
   function openCreatePlaylistModal() {
@@ -461,6 +484,7 @@
   function navIcon(kind: string): IconName {
     if (kind === "home") return "home";
     if (kind === "liked") return "heart";
+    if (kind === "activity") return "activity";
     if (kind === "search") return "search";
     if (kind === "podcasts") return "podcast";
     if (kind === "settings") return "settings";
@@ -491,6 +515,7 @@
           {#each [
             { id: "home", title: "Ana Sayfa", kind: "home" as const },
             { id: "liked", title: "Beğenilenler", kind: "liked" as const },
+            { id: "activity", title: "Etkinlik", kind: "activity" as const },
             { id: "search", title: "Keşfet & Ara", kind: "search" as const },
             { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
             { id: "settings", title: "Ayarlar", kind: "settings" as const },
@@ -849,6 +874,8 @@
           {/key}
         {:else if tabsStore.activeTab?.kind === "podcasts"}
           <PodcastsView />
+        {:else if tabsStore.activeTab?.kind === "activity"}
+          <ActivityView />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
           <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}
@@ -1074,6 +1101,33 @@
 
             {#if spotifyStore.isAuthenticated}
               <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.05]">
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div>
+                    <div class="text-[13px] text-[#eceef2]">Ses Kalitesi (Akış Bitrate)</div>
+                    <div class="text-[11.5px] text-[#787d89]">
+                      Yerel ses motorunun akış kalitesi (değiştirince motor anında yenilenir).
+                    </div>
+                  </div>
+                  <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
+                    {#each [
+                      { kbps: 96, label: "Düşük (96k)" },
+                      { kbps: 160, label: "Normal (160k)" },
+                      { kbps: 320, label: "Yüksek (320k)" },
+                    ] as q (q.kbps)}
+                      <button
+                        type="button"
+                        disabled={audioQualityBusy}
+                        onclick={() => void handleSetAudioQuality(q.kbps)}
+                        class="rounded-lg px-2.5 py-1 text-[11px] transition-colors disabled:opacity-50 {audioQualityKbps === q.kbps
+                          ? 'bg-[#25272e] text-[#eceef2]'
+                          : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                      >
+                        {q.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+
                 <div class="flex items-center justify-between gap-4 px-4 py-3.5">
                   <div>
                     <div class="text-[13px] text-[#eceef2]">Yerel Ses Motoru (librespot)</div>
@@ -1332,7 +1386,7 @@
   {@const currentTrack = spotifyStore.playback?.track}
   {@const activeDevice = spotifyStore.playback?.device}
   {@const playing = spotifyStore.isAuthenticated ? Boolean(spotifyStore.playback?.isPlaying) : appState.isPlaying}
-  <footer class="flex h-[68px] shrink-0 items-center justify-between bg-[#151619] px-4">
+  <footer class="flex h-[76px] shrink-0 items-center justify-between bg-[#151619] px-4 py-1.5">
     <div class="flex min-w-0 flex-1 items-center gap-3">
       {#if currentTrack?.albumImageUrl}
         <button

@@ -7,6 +7,7 @@ export type TabKind =
   | "artist"
   | "album"
   | "lyrics"
+  | "activity"
   | "now-playing"
   | "settings";
 

@@ -725,6 +725,59 @@ impl SpotifyClient {
             Err(e) => Err(e),
         }
     }
+
+    pub async fn get_top_artists(
+        &self,
+        time_range: &str,
+        limit: u32,
+    ) -> Result<Vec<ArtistSummary>, SpotifyError> {
+        let range = match time_range {
+            "short_term" | "medium_term" | "long_term" => time_range,
+            _ => "short_term",
+        };
+        let cache_key = format!("top_artists:{range}:{limit}");
+        if let Ok(Some(cached)) = self.cache.get_cached_json::<Vec<ArtistSummary>>(&cache_key) {
+            return Ok(cached);
+        }
+
+        let path = format!(
+            "/me/top/artists?time_range={range}&limit={}",
+            limit.clamp(1, 30)
+        );
+        let raw: RawPaging<RawArtistFull> = self.get_json(&path).await?;
+        let items: Vec<ArtistSummary> = raw
+            .items
+            .into_iter()
+            .map(RawArtistFull::into_summary)
+            .collect();
+        let _ = self.cache.set_cached_json(&cache_key, &items, 1800);
+        Ok(items)
+    }
+
+    pub async fn get_recently_played(&self, limit: u32) -> Result<Vec<HistoryEntry>, SpotifyError> {
+        let cache_key = format!("recently_played:{limit}");
+        if let Ok(Some(cached)) = self.cache.get_cached_json::<Vec<HistoryEntry>>(&cache_key) {
+            return Ok(cached);
+        }
+
+        let path = format!("/me/player/recently-played?limit={}", limit.clamp(1, 50));
+        let raw: RawRecentlyPlayedResponse = self.get_json(&path).await?;
+        let items: Vec<HistoryEntry> = raw
+            .items
+            .into_iter()
+            .map(|entry| {
+                let played_at = chrono::DateTime::parse_from_rfc3339(&entry.played_at)
+                    .map(|dt| dt.timestamp())
+                    .unwrap_or(0);
+                HistoryEntry {
+                    track: entry.track.into_track_item(),
+                    played_at,
+                }
+            })
+            .collect();
+        let _ = self.cache.set_cached_json(&cache_key, &items, 180);
+        Ok(items)
+    }
 }
 
 fn with_device(base: &str, device_id: Option<&str>) -> String {
@@ -782,9 +835,9 @@ async fn parse_response<T: for<'de> Deserialize<'de>>(
 
 fn pick_smallest_image(images: Option<&[RawImage]>) -> Option<String> {
     let list = images?;
-    // Prefer a compact ~300px or smallest image to minimize RAM and bandwidth.
+    // Prefer high-resolution (640px) artwork; cached locally in 250 MB LRU disk cache.
     list.iter()
-        .min_by_key(|img| img.width.unwrap_or(u32::MAX))
+        .max_by_key(|img| img.width.unwrap_or(0))
         .map(|img| img.url.clone())
         .or_else(|| list.first().map(|img| img.url.clone()))
 }
@@ -1091,6 +1144,43 @@ impl RawEpisode {
             image_url: pick_smallest_image(self.images.as_deref()),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub track: TrackItem,
+    pub played_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyActivity {
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListeningActivity {
+    pub total_plays: usize,
+    pub total_minutes: u64,
+    pub top_artist: Option<String>,
+    pub top_track: Option<String>,
+    pub daily: Vec<DailyActivity>,
+    pub items: Vec<HistoryEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRecentlyPlayedItem {
+    track: RawTrack,
+    played_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawRecentlyPlayedResponse {
+    #[serde(default)]
+    items: Vec<RawRecentlyPlayedItem>,
 }
 
 #[derive(Debug, Deserialize)]

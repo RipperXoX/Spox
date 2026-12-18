@@ -4,6 +4,7 @@
 pub mod eq;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
+use crate::cache::CacheStore;
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
     PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
@@ -35,7 +36,7 @@ use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::{EnumOrUnknown, Message};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -69,6 +70,7 @@ pub struct LocalEngineStatus {
     pub shuffle: bool,
     pub repeat_mode: String,
     pub volume_percent: u8,
+    pub bitrate_kbps: u16,
     pub position_ms: u32,
     pub current_track_uri: Option<String>,
     pub current_track: Option<TrackItem>,
@@ -84,6 +86,7 @@ impl Default for LocalEngineStatus {
             shuffle: false,
             repeat_mode: "off".to_string(),
             volume_percent: 70,
+            bitrate_kbps: 320,
             position_ms: 0,
             current_track_uri: None,
             current_track: None,
@@ -129,29 +132,49 @@ pub struct LocalAudioEngine {
     tracking: Arc<RwLock<PlaybackTracking>>,
     eq_state: Arc<SharedEqState>,
     meter: Arc<AudioMeter>,
+    bitrate: Arc<AtomicU16>,
+    cache: Option<Arc<CacheStore>>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     local_queue: Arc<RwLock<Vec<TrackItem>>>,
 }
 
 impl Default for LocalAudioEngine {
     fn default() -> Self {
-        Self::new(EqConfig::default())
+        Self::new(EqConfig::default(), 320, None)
     }
 }
 
 impl LocalAudioEngine {
-    pub fn new(initial_eq: EqConfig) -> Self {
+    pub fn new(initial_eq: EqConfig, initial_bitrate: u16, cache: Option<Arc<CacheStore>>) -> Self {
+        let normalized_kbps = normalize_bitrate_kbps(initial_bitrate);
+        let status = LocalEngineStatus {
+            bitrate_kbps: normalized_kbps,
+            ..LocalEngineStatus::default()
+        };
         Self {
             lifecycle_lock: Mutex::new(()),
             generation: Arc::new(AtomicU64::new(0)),
             runtime: Arc::new(RwLock::new(None)),
-            status: Arc::new(RwLock::new(LocalEngineStatus::default())),
+            status: Arc::new(RwLock::new(status)),
             tracking: Arc::new(RwLock::new(PlaybackTracking::default())),
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
             meter: Arc::new(AudioMeter::default()),
+            bitrate: Arc::new(AtomicU16::new(normalized_kbps)),
+            cache,
             liked_uris_cache: RwLock::new(None),
             local_queue: Arc::new(RwLock::new(Vec::new())),
         }
+    }
+
+    pub fn get_bitrate_kbps(&self) -> u16 {
+        self.bitrate.load(Ordering::Acquire)
+    }
+
+    pub async fn set_bitrate_kbps(&self, kbps: u16) -> u16 {
+        let normalized = normalize_bitrate_kbps(kbps);
+        self.bitrate.store(normalized, Ordering::Release);
+        self.status.write().await.bitrate_kbps = normalized;
+        normalized
     }
 
     pub async fn local_queue_snapshot(&self) -> (Option<TrackItem>, Vec<TrackItem>) {
@@ -263,8 +286,13 @@ impl LocalAudioEngine {
         let mixer = mixer_builder(MixerConfig::default())
             .map_err(|e| AudioError::MixerInit(e.to_string()))?;
 
+        let selected_kbps = self.bitrate.load(Ordering::Acquire);
         let player_config = PlayerConfig {
-            bitrate: Bitrate::Bitrate320,
+            bitrate: match selected_kbps {
+                96 => Bitrate::Bitrate96,
+                160 => Bitrate::Bitrate160,
+                _ => Bitrate::Bitrate320,
+            },
             normalisation: true,
             position_update_interval: Some(Duration::from_millis(1000)),
             ..PlayerConfig::default()
@@ -332,14 +360,20 @@ impl LocalAudioEngine {
         let gen_for_events = Arc::clone(&self.generation);
         let status_for_events = Arc::clone(&self.status);
         let tracking_for_events = Arc::clone(&self.tracking);
+        let cache_for_events = self.cache.clone();
         let app_for_events = app_handle.clone();
         tokio::spawn(async move {
             while let Some(event) = event_channel.recv().await {
                 if gen_for_events.load(Ordering::Acquire) != my_gen {
                     break;
                 }
-                let event_type =
-                    apply_player_event(&status_for_events, &tracking_for_events, event).await;
+                let event_type = apply_player_event(
+                    &status_for_events,
+                    &tracking_for_events,
+                    cache_for_events.as_deref(),
+                    event,
+                )
+                .await;
                 if let (Some(kind), Some(handle)) = (event_type, app_for_events.as_ref()) {
                     if gen_for_events.load(Ordering::Acquire) != my_gen {
                         break;
@@ -763,8 +797,8 @@ impl LocalAudioEngine {
                                 .album
                                 .covers
                                 .iter()
-                                .min_by_key(|img| img.width)
-                                .or_else(|| track.album.cover_group.iter().min_by_key(|img| img.width))
+                                .max_by_key(|img| img.width)
+                                .or_else(|| track.album.cover_group.iter().max_by_key(|img| img.width))
                                 .map(|img| format!("https://i.scdn.co/image/{}", img.id));
                             if let Some(url) = cover {
                                 if !mosaic.contains(&url) {
@@ -1644,8 +1678,8 @@ async fn fetch_album_summaries_batch(
                                 let image_url = album
                                     .covers
                                     .iter()
-                                    .min_by_key(|img| img.width)
-                                    .or_else(|| album.cover_group.iter().min_by_key(|img| img.width))
+                                    .max_by_key(|img| img.width)
+                                    .or_else(|| album.cover_group.iter().max_by_key(|img| img.width))
                                     .map(|img| format!("https://i.scdn.co/image/{}", img.id));
                                 let artists =
                                     album.artists.iter().map(|a| a.name.clone()).collect();
@@ -1805,7 +1839,7 @@ fn build_search_results_from_meta_tracks(raw_tracks: Vec<MetaTrack>) -> SearchRe
                 let image_url = artist
                     .portraits
                     .iter()
-                    .min_by_key(|img| img.width)
+                    .max_by_key(|img| img.width)
                     .map(|img| format!("https://i.scdn.co/image/{}", img.id));
                 artists.push(ArtistSummary {
                     id,
@@ -1823,8 +1857,8 @@ fn build_search_results_from_meta_tracks(raw_tracks: Vec<MetaTrack>) -> SearchRe
                 .album
                 .covers
                 .iter()
-                .min_by_key(|img| img.width)
-                .or_else(|| t.album.cover_group.iter().min_by_key(|img| img.width))
+                .max_by_key(|img| img.width)
+                .or_else(|| t.album.cover_group.iter().max_by_key(|img| img.width))
                 .map(|img| format!("https://i.scdn.co/image/{}", img.id));
             let album_artists: Vec<String> = if !t.artists_with_role.is_empty() {
                 t.artists_with_role.iter().map(|a| a.name.clone()).collect()
@@ -2131,8 +2165,8 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         .album
         .covers
         .iter()
-        .min_by_key(|img| img.width)
-        .or_else(|| track.album.cover_group.iter().min_by_key(|img| img.width))
+        .max_by_key(|img| img.width)
+        .or_else(|| track.album.cover_group.iter().max_by_key(|img| img.width))
         .map(|img| format!("https://i.scdn.co/image/{}", img.id));
 
     TrackItem {
@@ -2185,7 +2219,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
     let album_image_url = item
         .covers
         .iter()
-        .min_by_key(|c| c.width)
+        .max_by_key(|c| c.width)
         .map(|c| c.url.clone());
 
     TrackItem {
@@ -2205,6 +2239,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
 async fn apply_player_event(
     status: &Arc<RwLock<LocalEngineStatus>>,
     tracking: &Arc<RwLock<PlaybackTracking>>,
+    cache: Option<&CacheStore>,
     event: PlayerEvent,
 ) -> Option<&'static str> {
     // Ignore stale track-scoped events belonging to a superseded play request.
@@ -2318,6 +2353,11 @@ async fn apply_player_event(
         }
         PlayerEvent::TrackChanged { audio_item } => {
             let track = audio_item_to_track_item(&audio_item);
+            if let Some(store) = cache {
+                if let Ok(raw) = serde_json::to_string(&track) {
+                    store.record_play_history(&track.uri, &raw);
+                }
+            }
             {
                 let mut tr = tracking.write().await;
                 tr.is_active = true;
@@ -2335,6 +2375,14 @@ async fn apply_player_event(
             Some("unavailable")
         }
         _ => None,
+    }
+}
+
+fn normalize_bitrate_kbps(kbps: u16) -> u16 {
+    match kbps {
+        0..=128 => 96,
+        129..=240 => 160,
+        _ => 320,
     }
 }
 
