@@ -6,6 +6,7 @@ use crate::spotify::{
     PlaybackState, PlaylistSummary, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
     TrackItem,
 };
+use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
@@ -16,6 +17,7 @@ pub struct AppState {
     pub cache: Arc<CacheStore>,
     pub spotify: Arc<SpotifyClient>,
     pub audio: Arc<LocalAudioEngine>,
+    pub system: Arc<SystemManager>,
 }
 
 impl AppState {
@@ -34,6 +36,13 @@ impl AppState {
             Arc::clone(&cache),
         ));
         let audio = Arc::new(LocalAudioEngine::new());
+        let eco_tray_initial = cache
+            .get_setting(SETTING_ECO_TRAY)
+            .ok()
+            .flatten()
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        let system = Arc::new(SystemManager::new(eco_tray_initial));
 
         Ok(Self {
             http,
@@ -41,6 +50,7 @@ impl AppState {
             cache,
             spotify,
             audio,
+            system,
         })
     }
 }
@@ -66,9 +76,48 @@ pub async fn get_system_health(state: State<'_, AppState>) -> Result<SystemHealt
         } else {
             "librespot 0.8 + Spotify Connect".to_string()
         },
-        eco_tray_enabled: true,
-        on_battery: crate::system::is_on_battery(),
+        eco_tray_enabled: state.system.is_eco_tray_enabled(),
+        on_battery: system::is_on_battery(),
     })
+}
+
+#[tauri::command]
+pub fn set_eco_tray_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.system.set_eco_tray_enabled(enabled);
+    state
+        .cache
+        .set_setting(SETTING_ECO_TRAY, if enabled { "true" } else { "false" })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn toggle_mini_player(app: AppHandle) -> Result<bool, String> {
+    system::toggle_mini_player(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_main_window(app: AppHandle) -> Result<(), String> {
+    system::open_or_focus_main_window(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn sync_os_media(
+    state: State<'_, AppState>,
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    cover_url: Option<String>,
+    duration_ms: Option<u64>,
+    is_playing: bool,
+) {
+    state.system.update_os_media(
+        title.as_deref(),
+        artist.as_deref(),
+        album.as_deref(),
+        cover_url.as_deref(),
+        duration_ms,
+        is_playing,
+    );
 }
 
 #[tauri::command]

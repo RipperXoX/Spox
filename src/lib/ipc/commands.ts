@@ -34,6 +34,14 @@ export interface CoverTint {
   b: number;
 }
 
+export interface PowerStatusPayload {
+  onBattery: boolean;
+}
+
+export interface MediaKeyPayload {
+  action: "play" | "pause" | "toggle" | "next" | "previous";
+}
+
 export interface SystemHealth {
   appName: string;
   version: string;
@@ -316,4 +324,49 @@ export async function extractCoverTint(imageUrl: string): Promise<CoverTint | nu
   } catch {
     return null;
   }
+}
+
+export async function setEcoTrayEnabled(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_eco_tray_enabled", { enabled });
+}
+
+export async function toggleMiniPlayer(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("toggle_mini_player");
+}
+
+export async function openMainWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("open_main_window");
+}
+
+export async function syncOsMedia(params: {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  coverUrl: string | null;
+  durationMs: number | null;
+  isPlaying: boolean;
+}): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke("sync_os_media", params);
+  } catch {
+    // non-fatal on unsupported environments
+  }
+}
+
+export async function listenPowerChanges(
+  handler: (payload: PowerStatusPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PowerStatusPayload>("spox://power-changed", (e) => handler(e.payload));
+}
+
+export async function listenMediaKeys(
+  handler: (payload: MediaKeyPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<MediaKeyPayload>("spox://media-key", (e) => handler(e.payload));
 }

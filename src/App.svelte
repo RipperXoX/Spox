@@ -9,9 +9,19 @@
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
-  import { extractCoverTint, getSystemHealth, type SystemHealth } from "./lib/ipc/commands";
+  import {
+    extractCoverTint,
+    getSystemHealth,
+    listenMediaKeys,
+    listenPowerChanges,
+    setEcoTrayEnabled,
+    syncOsMedia,
+    toggleMiniPlayer,
+    type SystemHealth,
+  } from "./lib/ipc/commands";
 
   let health = $state<SystemHealth | null>(null);
+  let ecoTrayEnabled = $state(true);
   let searchQuery = $state("");
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
@@ -72,6 +82,20 @@
     return () => clearInterval(id);
   });
 
+  // Sync active track & playback status to Windows SMTC / macOS Now Playing / Linux MPRIS.
+  $effect(() => {
+    const track = spotifyStore.playback?.track ?? null;
+    const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
+    void syncOsMedia({
+      title: track?.name ?? null,
+      artist: track ? track.artists.join(", ") : null,
+      album: track?.albumName ?? null,
+      coverUrl: track?.albumImageUrl ?? null,
+      durationMs: track?.durationMs ?? null,
+      isPlaying,
+    });
+  });
+
   // Eco-aware playback polling: conservative intervals to avoid Spotify API rate limits.
   $effect(() => {
     if (!spotifyStore.isAuthenticated) return;
@@ -87,11 +111,34 @@
   onMount(() => {
     void getSystemHealth().then((res) => {
       health = res;
+      ecoTrayEnabled = res.ecoTrayEnabled;
       if (res.onBattery) {
         appState.ecoMode = true;
       }
     });
     void spotifyStore.bootstrap();
+
+    let unlistenPower: (() => void) | null = null;
+    let unlistenMedia: (() => void) | null = null;
+
+    void listenPowerChanges(({ onBattery }) => {
+      appState.ecoMode = onBattery;
+    }).then((fn) => {
+      unlistenPower = fn;
+    });
+
+    void listenMediaKeys(({ action }) => {
+      if (!spotifyStore.isAuthenticated) return;
+      if (action === "toggle" || action === "play" || action === "pause") {
+        void spotifyStore.togglePlayPause();
+      } else if (action === "next") {
+        void spotifyStore.next();
+      } else if (action === "previous") {
+        void spotifyStore.previous();
+      }
+    }).then((fn) => {
+      unlistenMedia = fn;
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -125,8 +172,18 @@
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unlistenPower?.();
+      unlistenMedia?.();
+    };
   });
+
+  async function handleToggleEcoTray() {
+    const next = !ecoTrayEnabled;
+    ecoTrayEnabled = next;
+    await setEcoTrayEnabled(next);
+  }
 
   async function handleSearchSubmit(e: SubmitEvent) {
     e.preventDefault();
@@ -437,6 +494,24 @@
                     : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.08]'}"
                 >
                   {appState.ambientTintEnabled ? "Açık" : "Kapalı"}
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
+                  <div class="text-[13px] text-[#eceef2]">Eco Tray Mode (Tepside Uyutma)</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    Pencere kapatıldığında WebView kapatılır; müzik arka planda ~15-25 MB RAM ile çalmaya devam eder.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={handleToggleEcoTray}
+                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {ecoTrayEnabled
+                    ? 'bg-[#252822] text-[#b8d4a3]'
+                    : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1]'}"
+                >
+                  {ecoTrayEnabled ? "Açık" : "Kapalı"}
                 </button>
               </div>
 
@@ -806,6 +881,16 @@
           />
         </div>
       {/if}
+
+      <button
+        type="button"
+        onclick={() => void toggleMiniPlayer()}
+        class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
+        title="Mini Oynatıcı (Her zaman üstte)"
+        aria-label="Mini Oynatıcı"
+      >
+        <Icon name="mini" size={14} />
+      </button>
 
       <button
         type="button"

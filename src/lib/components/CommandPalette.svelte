@@ -1,6 +1,7 @@
 <script lang="ts">
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import { toggleMiniPlayer } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
   let query = $state("");
@@ -13,6 +14,7 @@
     { id: "eco", label: "Eco / Güç Tasarrufu Modunu Değiştir", hint: "Güç", run: () => appState.toggleEcoMode() },
     { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
     { id: "split", label: "Yan Yana Görünümü Aç / Kapat", hint: "Sekme", run: () => tabsStore.toggleSplit() },
+    { id: "mini", label: "Mini Oynatıcıyı Aç / Kapat", hint: "Pencere", run: () => void toggleMiniPlayer() },
     {
       id: "search",
       label: "Arama Sekmesine Git",

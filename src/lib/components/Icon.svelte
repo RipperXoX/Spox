@@ -22,7 +22,9 @@
     | "logout"
     | "music"
     | "swap"
-    | "copy";
+    | "copy"
+    | "mini"
+    | "maximize";
 
   interface Props {
     name: IconName;
@@ -110,5 +112,10 @@
   {:else if name === "copy"}
     <rect x="9" y="9" width="11" height="11" rx="2" />
     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  {:else if name === "mini"}
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <rect x="12" y="12" width="7" height="5" rx="1" />
+  {:else if name === "maximize"}
+    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
   {/if}
 </svg>

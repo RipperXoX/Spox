@@ -1,6 +1,372 @@
-//! Desktop & power integration: Eco Tray Mode, Windows SMTC, global hotkeys, and battery detection (Phase 3).
+//! Desktop & power integration:
+//! - Eco Tray Mode (destroys WebView on close so librespot keeps playing at ~15-25 MB RAM)
+//! - Native system tray menu with transport controls
+//! - Windows battery/AC power detection via kernel32 GetSystemPowerStatus
+//! - OS Media Controls (Windows SMTC / macOS Now Playing / Linux MPRIS) via souvlaki
+//! - Frameless always-on-top Mini Player window
 
+use crate::audio::LocalAudioEngine;
+use serde::Serialize;
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+pub const SETTING_ECO_TRAY: &str = "eco_tray_enabled";
+pub const POWER_CHANGED_EVENT: &str = "spox://power-changed";
+pub const MEDIA_KEY_EVENT: &str = "spox://media-key";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerStatusPayload {
+    pub on_battery: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaKeyPayload {
+    pub action: String,
+}
+
+pub struct SystemManager {
+    eco_tray_enabled: AtomicBool,
+    quitting: AtomicBool,
+    media_controls: Mutex<Option<MediaControls>>,
+}
+
+impl SystemManager {
+    pub fn new(eco_tray_initial: bool) -> Self {
+        Self {
+            eco_tray_enabled: AtomicBool::new(eco_tray_initial),
+            quitting: AtomicBool::new(false),
+            media_controls: Mutex::new(None),
+        }
+    }
+
+    pub fn is_eco_tray_enabled(&self) -> bool {
+        self.eco_tray_enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn set_eco_tray_enabled(&self, enabled: bool) {
+        self.eco_tray_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_quitting(&self) -> bool {
+        self.quitting.load(Ordering::Relaxed)
+    }
+
+    pub fn mark_quitting(&self) {
+        self.quitting.store(true, Ordering::Relaxed);
+    }
+
+    pub fn attach_media_controls(
+        &self,
+        app: AppHandle,
+        window: &WebviewWindow,
+        audio: Arc<LocalAudioEngine>,
+    ) {
+        #[cfg(target_os = "windows")]
+        let hwnd = window
+            .hwnd()
+            .ok()
+            .map(|h| h.0);
+
+        #[cfg(not(target_os = "windows"))]
+        let hwnd = {
+            let _ = window;
+            None
+        };
+
+        let config = PlatformConfig {
+            dbus_name: "dev.ripperxox.spox",
+            display_name: "Spox",
+            hwnd,
+        };
+
+        let Ok(mut controls) = MediaControls::new(config) else {
+            return;
+        };
+
+        let app_clone = app.clone();
+        let attach_result = controls.attach(move |event: MediaControlEvent| {
+            let action = match event {
+                MediaControlEvent::Play => "play",
+                MediaControlEvent::Pause => "pause",
+                MediaControlEvent::Toggle => "toggle",
+                MediaControlEvent::Next => "next",
+                MediaControlEvent::Previous => "previous",
+                MediaControlEvent::Stop => "pause",
+                _ => return,
+            };
+
+            let audio_ref = Arc::clone(&audio);
+            let action_str = action.to_string();
+            tauri::async_runtime::spawn(async move {
+                if audio_ref.is_running().await {
+                    match action_str.as_str() {
+                        "play" => {
+                            let _ = audio_ref.play().await;
+                        }
+                        "pause" => {
+                            let _ = audio_ref.pause().await;
+                        }
+                        "toggle" => {
+                            let _ = audio_ref.play_pause().await;
+                        }
+                        "next" => {
+                            let _ = audio_ref.next().await;
+                        }
+                        "previous" => {
+                            let _ = audio_ref.prev().await;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+
+            let _ = app_clone.emit(
+                MEDIA_KEY_EVENT,
+                MediaKeyPayload {
+                    action: action.to_string(),
+                },
+            );
+        });
+
+        if attach_result.is_ok() {
+            if let Ok(mut guard) = self.media_controls.lock() {
+                *guard = Some(controls);
+            }
+        }
+    }
+
+    pub fn update_os_media(
+        &self,
+        title: Option<&str>,
+        artist: Option<&str>,
+        album: Option<&str>,
+        cover_url: Option<&str>,
+        duration_ms: Option<u64>,
+        is_playing: bool,
+    ) {
+        let Ok(mut guard) = self.media_controls.lock() else {
+            return;
+        };
+        let Some(controls) = guard.as_mut() else {
+            return;
+        };
+
+        if title.is_some() {
+            let _ = controls.set_metadata(MediaMetadata {
+                title,
+                artist,
+                album,
+                cover_url,
+                duration: duration_ms.map(Duration::from_millis),
+            });
+        }
+
+        let playback = if is_playing {
+            MediaPlayback::Playing { progress: None }
+        } else {
+            MediaPlayback::Paused { progress: None }
+        };
+        let _ = controls.set_playback(playback);
+    }
+}
+
+/// Detects whether the machine is currently running on battery power (AC disconnected).
+#[cfg(target_os = "windows")]
 pub fn is_on_battery() -> bool {
-    // Phase 3: query OS power status (Windows GetSystemPowerStatus / cross-platform fallback).
+    #[repr(C)]
+    struct SystemPowerStatus {
+        ac_line_status: u8,
+        battery_flag: u8,
+        battery_life_percent: u8,
+        system_status_flag: u8,
+        battery_life_time: u32,
+        battery_full_life_time: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemPowerStatus(lp_system_power_status: *mut SystemPowerStatus) -> i32;
+    }
+
+    let mut status = SystemPowerStatus {
+        ac_line_status: 255,
+        battery_flag: 0,
+        battery_life_percent: 255,
+        system_status_flag: 0,
+        battery_life_time: u32::MAX,
+        battery_full_life_time: u32::MAX,
+    };
+
+    // SAFETY: `status` is a valid, stack-allocated SystemPowerStatus matching Win32 layout.
+    let ok = unsafe { GetSystemPowerStatus(&mut status) };
+    ok != 0 && status.ac_line_status == 0
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_on_battery() -> bool {
     false
+}
+
+/// Periodically checks power source every 30s and emits `spox://power-changed` only on change.
+pub fn spawn_power_watcher(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut last = is_on_battery();
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        interval.tick().await; // skip immediate tick
+        loop {
+            interval.tick().await;
+            let current = is_on_battery();
+            if current != last {
+                last = current;
+                let _ = app.emit(
+                    POWER_CHANGED_EVENT,
+                    PowerStatusPayload {
+                        on_battery: current,
+                    },
+                );
+            }
+        }
+    });
+}
+
+pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let show_item = MenuItem::with_id(app, "tray_show", "Spox'u Aç", true, None::<&str>)?;
+    let mini_item = MenuItem::with_id(app, "tray_mini", "Mini Oynatıcı", true, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let play_pause_item =
+        MenuItem::with_id(app, "tray_play_pause", "Oynat / Duraklat", true, None::<&str>)?;
+    let next_item = MenuItem::with_id(app, "tray_next", "Sonraki Parça", true, None::<&str>)?;
+    let prev_item = MenuItem::with_id(app, "tray_prev", "Önceki Parça", true, None::<&str>)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "tray_quit", "Çıkış", true, None::<&str>)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show_item,
+            &mini_item,
+            &sep1,
+            &play_pause_item,
+            &next_item,
+            &prev_item,
+            &sep2,
+            &quit_item,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("spox-tray")
+        .menu(&menu)
+        .tooltip("Spox")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            let state = app.state::<crate::commands::AppState>();
+            match event.id().as_ref() {
+                "tray_show" => {
+                    let _ = open_or_focus_main_window(app);
+                }
+                "tray_mini" => {
+                    let _ = toggle_mini_player(app);
+                }
+                "tray_play_pause" => {
+                    let audio = Arc::clone(&state.audio);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = audio.play_pause().await;
+                    });
+                }
+                "tray_next" => {
+                    let audio = Arc::clone(&state.audio);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = audio.next().await;
+                    });
+                }
+                "tray_prev" => {
+                    let audio = Arc::clone(&state.audio);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = audio.prev().await;
+                    });
+                }
+                "tray_quit" => {
+                    state.system.mark_quitting();
+                    let audio = Arc::clone(&state.audio);
+                    let app_handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        audio.shutdown().await;
+                        app_handle.exit(0);
+                    });
+                }
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let _ = open_or_focus_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+/// Restores the main window if open, or recreates it fresh after Eco Tray Mode destroyed the WebView.
+pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Spox")
+        .inner_size(1180.0, 760.0)
+        .min_inner_size(720.0, 500.0)
+        .center()
+        .resizable(true)
+        .build()?;
+
+    let state = app.state::<crate::commands::AppState>();
+    state
+        .system
+        .attach_media_controls(app.clone(), &win, Arc::clone(&state.audio));
+
+    Ok(())
+}
+
+/// Toggles the frameless always-on-top Mini Player window.
+pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
+    if let Some(win) = app.get_webview_window("mini") {
+        let _ = win.close();
+        return Ok(false);
+    }
+
+    let _win = WebviewWindowBuilder::new(
+        app,
+        "mini",
+        WebviewUrl::App("index.html?view=mini".into()),
+    )
+    .title("Spox Mini")
+    .inner_size(340.0, 92.0)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .build()?;
+
+    Ok(true)
 }
