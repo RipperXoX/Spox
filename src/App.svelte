@@ -5,6 +5,7 @@
   import LoginView from "./lib/components/LoginView.svelte";
   import TrackList from "./lib/components/TrackList.svelte";
   import LyricsView from "./lib/components/LyricsView.svelte";
+  import HomeView from "./lib/components/HomeView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
@@ -1138,56 +1139,7 @@
             </div>
           </div>
         {:else}
-          <div class="min-h-0 flex-1 overflow-y-auto">
-          <div class="mb-6 flex items-center justify-between">
-            <div>
-              <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">
-                Merhaba, {spotifyStore.user?.displayName ?? "Spox"}
-              </h1>
-              <p class="mt-0.5 text-xs text-[#7d828e]">
-                {spotifyStore.localEngine?.running
-                  ? "Yerel ses motoru hazır"
-                  : (health?.audioEngine ?? "Spotify Connect hazır")}
-                {#if spotifyStore.playback?.device}
-                  • {spotifyStore.playback.device.name}
-                {/if}
-              </p>
-            </div>
-
-            {#if appState.layout === "zen"}
-              <button
-                type="button"
-                onclick={() => appState.setLayout("classic")}
-                class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1]"
-              >
-                Zen'den Çık
-              </button>
-            {/if}
-          </div>
-
-          <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Çalma Listelerin</h2>
-          <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {#each spotifyStore.playlists.slice(0, 9) as pl (pl.id)}
-              <button
-                type="button"
-                onclick={() => tabsStore.openPlaylistTab(pl)}
-                class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
-              >
-                <PlaylistCover
-                  imageUrl={pl.imageUrl}
-                  mosaicUrls={pl.mosaicUrls}
-                  alt={pl.name}
-                  sizeClass="h-11 w-11"
-                  iconSize={16}
-                />
-                <div class="min-w-0">
-                  <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
-                  <div class="truncate text-[11.5px] text-[#7d828e]">{pl.trackCount} parça</div>
-                </div>
-              </button>
-            {/each}
-          </div>
-          </div>
+          <HomeView {health} />
         {/if}
       </section>
 

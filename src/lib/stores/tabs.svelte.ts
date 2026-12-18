@@ -61,19 +61,15 @@ class TabsStore {
     const saved = loadTabsSession();
     if (saved) {
       this.tabs = saved.tabs.slice(-MAX_DYNAMIC_TABS - 5);
-      const validActive = saved.tabs.some(
-        (t) => t.id === saved.activeTabId && t.kind !== "now-playing"
-      )
-        ? saved.activeTabId
-        : "home";
-      this.activeTabId = validActive;
+      // Always open on Ana Sayfa ("home") when Spox starts.
+      this.activeTabId = "home";
       this.splitTabId =
         saved.splitTabId &&
-        saved.splitTabId !== validActive &&
+        saved.splitTabId !== "home" &&
         saved.tabs.some((t) => t.id === saved.splitTabId)
           ? saved.splitTabId
           : null;
-      this.history = [this.activeTabId];
+      this.history = ["home"];
       this.historyIndex = 0;
     }
   }
@@ -244,6 +240,7 @@ class TabsStore {
     playlist: { id: string; uri: string; name: string; ownerName?: string },
     options?: boolean | { inSplit?: boolean; background?: boolean }
   ) {
+    this.recordPlaylistVisit(playlist.id);
     const opts = typeof options === "boolean" ? { inSplit: options } : (options ?? {});
     const id = `playlist:${playlist.id}`;
     if (!this.tabs.some((t) => t.id === id)) {
@@ -267,6 +264,19 @@ class TabsStore {
       this.pushHistory(id);
     }
     this.persist();
+  }
+
+  recordPlaylistVisit(playlistId: string) {
+    if (typeof localStorage === "undefined" || !playlistId) return;
+    try {
+      const key = "spox:playlist-plays:v1";
+      const raw = localStorage.getItem(key);
+      const map: Record<string, number> = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+      map[playlistId] = (map[playlistId] ?? 0) + 1;
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
   }
 
   renamePlaylistTab(playlistId: string, nextTitle: string) {
