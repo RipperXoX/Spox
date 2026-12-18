@@ -4475,6 +4475,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "discord-rich-presence",
+ "http",
  "image",
  "keyring",
  "librespot-connect",

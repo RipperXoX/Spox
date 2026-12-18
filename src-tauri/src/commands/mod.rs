@@ -409,7 +409,7 @@ pub async fn get_user_playlists(
     let lim = limit.unwrap_or(40).clamp(1, 50);
     let off = offset.unwrap_or(0);
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("playlists:{lim}:{off}");
+    let cache_key = format!("playlists_v2:{lim}:{off}");
 
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<PlaylistSummary>>(&cache_key) {
@@ -504,9 +504,34 @@ pub async fn search_spotify(
     query: String,
     limit: Option<u32>,
 ) -> Result<SearchResults, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(SearchResults::default());
+    }
+
+    let lim = limit.unwrap_or(20).clamp(1, 30);
+    let cache_key = format!("search_v2:{trimmed}:{lim}");
+    if let Ok(Some(cached)) = state.cache.get_cached_json::<SearchResults>(&cache_key) {
+        return Ok(cached);
+    }
+
+    // Prefer internal SpClient search (zero Web API 429 rate limits!).
+    if state.audio.is_running().await {
+        if let Ok(res) = state.audio.search_spclient(trimmed, lim as usize).await {
+            if !res.tracks.is_empty()
+                || !res.artists.is_empty()
+                || !res.albums.is_empty()
+                || !res.playlists.is_empty()
+            {
+                let _ = state.cache.set_cached_json(&cache_key, &res, 180);
+                return Ok(res);
+            }
+        }
+    }
+
     state
         .spotify
-        .search(&query, limit.unwrap_or(20))
+        .search(trimmed, lim)
         .await
         .map_err(|e| e.to_string())
 }

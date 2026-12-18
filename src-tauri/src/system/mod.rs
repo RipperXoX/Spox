@@ -339,6 +339,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
         .title("Spox")
         .inner_size(1180.0, 760.0)
         .min_inner_size(720.0, 500.0)
+        .decorations(false)
         .center()
         .resizable(true)
         .build()?;

@@ -26,7 +26,10 @@
     | "mini"
     | "maximize"
     | "podcast"
-    | "queue";
+    | "queue"
+    | "win-min"
+    | "win-max"
+    | "win-restore";
 
   interface Props {
     name: IconName;
@@ -127,5 +130,12 @@
   {:else if name === "queue"}
     <path d="M4 6h16M4 12h11M4 18h7" />
     <path d="m16 14 5 3-5 3v-6Z" fill="currentColor" stroke="none" />
+  {:else if name === "win-min"}
+    <path d="M5 12h14" />
+  {:else if name === "win-max"}
+    <rect x="5" y="5" width="14" height="14" rx="2" />
+  {:else if name === "win-restore"}
+    <rect x="4.5" y="7.5" width="11.5" height="11.5" rx="1.8" />
+    <path d="M8 7.5V6a1.8 1.8 0 0 1 1.8-1.8H18A1.8 1.8 0 0 1 19.8 6v8.2A1.8 1.8 0 0 1 18 16h-2" />
   {/if}
 </svg>

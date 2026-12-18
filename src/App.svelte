@@ -9,6 +9,8 @@
   import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
   import GlobalShortcutsPanel from "./lib/components/GlobalShortcutsPanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
+  import SearchView from "./lib/components/SearchView.svelte";
+  import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -31,7 +33,6 @@
   let ecoTrayEnabled = $state(true);
   let discordRpcEnabled = $state(false);
   let rightPaneMode = $state<"lyrics" | "queue">("lyrics");
-  let searchQuery = $state("");
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
 
@@ -218,11 +219,6 @@
     return parts.join(" • ") || "Çalma Listesi";
   }
 
-  async function handleSearchSubmit(e: SubmitEvent) {
-    e.preventDefault();
-    await spotifyStore.search(searchQuery);
-  }
-
   function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -337,19 +333,14 @@
                   : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
                 title={`${pl.name} (${pl.trackCount} parça)`}
               >
-                {#if pl.imageUrl}
-                  <img
-                    src={cachedCoverUrl(pl.imageUrl)}
-                    alt={pl.name}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-6 w-6 shrink-0 rounded-md object-cover bg-white/[0.04]"
-                  />
-                {:else}
-                  <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/[0.05] text-[#6d727e]">
-                    <Icon name="music" size={11} />
-                  </div>
-                {/if}
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-6 w-6"
+                  roundedClass="rounded-md"
+                  iconSize={11}
+                />
                 <span class="truncate">{pl.name}</span>
               </button>
             {/each}
@@ -453,59 +444,7 @@
         {:else if tabsStore.activeTab?.kind === "podcasts"}
           <PodcastsView />
         {:else if tabsStore.activeTab?.kind === "search"}
-          <div class="mb-6">
-            <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Ara</h1>
-            <form onsubmit={handleSearchSubmit} class="mt-3 flex gap-2">
-              <div class="flex flex-1 items-center gap-2.5 rounded-xl bg-[#131418] px-3.5 py-2 ring-1 ring-white/[0.07] focus-within:ring-white/[0.18]">
-                <Icon name="search" size={15} class="text-[#727783]" />
-                <input
-                  type="text"
-                  bind:value={searchQuery}
-                  placeholder="Şarkı, sanatçı veya çalma listesi..."
-                  class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#656a75] outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={spotifyStore.searching}
-                class="rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
-              >
-                {spotifyStore.searching ? "Aranıyor..." : "Ara"}
-              </button>
-            </form>
-          </div>
-
-          {#if spotifyStore.searchResults.playlists.length > 0}
-            <div class="mb-6">
-              <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Çalma Listeleri</h2>
-              <div class="grid gap-2 sm:grid-cols-3">
-                {#each spotifyStore.searchResults.playlists.slice(0, 6) as pl (pl.id)}
-                  <button
-                    type="button"
-                    onclick={() => tabsStore.openPlaylistTab(pl)}
-                    class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.06]"
-                  >
-                    {#if pl.imageUrl}
-                      <img src={pl.imageUrl} alt={pl.name} class="h-10 w-10 rounded-lg object-cover" />
-                    {:else}
-                      <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                        <Icon name="music" size={14} />
-                      </div>
-                    {/if}
-                    <div class="min-w-0">
-                      <div class="truncate text-xs font-medium text-[#eceef2]">{pl.name}</div>
-                      <div class="truncate text-[11px] text-[#7d828e]">{pl.ownerName}</div>
-                    </div>
-                  </button>
-                {/each}
-              </div>
-            </div>
-          {/if}
-
-          <TrackList
-            tracks={spotifyStore.searchResults.tracks}
-            emptyText="Aramak istediğin parçayı veya sanatçıyı yukarıya yaz."
-          />
+          <SearchView />
         {:else if tabsStore.activeTab?.kind === "settings"}
           <div class="min-h-0 flex-1 overflow-y-auto">
             <div class="mx-auto w-full max-w-xl space-y-6 pb-4">
@@ -747,19 +686,13 @@
                 onclick={() => tabsStore.openPlaylistTab(pl)}
                 class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
               >
-                {#if pl.imageUrl}
-                  <img
-                    src={cachedCoverUrl(pl.imageUrl)}
-                    alt={pl.name}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-11 w-11 shrink-0 rounded-lg object-cover bg-white/[0.04]"
-                  />
-                {:else}
-                  <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                    <Icon name="music" size={16} />
-                  </div>
-                {/if}
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-11 w-11"
+                  iconSize={16}
+                />
                 <div class="min-w-0">
                   <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
                   <div class="truncate text-[11.5px] text-[#7d828e]">{pl.trackCount} parça</div>

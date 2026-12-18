@@ -1,10 +1,29 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import { isTauriRuntime } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
   let draggingId = $state<string | null>(null);
   let dragOverId = $state<string | null>(null);
+  let isMaximized = $state(false);
+
+  onMount(() => {
+    if (!isTauriRuntime()) return;
+    const win = getCurrentWindow();
+    void win.isMaximized().then((m) => (isMaximized = m));
+    let unlisten: (() => void) | null = null;
+    void win
+      .onResized(() => {
+        void win.isMaximized().then((m) => (isMaximized = m));
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+    return () => unlisten?.();
+  });
 
   function addQuickTab() {
     tabsStore.openTab({
@@ -42,17 +61,38 @@
     draggingId = null;
     dragOverId = null;
   }
+
+  async function minimizeWin() {
+    if (isTauriRuntime()) await getCurrentWindow().minimize();
+  }
+
+  async function toggleMaximizeWin() {
+    if (isTauriRuntime()) {
+      const win = getCurrentWindow();
+      await win.toggleMaximize();
+      isMaximized = await win.isMaximized();
+    }
+  }
+
+  async function closeWin() {
+    if (isTauriRuntime()) await getCurrentWindow().close();
+  }
 </script>
 
-<header class="flex h-11 shrink-0 items-center gap-2 bg-[#111214] px-3">
-  <div class="mr-1 flex items-center gap-2 pl-1 text-[13px] font-medium tracking-tight text-[#d8dce3]">
-    <span class="flex h-5 w-5 items-center justify-center rounded-md bg-white/[0.07] text-[#eceef2]">
+<header class="flex h-11 shrink-0 items-center bg-[#111214] pl-3">
+  <div
+    data-tauri-drag-region
+    ondblclick={toggleMaximizeWin}
+    role="presentation"
+    class="mr-2 flex h-full items-center gap-2 pl-0.5 text-[13px] font-medium tracking-tight text-[#d8dce3]"
+  >
+    <span class="pointer-events-none flex h-5 w-5 items-center justify-center rounded-md bg-white/[0.07] text-[#eceef2]">
       <Icon name="music" size={12} />
     </span>
-    <span>Spox</span>
+    <span class="pointer-events-none">Spox</span>
   </div>
 
-  <div class="flex flex-1 items-center gap-1 overflow-x-auto py-1">
+  <div class="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
     {#each tabsStore.tabs as tab (tab.id)}
       {@const isActive = tabsStore.activeTabId === tab.id}
       {@const isSplit = tabsStore.splitTabId === tab.id}
@@ -72,7 +112,7 @@
         ondragover={(e) => handleDragOver(tab.id, e)}
         ondrop={(e) => handleDrop(tab.id, e)}
         ondragend={handleDragEnd}
-        class="group flex h-7 max-w-44 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {isActive
+        class="group flex h-7 max-w-44 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {isActive
           ? 'bg-[#1f2127] text-[#eceef2]'
           : isSplit
             ? 'bg-white/[0.05] text-[#c7cbd4]'
@@ -112,7 +152,15 @@
     </button>
   </div>
 
-  <div class="flex items-center gap-1">
+  <!-- Draggable empty window chrome area -->
+  <div
+    data-tauri-drag-region
+    ondblclick={toggleMaximizeWin}
+    role="presentation"
+    class="h-full min-w-8 flex-1"
+  ></div>
+
+  <div class="flex shrink-0 items-center gap-1 pr-2">
     <button
       type="button"
       onclick={() => tabsStore.toggleSplit()}
@@ -122,7 +170,7 @@
       title="Yan yana görünüm (Ctrl+\)"
     >
       <Icon name="split" size={14} />
-      <span class="hidden sm:inline">Böl</span>
+      <span class="hidden md:inline">Böl</span>
     </button>
 
     <button
@@ -134,7 +182,7 @@
       title="Eco / Güç Tasarrufu Modu"
     >
       <Icon name="leaf" size={14} />
-      <span class="hidden sm:inline">Eco</span>
+      <span class="hidden md:inline">Eco</span>
     </button>
 
     <button
@@ -144,7 +192,38 @@
       title="Komut Paleti (Ctrl+K)"
     >
       <Icon name="command" size={12} />
-      <span>Ctrl K</span>
+      <span class="hidden sm:inline">Ctrl K</span>
+    </button>
+  </div>
+
+  <!-- Integrated native window controls -->
+  <div class="flex h-full shrink-0 items-stretch border-l border-white/[0.05]">
+    <button
+      type="button"
+      onclick={minimizeWin}
+      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+      title="Simge durumuna küçült"
+      aria-label="Küçült"
+    >
+      <Icon name="win-min" size={13} />
+    </button>
+    <button
+      type="button"
+      onclick={toggleMaximizeWin}
+      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+      title={isMaximized ? "Önceki boyut" : "Ekranı kapla"}
+      aria-label={isMaximized ? "Önceki boyut" : "Ekranı kapla"}
+    >
+      <Icon name={isMaximized ? "win-restore" : "win-max"} size={12} />
+    </button>
+    <button
+      type="button"
+      onclick={closeWin}
+      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-[#c42b1c] hover:text-white"
+      title="Kapat (Eco Tray açıksa tepsiye iner)"
+      aria-label="Kapat"
+    >
+      <Icon name="close" size={14} />
     </button>
   </div>
 </header>

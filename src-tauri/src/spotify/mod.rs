@@ -46,6 +46,28 @@ pub struct PlaylistSummary {
     pub owner_name: String,
     pub track_count: u32,
     pub image_url: Option<String>,
+    #[serde(default)]
+    pub mosaic_urls: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSummary {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumSummary {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub artists: Vec<String>,
+    pub release_date: String,
+    pub image_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,11 +83,15 @@ pub struct TrackItem {
     pub explicit: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub tracks: Vec<TrackItem>,
     pub playlists: Vec<PlaylistSummary>,
+    #[serde(default)]
+    pub artists: Vec<ArtistSummary>,
+    #[serde(default)]
+    pub albums: Vec<AlbumSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -263,20 +289,17 @@ impl SpotifyClient {
     pub async fn search(&self, query: &str, limit: u32) -> Result<SearchResults, SpotifyError> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
-            return Ok(SearchResults {
-                tracks: Vec::new(),
-                playlists: Vec::new(),
-            });
+            return Ok(SearchResults::default());
         }
 
         let limit = limit.clamp(1, 30);
-        let cache_key = format!("search:{trimmed}:{limit}");
+        let cache_key = format!("search_v2:{trimmed}:{limit}");
         if let Ok(Some(cached)) = self.cache.get_cached_json::<SearchResults>(&cache_key) {
             return Ok(cached);
         }
 
         let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
-        let path = format!("/search?q={encoded}&type=track,playlist&limit={limit}");
+        let path = format!("/search?q={encoded}&type=track,artist,album,playlist&limit={limit}");
         let raw: RawSearchResponse = self.get_json(&path).await?;
 
         let results = SearchResults {
@@ -288,9 +311,17 @@ impl SpotifyClient {
                 .playlists
                 .map(|p| p.items.into_iter().flatten().map(RawPlaylist::into_summary).collect())
                 .unwrap_or_default(),
+            artists: raw
+                .artists
+                .map(|p| p.items.into_iter().map(RawArtistFull::into_summary).collect())
+                .unwrap_or_default(),
+            albums: raw
+                .albums
+                .map(|p| p.items.into_iter().map(RawAlbumFull::into_summary).collect())
+                .unwrap_or_default(),
         };
 
-        let _ = self.cache.set_cached_json(&cache_key, &results, 120);
+        let _ = self.cache.set_cached_json(&cache_key, &results, 180);
         Ok(results)
     }
 
@@ -631,6 +662,7 @@ impl RawPlaylist {
                 .unwrap_or_else(|| "Spotify".to_string()),
             track_count: self.tracks.map(|t| t.total).unwrap_or(0),
             image_url: pick_smallest_image(self.images.as_deref()),
+            mosaic_urls: Vec::new(),
         }
     }
 }
@@ -688,9 +720,54 @@ struct RawPlaylistTrack {
 }
 
 #[derive(Debug, Deserialize)]
+struct RawArtistFull {
+    id: String,
+    uri: String,
+    name: String,
+    images: Option<Vec<RawImage>>,
+}
+
+impl RawArtistFull {
+    fn into_summary(self) -> ArtistSummary {
+        ArtistSummary {
+            id: self.id,
+            uri: self.uri,
+            name: self.name,
+            image_url: pick_smallest_image(self.images.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAlbumFull {
+    id: String,
+    uri: String,
+    name: String,
+    #[serde(default)]
+    artists: Vec<RawArtist>,
+    release_date: Option<String>,
+    images: Option<Vec<RawImage>>,
+}
+
+impl RawAlbumFull {
+    fn into_summary(self) -> AlbumSummary {
+        AlbumSummary {
+            id: self.id,
+            uri: self.uri,
+            name: self.name,
+            artists: self.artists.into_iter().map(|a| a.name).collect(),
+            release_date: self.release_date.unwrap_or_default(),
+            image_url: pick_smallest_image(self.images.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct RawSearchResponse {
     tracks: Option<RawPaging<RawTrack>>,
     playlists: Option<RawPaging<Option<RawPlaylist>>>,
+    artists: Option<RawPaging<RawArtistFull>>,
+    albums: Option<RawPaging<RawAlbumFull>>,
 }
 
 #[derive(Debug, Deserialize)]

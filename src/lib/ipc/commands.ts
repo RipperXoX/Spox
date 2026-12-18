@@ -106,6 +106,23 @@ export interface PlaylistSummary {
   ownerName: string;
   trackCount: number;
   imageUrl: string | null;
+  mosaicUrls?: string[];
+}
+
+export interface ArtistSummary {
+  id: string;
+  uri: string;
+  name: string;
+  imageUrl: string | null;
+}
+
+export interface AlbumSummary {
+  id: string;
+  uri: string;
+  name: string;
+  artists: string[];
+  releaseDate: string;
+  imageUrl: string | null;
 }
 
 export interface TrackItem {
@@ -122,6 +139,8 @@ export interface TrackItem {
 export interface SearchResults {
   tracks: TrackItem[];
   playlists: PlaylistSummary[];
+  artists: ArtistSummary[];
+  albums: AlbumSummary[];
 }
 
 export interface SpotifyDevice {
@@ -252,7 +271,7 @@ export async function getPlaylistTracks(
 }
 
 export async function searchSpotify(query: string, limit = 20): Promise<SearchResults> {
-  if (!isTauriRuntime()) return { tracks: [], playlists: [] };
+  if (!isTauriRuntime()) return { tracks: [], playlists: [], artists: [], albums: [] };
   return invoke<SearchResults>("search_spotify", { query, limit });
 }
 

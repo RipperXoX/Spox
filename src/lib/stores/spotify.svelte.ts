@@ -40,7 +40,7 @@ class SpotifyStore {
   playlists = $state<PlaylistSummary[]>([]);
   likedTracks = $state<TrackItem[]>([]);
   playlistTracks = $state<Record<string, TrackItem[]>>({});
-  searchResults = $state<SearchResults>({ tracks: [], playlists: [] });
+  searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [] });
   devices = $state<SpotifyDevice[]>([]);
   playback = $state<PlaybackState | null>(null);
   cacheStats = $state<CacheStats | null>(null);
@@ -209,7 +209,7 @@ class SpotifyStore {
   async search(query: string) {
     const trimmed = query.trim();
     if (!trimmed) {
-      this.searchResults = { tracks: [], playlists: [] };
+      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [] };
       return;
     }
     this.searching = true;
