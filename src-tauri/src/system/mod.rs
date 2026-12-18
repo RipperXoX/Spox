@@ -4,6 +4,9 @@
 //! - Windows battery/AC power detection via kernel32 GetSystemPowerStatus
 //! - OS Media Controls (Windows SMTC / macOS Now Playing / Linux MPRIS) via souvlaki
 //! - Frameless always-on-top Mini Player window
+//! - Customizable global shortcuts
+
+pub mod shortcuts;
 
 use crate::audio::LocalAudioEngine;
 use serde::Serialize;

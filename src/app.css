@@ -85,3 +85,132 @@ input[type="range"].spox-slider:focus-visible::-webkit-slider-thumb {
 input[type="range"].spox-slider::-webkit-slider-thumb:active {
   transform: scale(1.15);
 }
+
+/* Soft daylight Light Theme — calm warm slate surfaces, zero glare */
+html.light {
+  color-scheme: light;
+  --bg-app: #eaecf0;
+  --bg-chrome: #f2f3f6;
+  --bg-surface: #fafbfc;
+  --bg-elevated: #ffffff;
+  --border-hairline: rgba(15, 23, 42, 0.07);
+  --border-soft: rgba(15, 23, 42, 0.12);
+  --text-primary: #181a20;
+  --text-secondary: #585e6a;
+  --text-muted: #7f8592;
+  --accent: #1ea856;
+}
+
+html.light body,
+html.light .bg-\[\#111214\] {
+  background-color: #eaecf0 !important;
+  color: #181a20 !important;
+}
+
+html.light .bg-\[\#151619\],
+html.light .bg-\[\#15161a\],
+html.light .bg-\[\#16171b\] {
+  background-color: #f3f4f7 !important;
+}
+
+html.light .bg-\[\#191b1f\] {
+  background-color: #fafbfc !important;
+}
+
+html.light .bg-\[\#1d1f24\],
+html.light .bg-\[\#1f2127\],
+html.light .bg-\[\#202228\],
+html.light .bg-\[\#22242a\],
+html.light .bg-\[\#25272e\] {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+html.light .bg-\[\#131418\] {
+  background-color: #eff1f5 !important;
+}
+
+html.light .bg-\[\#eceef2\] {
+  background-color: #181a20 !important;
+  color: #fafbfc !important;
+}
+
+html.light .text-\[\#eceef2\],
+html.light .text-\[\#d8dce3\],
+html.light .text-white {
+  color: #181a20 !important;
+}
+
+html.light .text-\[\#111214\] {
+  color: #fafbfc !important;
+}
+
+html.light .text-\[\#b7bcc6\],
+html.light .text-\[\#c5c9d2\],
+html.light .text-\[\#c7cbd4\],
+html.light .text-\[\#b6bac4\],
+html.light .text-\[\#a2a7b2\],
+html.light .text-\[\#9a9fa8\],
+html.light .text-\[\#8e939f\],
+html.light .text-\[\#878c98\],
+html.light .text-\[\#838894\] {
+  color: #535966 !important;
+}
+
+html.light .text-\[\#7d828e\],
+html.light .text-\[\#7c818d\],
+html.light .text-\[\#787d89\],
+html.light .text-\[\#727783\],
+html.light .text-\[\#6d727e\],
+html.light .text-\[\#656a75\] {
+  color: #777d8a !important;
+}
+
+html.light .bg-white\/\[0\.03\],
+html.light .bg-white\/\[0\.04\],
+html.light .bg-white\/\[0\.05\] {
+  background-color: rgba(15, 23, 42, 0.035) !important;
+}
+
+html.light .bg-white\/\[0\.06\],
+html.light .bg-white\/\[0\.08\],
+html.light .bg-white\/\[0\.09\],
+html.light .bg-white\/\[0\.1\] {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+}
+
+html.light .hover\:bg-white\/\[0\.04\]:hover,
+html.light .hover\:bg-white\/\[0\.045\]:hover,
+html.light .hover\:bg-white\/\[0\.05\]:hover,
+html.light .hover\:bg-white\/\[0\.06\]:hover,
+html.light .hover\:bg-white\/\[0\.065\]:hover,
+html.light .hover\:bg-white\/\[0\.07\]:hover,
+html.light .hover\:bg-white\/\[0\.08\]:hover,
+html.light .hover\:bg-white\/\[0\.09\]:hover,
+html.light .hover\:bg-white\/\[0\.1\]:hover {
+  background-color: rgba(15, 23, 42, 0.075) !important;
+}
+
+html.light .border-white\/\[0\.06\],
+html.light .divide-white\/\[0\.06\] > :not(:first-child) {
+  border-color: rgba(15, 23, 42, 0.075) !important;
+}
+
+html.light .ring-white\/\[0\.05\],
+html.light .ring-white\/\[0\.06\],
+html.light .ring-white\/\[0\.07\],
+html.light .ring-white\/\[0\.08\] {
+  --tw-ring-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+html.light input[type="range"].spox-slider {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+html.light input[type="range"].spox-slider::-webkit-slider-thumb {
+  background: #181a20;
+}
+
+html.light *::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.14);
+}

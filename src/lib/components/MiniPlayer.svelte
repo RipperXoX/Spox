@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { spotifyStore } from "../stores/spotify.svelte";
-  import { isTauriRuntime, openMainWindow } from "../ipc/commands";
+  import { cachedCoverUrl, isTauriRuntime, openMainWindow } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
   const track = $derived(spotifyStore.playback?.track ?? null);
@@ -40,7 +40,7 @@
   >
     {#if track?.albumImageUrl}
       <img
-        src={track.albumImageUrl}
+        src={cachedCoverUrl(track.albumImageUrl)}
         alt={track.albumName}
         class="pointer-events-none h-12 w-12 shrink-0 rounded-xl bg-white/[0.05] object-cover"
       />

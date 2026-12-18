@@ -7,12 +7,14 @@
   import LyricsPanel from "./lib/components/LyricsPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
+  import GlobalShortcutsPanel from "./lib/components/GlobalShortcutsPanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
+    cachedCoverUrl,
     extractCoverTint,
     getDiscordRpcEnabled,
     getSystemHealth,
@@ -337,7 +339,7 @@
               >
                 {#if pl.imageUrl}
                   <img
-                    src={pl.imageUrl}
+                    src={cachedCoverUrl(pl.imageUrl)}
                     alt={pl.name}
                     loading="lazy"
                     decoding="async"
@@ -535,6 +537,33 @@
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
                 <div>
+                  <div class="text-[13px] text-[#eceef2]">Tema</div>
+                  <div class="text-[11.5px] text-[#787d89]">Soft koyu veya göz yormayan açık görünüm.</div>
+                </div>
+                <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
+                  <button
+                    type="button"
+                    onclick={() => appState.setTheme("dark")}
+                    class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.theme === 'dark'
+                      ? 'bg-[#25272e] text-[#eceef2]'
+                      : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                  >
+                    Koyu
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => appState.setTheme("light")}
+                    class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.theme === 'light'
+                      ? 'bg-[#25272e] text-[#eceef2]'
+                      : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                  >
+                    Açık
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
                   <div class="text-[13px] text-[#eceef2]">Yumuşak Kapak Tonu</div>
                   <div class="text-[11.5px] text-[#787d89]">Çalan albüm kapağından hafif üst ton üretir (Eco'da kapalı).</div>
                 </div>
@@ -603,11 +632,13 @@
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
                 <div>
-                  <div class="text-[13px] text-[#eceef2]">Yerel Önbellek (SQLite)</div>
+                  <div class="text-[13px] text-[#eceef2]">Yerel Önbellek (SQLite + 250 MB LRU Kapak)</div>
                   <div class="text-[11.5px] text-[#787d89]">
-                    {spotifyStore.cacheStats?.cachedEntries ?? 0} kayıt • {formatBytes(
+                    {spotifyStore.cacheStats?.cachedEntries ?? 0} kayıt ({formatBytes(
                       spotifyStore.cacheStats?.dbSizeBytes ?? 0
-                    )}
+                    )}) • {spotifyStore.cacheStats?.coverCount ?? 0} kapak ({formatBytes(
+                      spotifyStore.cacheStats?.coverSizeBytes ?? 0
+                    )})
                   </div>
                 </div>
                 <button
@@ -621,6 +652,7 @@
             </div>
 
             <EqualizerPanel />
+            <GlobalShortcutsPanel />
 
             {#if spotifyStore.isAuthenticated}
               <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.05]">
@@ -717,7 +749,7 @@
               >
                 {#if pl.imageUrl}
                   <img
-                    src={pl.imageUrl}
+                    src={cachedCoverUrl(pl.imageUrl)}
                     alt={pl.name}
                     loading="lazy"
                     decoding="async"
@@ -881,7 +913,7 @@
     <div class="flex min-w-0 flex-1 items-center gap-3">
       {#if currentTrack?.albumImageUrl}
         <img
-          src={currentTrack.albumImageUrl}
+          src={cachedCoverUrl(currentTrack.albumImageUrl)}
           alt={currentTrack.albumName}
           class="h-10 w-10 shrink-0 rounded-lg object-cover bg-white/[0.05]"
         />

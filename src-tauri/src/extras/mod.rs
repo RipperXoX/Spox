@@ -161,12 +161,8 @@ pub async fn extract_cover_tint(
         return Ok(cached);
     }
 
-    let bytes = http
-        .get(image_url)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .bytes()
+    let (bytes, _) = cache
+        .get_or_fetch_cover(http, image_url)
         .await
         .map_err(|e| e.to_string())?;
 

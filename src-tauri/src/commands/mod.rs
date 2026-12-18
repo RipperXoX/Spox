@@ -8,6 +8,9 @@ use crate::spotify::{
     PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState, SearchResults,
     SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
 };
+use crate::system::shortcuts::{
+    apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
+};
 use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
 use std::sync::Arc;
@@ -222,6 +225,32 @@ pub async fn get_show_episodes(
 #[tauri::command]
 pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String> {
     state.spotify.get_queue().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_global_shortcuts(state: State<'_, AppState>) -> GlobalShortcutsConfig {
+    state
+        .cache
+        .get_setting(SETTING_GLOBAL_SHORTCUTS)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<GlobalShortcutsConfig>(&raw).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn set_global_shortcuts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: GlobalShortcutsConfig,
+) -> Result<GlobalShortcutsConfig, String> {
+    apply_global_shortcuts(&app, &config)?;
+    let raw = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+    state
+        .cache
+        .set_setting(SETTING_GLOBAL_SHORTCUTS, &raw)
+        .map_err(|e| e.to_string())?;
+    Ok(config)
 }
 
 #[tauri::command]

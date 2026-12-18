@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { TrackItem } from "../ipc/commands";
+  import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
@@ -103,7 +103,7 @@
               <div class="flex min-w-0 items-center gap-3">
                 {#if track.albumImageUrl}
                   <img
-                    src={track.albumImageUrl}
+                    src={cachedCoverUrl(track.albumImageUrl)}
                     alt={track.albumName}
                     loading="lazy"
                     decoding="async"

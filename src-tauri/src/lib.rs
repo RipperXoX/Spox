@@ -6,8 +6,10 @@ pub mod extras;
 pub mod spotify;
 pub mod system;
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use commands::AppState;
 use std::sync::Arc;
+use system::shortcuts::{apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS};
 use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -15,20 +17,72 @@ pub fn run() {
     let app_state = AppState::initialize().expect("Spox çekirdek durumu başlatılamadı");
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_asynchronous_uri_scheme_protocol("spox-cover", |ctx, request, responder| {
+            let app_handle = ctx.app_handle().clone();
+            let path = request.uri().path().trim_start_matches('/').to_string();
+
+            tauri::async_runtime::spawn(async move {
+                let decoded_url = URL_SAFE_NO_PAD
+                    .decode(path.as_bytes())
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+
+                let Some(image_url) = decoded_url.filter(|u| u.starts_with("https://")) else {
+                    let resp = tauri::http::Response::builder()
+                        .status(400)
+                        .body(Vec::new())
+                        .unwrap();
+                    responder.respond(resp);
+                    return;
+                };
+
+                let state = app_handle.state::<AppState>();
+                match state.cache.get_or_fetch_cover(&state.http, &image_url).await {
+                    Ok((bytes, mime)) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(200)
+                            .header("Content-Type", mime)
+                            .header("Cache-Control", "public, max-age=86400")
+                            .body(bytes)
+                            .unwrap();
+                        responder.respond(resp);
+                    }
+                    Err(_) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(404)
+                            .body(Vec::new())
+                            .unwrap();
+                        responder.respond(resp);
+                    }
+                }
+            });
+        })
         .manage(app_state)
         .setup(|app| {
             let handle = app.handle();
             system::setup_tray(handle)?;
             system::spawn_power_watcher(handle.clone());
 
+            let state = app.state::<AppState>();
             if let Some(main_win) = app.get_webview_window("main") {
-                let state = app.state::<AppState>();
                 state.system.attach_media_controls(
                     handle.clone(),
                     &main_win,
                     Arc::clone(&state.audio),
                 );
             }
+
+            // Restore saved global shortcuts if user enabled them.
+            let shortcuts_cfg = state
+                .cache
+                .get_setting(SETTING_GLOBAL_SHORTCUTS)
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<GlobalShortcutsConfig>(&raw).ok())
+                .unwrap_or_default();
+            let _ = apply_global_shortcuts(handle, &shortcuts_cfg);
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -70,6 +124,8 @@ pub fn run() {
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_queue,
+            commands::get_global_shortcuts,
+            commands::set_global_shortcuts,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

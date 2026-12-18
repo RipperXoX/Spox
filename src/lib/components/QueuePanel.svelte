@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getQueue, type TrackItem } from "../ipc/commands";
+  import { cachedCoverUrl, getQueue, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
@@ -49,7 +49,7 @@
       <div class="mb-1.5 text-[11px] font-medium text-[#727783]">Şimdi Çalıyor</div>
       <div class="flex items-center gap-2.5 rounded-xl bg-white/[0.05] p-2">
         {#if cur.albumImageUrl}
-          <img src={cur.albumImageUrl} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
+          <img src={cachedCoverUrl(cur.albumImageUrl)} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
         {:else}
           <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.06] text-[#727783]">
             <Icon name="music" size={14} />
@@ -89,7 +89,7 @@
         >
           {#if track.albumImageUrl}
             <img
-              src={track.albumImageUrl}
+              src={cachedCoverUrl(track.albumImageUrl)}
               alt={track.albumName}
               loading="lazy"
               decoding="async"

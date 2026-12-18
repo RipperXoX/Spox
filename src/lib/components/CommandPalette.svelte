@@ -11,6 +11,7 @@
     { id: "classic", label: "Yerleşim: Klasik", hint: "Görünüm", run: () => appState.setLayout("classic") },
     { id: "compact", label: "Yerleşim: Kompakt", hint: "Görünüm", run: () => appState.setLayout("compact") },
     { id: "zen", label: "Yerleşim: Odak (Zen)", hint: "Görünüm", run: () => appState.setLayout("zen") },
+    { id: "theme", label: "Tema Değiştir (Koyu / Açık)", hint: "Görünüm", run: () => appState.toggleTheme() },
     { id: "eco", label: "Eco / Güç Tasarrufu Modunu Değiştir", hint: "Güç", run: () => appState.toggleEcoMode() },
     { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
     { id: "split", label: "Yan Yana Görünümü Aç / Kapat", hint: "Sekme", run: () => tabsStore.toggleSplit() },

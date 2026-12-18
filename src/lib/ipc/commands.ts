@@ -143,10 +143,37 @@ export interface CacheStats {
   dbPath: string;
   cachedEntries: number;
   dbSizeBytes: number;
+  coverCount: number;
+  coverSizeBytes: number;
+}
+
+export interface GlobalShortcutsConfig {
+  enabled: boolean;
+  playPause: string;
+  nextTrack: string;
+  prevTrack: string;
+  miniPlayer: string;
 }
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/**
+ * Routes Spotify cover images through Spox's 250 MB Rust LRU disk cache (`spox-cover://`).
+ */
+export function cachedCoverUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  if (!isTauriRuntime() || !rawUrl.startsWith("https://")) return rawUrl;
+  try {
+    const encoded = btoa(rawUrl).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    const isWindows = navigator.userAgent.toLowerCase().includes("windows");
+    return isWindows
+      ? `http://spox-cover.localhost/${encoded}`
+      : `spox-cover://localhost/${encoded}`;
+  } catch {
+    return rawUrl;
+  }
 }
 
 export async function getSystemHealth(): Promise<SystemHealth> {
@@ -279,7 +306,13 @@ export async function transferPlayback(deviceId: string, play = true): Promise<v
 
 export async function getCacheStats(): Promise<CacheStats> {
   if (!isTauriRuntime()) {
-    return { dbPath: "(tarayıcı önizleme)", cachedEntries: 0, dbSizeBytes: 0 };
+    return {
+      dbPath: "(tarayıcı önizleme)",
+      cachedEntries: 0,
+      dbSizeBytes: 0,
+      coverCount: 0,
+      coverSizeBytes: 0,
+    };
   }
   return invoke<CacheStats>("get_cache_stats");
 }
@@ -448,4 +481,24 @@ export async function getShowEpisodes(
 export async function getQueue(): Promise<QueueState> {
   if (!isTauriRuntime()) return { currentlyPlaying: null, queue: [] };
   return invoke<QueueState>("get_queue");
+}
+
+export async function getGlobalShortcuts(): Promise<GlobalShortcutsConfig> {
+  if (!isTauriRuntime()) {
+    return {
+      enabled: false,
+      playPause: "Ctrl+Alt+Space",
+      nextTrack: "Ctrl+Alt+Right",
+      prevTrack: "Ctrl+Alt+Left",
+      miniPlayer: "Ctrl+Alt+M",
+    };
+  }
+  return invoke<GlobalShortcutsConfig>("get_global_shortcuts");
+}
+
+export async function setGlobalShortcuts(
+  config: GlobalShortcutsConfig
+): Promise<GlobalShortcutsConfig> {
+  if (!isTauriRuntime()) return config;
+  return invoke<GlobalShortcutsConfig>("set_global_shortcuts", { config });
 }
