@@ -1473,6 +1473,66 @@ impl LocalAudioEngine {
 
         results
     }
+
+    /// Saves or removes a track from the user's Liked Songs ("collection") via zero-rate-limit
+    /// internal SpClient protobuf `/collection/v2/write`.
+    pub async fn spclient_set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        if username.is_empty() {
+            return Err("Kullanıcı adı alınamadı".to_string());
+        }
+
+        let clean_id = track_id.rsplit(':').next().unwrap_or(track_id);
+        let uri = format!("spotify:track:{clean_id}");
+        let now_secs = chrono::Utc::now().timestamp().max(1) as i32;
+
+        // Encode `spotify.collection.proto.v2.CollectionItem`
+        let mut item_buf = Vec::with_capacity(uri.len() + 16);
+        encode_proto_string(&mut item_buf, 1, &uri);
+        encode_proto_int32(&mut item_buf, 2, now_secs);
+        if !liked {
+            // field 3 = is_removed (bool = varint 1)
+            encode_proto_varint(&mut item_buf, 3 << 3);
+            encode_proto_varint(&mut item_buf, 1);
+        }
+
+        // Encode `spotify.collection.proto.v2.WriteRequest`
+        let mut req_buf = Vec::with_capacity(username.len() + item_buf.len() + 32);
+        encode_proto_string(&mut req_buf, 1, &username);
+        encode_proto_string(&mut req_buf, 2, "collection");
+        // field 3 = repeated CollectionItem (length-delimited wire type 2)
+        encode_proto_varint(&mut req_buf, (3 << 3) | 2);
+        encode_proto_varint(&mut req_buf, item_buf.len() as u64);
+        req_buf.extend_from_slice(&item_buf);
+
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::HeaderValue::from_static("application/x-protobuf"),
+        );
+        headers.insert(
+            http::header::ACCEPT,
+            http::HeaderValue::from_static("application/x-protobuf"),
+        );
+
+        session
+            .spclient()
+            .request(
+                &http::Method::POST,
+                "/collection/v2/write",
+                Some(headers),
+                Some(&req_buf),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        self.invalidate_liked_cache().await;
+        Ok(())
+    }
 }
 
 async fn fetch_shows_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<PodcastShow> {

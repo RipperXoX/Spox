@@ -484,12 +484,19 @@ pub async fn add_to_queue(state: State<'_, AppState>, track_uri: String) -> Resu
 
 #[tauri::command]
 pub async fn save_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
-    state
-        .spotify
-        .save_track(&track_id)
+    if state
+        .audio
+        .spclient_set_track_liked(&track_id, true)
         .await
-        .map_err(|e| e.to_string())?;
-    state.audio.invalidate_liked_cache().await;
+        .is_err()
+    {
+        state
+            .spotify
+            .save_track(&track_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        state.audio.invalidate_liked_cache().await;
+    }
     let _ = state.cache.delete_by_prefix("liked_v4:");
     let _ = state.cache.delete_by_prefix("liked:");
     Ok(())
@@ -497,12 +504,19 @@ pub async fn save_track(state: State<'_, AppState>, track_id: String) -> Result<
 
 #[tauri::command]
 pub async fn remove_saved_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
-    state
-        .spotify
-        .remove_saved_track(&track_id)
+    if state
+        .audio
+        .spclient_set_track_liked(&track_id, false)
         .await
-        .map_err(|e| e.to_string())?;
-    state.audio.invalidate_liked_cache().await;
+        .is_err()
+    {
+        state
+            .spotify
+            .remove_saved_track(&track_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        state.audio.invalidate_liked_cache().await;
+    }
     let _ = state.cache.delete_by_prefix("liked_v4:");
     let _ = state.cache.delete_by_prefix("liked:");
     Ok(())
