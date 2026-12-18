@@ -3,12 +3,44 @@
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
 
+  let draggingId = $state<string | null>(null);
+  let dragOverId = $state<string | null>(null);
+
   function addQuickTab() {
     tabsStore.openTab({
       id: "search",
-      title: "Ara",
+      title: "Keşfet & Ara",
       kind: "search",
     });
+  }
+
+  function handleDragStart(id: string, e: DragEvent) {
+    draggingId = id;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", id);
+    }
+  }
+
+  function handleDragOver(id: string, e: DragEvent) {
+    e.preventDefault();
+    if (draggingId && draggingId !== id) {
+      dragOverId = id;
+    }
+  }
+
+  function handleDrop(targetId: string, e: DragEvent) {
+    e.preventDefault();
+    if (draggingId) {
+      tabsStore.reorderTab(draggingId, targetId);
+    }
+    draggingId = null;
+    dragOverId = null;
+  }
+
+  function handleDragEnd() {
+    draggingId = null;
+    dragOverId = null;
   }
 </script>
 
@@ -27,16 +59,27 @@
       <div
         role="tab"
         tabindex="0"
+        draggable="true"
         aria-selected={isActive}
-        onclick={() => (tabsStore.activeTabId = tab.id)}
-        onkeydown={(e) => e.key === "Enter" && (tabsStore.activeTabId = tab.id)}
+        onclick={() => tabsStore.setActive(tab.id)}
+        onkeydown={(e) => e.key === "Enter" && tabsStore.setActive(tab.id)}
         ondblclick={() => tabsStore.togglePin(tab.id)}
+        oncontextmenu={(e) => {
+          e.preventDefault();
+          tabsStore.toggleSplit(tab.id);
+        }}
+        ondragstart={(e) => handleDragStart(tab.id, e)}
+        ondragover={(e) => handleDragOver(tab.id, e)}
+        ondrop={(e) => handleDrop(tab.id, e)}
+        ondragend={handleDragEnd}
         class="group flex h-7 max-w-44 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {isActive
           ? 'bg-[#1f2127] text-[#eceef2]'
           : isSplit
             ? 'bg-white/[0.05] text-[#c7cbd4]'
-            : 'text-[#878c98] hover:bg-white/[0.04] hover:text-[#d0d4dc]'}"
-        title="Çift tık: Sabitle / Kaldır"
+            : 'text-[#878c98] hover:bg-white/[0.04] hover:text-[#d0d4dc]'} {dragOverId === tab.id
+          ? 'ring-1 ring-white/25'
+          : ''} {draggingId === tab.id ? 'opacity-50' : ''}"
+        title="Sürükle: Sırala • Çift tık: Sabitle • Sağ tık: Yan panelde aç"
       >
         {#if tab.pinned}
           <Icon name="pin" size={11} class="shrink-0 text-[#727783]" />
@@ -62,7 +105,7 @@
       type="button"
       onclick={addQuickTab}
       class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#757a86] transition-colors hover:bg-white/[0.05] hover:text-[#d8dce3]"
-      title="Yeni sekme"
+      title="Yeni sekme (Ctrl+T)"
       aria-label="Yeni sekme"
     >
       <Icon name="plus" size={14} />
@@ -76,7 +119,7 @@
       class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.splitTabId
         ? 'bg-white/[0.09] text-[#eceef2]'
         : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
-      title="Yan yana görünüm (Split-View)"
+      title="Yan yana görünüm (Ctrl+\)"
     >
       <Icon name="split" size={14} />
       <span class="hidden sm:inline">Böl</span>
@@ -91,7 +134,7 @@
       title="Eco / Güç Tasarrufu Modu"
     >
       <Icon name="leaf" size={14} />
-      <span class="hidden sm:inline">{appState.ecoMode ? "Eco" : "Eco"}</span>
+      <span class="hidden sm:inline">Eco</span>
     </button>
 
     <button

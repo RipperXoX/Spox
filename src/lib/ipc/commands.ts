@@ -16,6 +16,24 @@ export interface LocalPlayerPayload {
   status: LocalEngineStatus;
 }
 
+export interface LyricLine {
+  timeMs: number;
+  text: string;
+}
+
+export interface LyricsResult {
+  found: boolean;
+  instrumental: boolean;
+  synced: LyricLine[];
+  plain: string | null;
+}
+
+export interface CoverTint {
+  r: number;
+  g: number;
+  b: number;
+}
+
 export interface SystemHealth {
   appName: string;
   version: string;
@@ -277,4 +295,25 @@ export async function listenLocalPlayerEvents(
   return listen<LocalPlayerPayload>("spox://local-player", (event) => {
     handler(event.payload);
   });
+}
+
+export async function getLyrics(params: {
+  trackName: string;
+  artistName: string;
+  albumName: string;
+  durationMs: number;
+}): Promise<LyricsResult> {
+  if (!isTauriRuntime()) {
+    return { found: false, instrumental: false, synced: [], plain: null };
+  }
+  return invoke<LyricsResult>("get_lyrics", params);
+}
+
+export async function extractCoverTint(imageUrl: string): Promise<CoverTint | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<CoverTint>("extract_cover_tint", { imageUrl });
+  } catch {
+    return null;
+  }
 }

@@ -1,6 +1,7 @@
 use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
+use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
     PlaybackState, PlaylistSummary, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
     TrackItem,
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 
 pub struct AppState {
+    pub http: reqwest::Client,
     pub auth: Arc<AuthManager>,
     pub cache: Arc<CacheStore>,
     pub spotify: Arc<SpotifyClient>,
@@ -26,10 +28,15 @@ impl AppState {
 
         let cache = Arc::new(CacheStore::open_default().map_err(|e| e.to_string())?);
         let auth = Arc::new(AuthManager::new(http.clone()));
-        let spotify = Arc::new(SpotifyClient::new(http, Arc::clone(&auth), Arc::clone(&cache)));
+        let spotify = Arc::new(SpotifyClient::new(
+            http.clone(),
+            Arc::clone(&auth),
+            Arc::clone(&cache),
+        ));
         let audio = Arc::new(LocalAudioEngine::new());
 
         Ok(Self {
+            http,
             auth,
             cache,
             spotify,
@@ -383,4 +390,31 @@ pub fn get_cache_stats(state: State<'_, AppState>) -> Result<CacheStats, String>
 #[tauri::command]
 pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
     state.cache.clear_responses().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_lyrics(
+    state: State<'_, AppState>,
+    track_name: String,
+    artist_name: String,
+    album_name: String,
+    duration_ms: u64,
+) -> Result<LyricsResult, String> {
+    extras::fetch_lyrics(
+        &state.http,
+        &state.cache,
+        &track_name,
+        &artist_name,
+        &album_name,
+        duration_ms,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn extract_cover_tint(
+    state: State<'_, AppState>,
+    image_url: String,
+) -> Result<CoverTint, String> {
+    extras::extract_cover_tint(&state.http, &state.cache, &image_url).await
 }

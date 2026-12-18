@@ -1,23 +1,85 @@
+import type { CoverTint } from "../ipc/commands";
+
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
+
+const SETTINGS_KEY = "spox:ui-settings:v1";
+
+interface PersistedSettings {
+  layout: LayoutProfile;
+  playerPosition: PlayerPosition;
+  ecoMode: boolean;
+  ambientTintEnabled: boolean;
+}
+
+function loadSettings(): Partial<PersistedSettings> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? (JSON.parse(raw) as Partial<PersistedSettings>) : {};
+  } catch {
+    return {};
+  }
+}
 
 class AppSettingsStore {
   layout = $state<LayoutProfile>("classic");
   playerPosition = $state<PlayerPosition>("bottom");
   ecoMode = $state(false);
+  ambientTintEnabled = $state(true);
+  coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
   isPlaying = $state(false);
 
+  constructor() {
+    const saved = loadSettings();
+    if (saved.layout === "classic" || saved.layout === "compact" || saved.layout === "zen") {
+      this.layout = saved.layout;
+    }
+    if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
+      this.playerPosition = saved.playerPosition;
+    }
+    if (typeof saved.ecoMode === "boolean") {
+      this.ecoMode = saved.ecoMode;
+    }
+    if (typeof saved.ambientTintEnabled === "boolean") {
+      this.ambientTintEnabled = saved.ambientTintEnabled;
+    }
+  }
+
+  private persist() {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const data: PersistedSettings = {
+        layout: this.layout,
+        playerPosition: this.playerPosition,
+        ecoMode: this.ecoMode,
+        ambientTintEnabled: this.ambientTintEnabled,
+      };
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
   setLayout(profile: LayoutProfile) {
     this.layout = profile;
+    this.persist();
   }
 
   toggleEcoMode() {
     this.ecoMode = !this.ecoMode;
+    this.persist();
+  }
+
+  toggleAmbientTint() {
+    this.ambientTintEnabled = !this.ambientTintEnabled;
+    this.persist();
   }
 
   togglePlayerPosition() {
     this.playerPosition = this.playerPosition === "bottom" ? "top" : "bottom";
+    this.persist();
   }
 
   toggleCommandPalette() {

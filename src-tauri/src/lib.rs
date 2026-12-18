@@ -40,6 +40,8 @@ pub fn run() {
             commands::transfer_playback,
             commands::get_cache_stats,
             commands::clear_cache,
+            commands::get_lyrics,
+            commands::extract_cover_tint,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spox");

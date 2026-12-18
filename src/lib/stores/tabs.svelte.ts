@@ -10,15 +10,65 @@ export interface SpoxTab {
   playlistUri?: string;
 }
 
-class TabsStore {
-  tabs = $state<SpoxTab[]>([
-    { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
-    { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
-    { id: "search", title: "Keşfet & Ara", kind: "search" },
-  ]);
+const TABS_STORAGE_KEY = "spox:tabs-session:v1";
 
+interface PersistedTabs {
+  tabs: SpoxTab[];
+  activeTabId: string;
+  splitTabId: string | null;
+}
+
+const DEFAULT_TABS: SpoxTab[] = [
+  { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
+  { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
+  { id: "search", title: "Keşfet & Ara", kind: "search" },
+];
+
+function loadTabsSession(): PersistedTabs | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(TABS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedTabs;
+    if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+class TabsStore {
+  tabs = $state<SpoxTab[]>([...DEFAULT_TABS]);
   activeTabId = $state<string>("home");
   splitTabId = $state<string | null>(null);
+
+  constructor() {
+    const saved = loadTabsSession();
+    if (saved) {
+      this.tabs = saved.tabs;
+      this.activeTabId = saved.tabs.some((t) => t.id === saved.activeTabId)
+        ? saved.activeTabId
+        : saved.tabs[0].id;
+      this.splitTabId =
+        saved.splitTabId && saved.tabs.some((t) => t.id === saved.splitTabId)
+          ? saved.splitTabId
+          : null;
+    }
+  }
+
+  private persist() {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const payload: PersistedTabs = {
+        tabs: this.tabs,
+        activeTabId: this.activeTabId,
+        splitTabId: this.splitTabId,
+      };
+      localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   get activeTab(): SpoxTab | undefined {
     return this.tabs.find((t) => t.id === this.activeTabId);
@@ -28,23 +78,39 @@ class TabsStore {
     return this.splitTabId ? this.tabs.find((t) => t.id === this.splitTabId) : undefined;
   }
 
+  setActive(id: string) {
+    if (!this.tabs.some((t) => t.id === id)) return;
+    this.activeTabId = id;
+    this.persist();
+  }
+
   openTab(tab: SpoxTab) {
     const existing = this.tabs.find((t) => t.id === tab.id);
     if (!existing) {
       this.tabs.push(tab);
     }
     this.activeTabId = tab.id;
+    this.persist();
   }
 
-  openPlaylistTab(playlist: { id: string; uri: string; name: string; ownerName?: string }) {
-    this.openTab({
-      id: `playlist:${playlist.id}`,
-      title: playlist.name,
-      kind: "playlist",
-      playlistId: playlist.id,
-      playlistUri: playlist.uri,
-      subtitle: playlist.ownerName,
-    });
+  openPlaylistTab(playlist: { id: string; uri: string; name: string; ownerName?: string }, inSplit = false) {
+    const id = `playlist:${playlist.id}`;
+    if (!this.tabs.some((t) => t.id === id)) {
+      this.tabs.push({
+        id,
+        title: playlist.name,
+        kind: "playlist",
+        playlistId: playlist.id,
+        playlistUri: playlist.uri,
+        subtitle: playlist.ownerName,
+      });
+    }
+    if (inSplit && id !== this.activeTabId) {
+      this.splitTabId = id;
+    } else {
+      this.activeTabId = id;
+    }
+    this.persist();
   }
 
   closeTab(id: string) {
@@ -61,22 +127,56 @@ class TabsStore {
       const next = this.tabs[Math.max(0, idx - 1)];
       this.activeTabId = next ? next.id : "home";
     }
+    this.persist();
+  }
+
+  closeActiveTab() {
+    this.closeTab(this.activeTabId);
+  }
+
+  cycleTab(delta: 1 | -1) {
+    if (this.tabs.length <= 1) return;
+    const idx = this.tabs.findIndex((t) => t.id === this.activeTabId);
+    const nextIdx = (idx + delta + this.tabs.length) % this.tabs.length;
+    this.activeTabId = this.tabs[nextIdx].id;
+    this.persist();
+  }
+
+  reorderTab(sourceId: string, targetId: string) {
+    if (sourceId === targetId) return;
+    const fromIdx = this.tabs.findIndex((t) => t.id === sourceId);
+    const toIdx = this.tabs.findIndex((t) => t.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    // Keep pinned tabs grouped on the left and unpinned on the right.
+    if (Boolean(this.tabs[fromIdx].pinned) !== Boolean(this.tabs[toIdx].pinned)) {
+      return;
+    }
+
+    const updated = [...this.tabs];
+    const [moved] = updated.splice(fromIdx, 1);
+    updated.splice(toIdx, 0, moved);
+    this.tabs = updated;
+    this.persist();
   }
 
   togglePin(id: string) {
     const tab = this.tabs.find((t) => t.id === id);
     if (!tab) return;
     tab.pinned = !tab.pinned;
-    this.tabs.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    this.tabs = [...this.tabs].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    this.persist();
   }
 
   toggleSplit(tabId?: string) {
     if (this.splitTabId && (!tabId || this.splitTabId === tabId)) {
       this.splitTabId = null;
+      this.persist();
       return;
     }
     if (tabId && tabId !== this.activeTabId) {
       this.splitTabId = tabId;
+      this.persist();
       return;
     }
     const lyricsId = "lyrics";
@@ -84,6 +184,7 @@ class TabsStore {
       this.tabs.push({ id: lyricsId, title: "Şarkı Sözleri", kind: "lyrics" });
     }
     this.splitTabId = lyricsId;
+    this.persist();
   }
 }
 

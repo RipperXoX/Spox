@@ -4,15 +4,25 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import LoginView from "./lib/components/LoginView.svelte";
   import TrackList from "./lib/components/TrackList.svelte";
+  import LyricsPanel from "./lib/components/LyricsPanel.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
-  import { getSystemHealth, type SystemHealth } from "./lib/ipc/commands";
+  import { extractCoverTint, getSystemHealth, type SystemHealth } from "./lib/ipc/commands";
 
   let health = $state<SystemHealth | null>(null);
   let searchQuery = $state("");
   let devicesPanelOpen = $state(false);
+  let lastTintUrl = $state<string | null>(null);
+
+  const mainAmbientStyle = $derived.by(() => {
+    if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
+      return "";
+    }
+    const { r, g, b } = appState.coverTint;
+    return `background-image: linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0.085) 0%, rgba(25, 27, 31, 0) 240px);`;
+  });
 
   const layouts: { id: LayoutProfile; label: string }[] = [
     { id: "classic", label: "Klasik" },
@@ -22,12 +32,44 @@
 
   $effect(() => {
     const active = tabsStore.activeTab;
+    const split = tabsStore.splitTab;
     if (!spotifyStore.isAuthenticated) return;
     if (active?.kind === "playlist" && active.playlistId) {
       void spotifyStore.loadPlaylistTracks(active.playlistId);
     } else if (active?.kind === "liked") {
       void spotifyStore.loadLikedTracks(false);
     }
+    if (split?.kind === "playlist" && split.playlistId) {
+      void spotifyStore.loadPlaylistTracks(split.playlistId);
+    } else if (split?.kind === "liked") {
+      void spotifyStore.loadLikedTracks(false);
+    }
+  });
+
+  // Extract subtle, soft album tint in Rust when cover changes (skipped in Eco Mode).
+  $effect(() => {
+    const coverUrl = spotifyStore.playback?.track?.albumImageUrl ?? null;
+    if (!coverUrl || appState.ecoMode || !appState.ambientTintEnabled) return;
+    if (coverUrl === lastTintUrl) return;
+    lastTintUrl = coverUrl;
+    void extractCoverTint(coverUrl).then((tint) => {
+      if (lastTintUrl === coverUrl) {
+        appState.coverTint = tint;
+      }
+    });
+  });
+
+  // Lightweight local progress ticker so synced lyrics and seek bar stay smooth without polling API.
+  $effect(() => {
+    const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
+    if (!isPlaying) return;
+    const stepMs = appState.ecoMode ? 1000 : 400;
+    const id = setInterval(() => {
+      if (document.hidden || !spotifyStore.playback?.track || !spotifyStore.playback.isPlaying) return;
+      const nextMs = spotifyStore.playback.progressMs + stepMs;
+      spotifyStore.playback.progressMs = Math.min(nextMs, spotifyStore.playback.track.durationMs);
+    }, stepMs);
+    return () => clearInterval(id);
   });
 
   // Eco-aware playback polling: conservative intervals to avoid Spotify API rate limits.
@@ -52,9 +94,32 @@
     void spotifyStore.bootstrap();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         appState.toggleCommandPalette();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Tab") {
+        e.preventDefault();
+        tabsStore.cycleTab(e.shiftKey ? -1 : 1);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        tabsStore.closeActiveTab();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+        e.preventDefault();
+        tabsStore.toggleSplit();
+      } else if (e.code === "Space" && !isTyping && !appState.commandPaletteOpen) {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) {
+          void spotifyStore.togglePlayPause();
+        } else {
+          appState.togglePlayback();
+        }
       } else if (e.key === "Escape" && devicesPanelOpen) {
         devicesPanelOpen = false;
       }
@@ -204,7 +269,10 @@
     {/if}
 
     <main class="flex flex-1 gap-2 overflow-hidden">
-      <section class="flex flex-1 flex-col overflow-y-auto rounded-2xl bg-[#191b1f] px-7 py-6">
+      <section
+        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
+        style={mainAmbientStyle}
+      >
         {#if spotifyStore.isAuthenticated && spotifyStore.errorMessage}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
             <span>{spotifyStore.errorMessage}</span>
@@ -328,7 +396,8 @@
             emptyText="Aramak istediğin parçayı veya sanatçıyı yukarıya yaz."
           />
         {:else if tabsStore.activeTab?.kind === "settings"}
-          <div class="mx-auto w-full max-w-xl space-y-6">
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <div class="mx-auto w-full max-w-xl space-y-6 pb-4">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Ayarlar</h1>
               <p class="mt-0.5 text-xs text-[#7d828e]">Görünüm, ses motoru ve önbellek tercihleri.</p>
@@ -353,6 +422,22 @@
                     </button>
                   {/each}
                 </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
+                  <div class="text-[13px] text-[#eceef2]">Yumuşak Kapak Tonu</div>
+                  <div class="text-[11.5px] text-[#787d89]">Çalan albüm kapağından hafif üst ton üretir (Eco'da kapalı).</div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => appState.toggleAmbientTint()}
+                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {appState.ambientTintEnabled
+                    ? 'bg-white/[0.1] text-[#eceef2]'
+                    : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.08]'}"
+                >
+                  {appState.ambientTintEnabled ? "Açık" : "Kapalı"}
+                </button>
               </div>
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
@@ -445,8 +530,10 @@
                 </div>
               </div>
             {/if}
+            </div>
           </div>
         {:else}
+          <div class="min-h-0 flex-1 overflow-y-auto">
           <div class="mb-6 flex items-center justify-between">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">
@@ -501,13 +588,15 @@
               </button>
             {/each}
           </div>
+          </div>
         {/if}
       </section>
 
       {#if tabsStore.splitTab}
-        <section class="flex w-76 shrink-0 flex-col rounded-2xl bg-[#16171b] p-5">
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="text-[13px] font-medium text-[#eceef2]">{tabsStore.splitTab.title}</h2>
+        {@const split = tabsStore.splitTab}
+        <section class="flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5">
+          <div class="mb-3 flex shrink-0 items-center justify-between">
+            <h2 class="truncate text-[13px] font-medium text-[#eceef2]">{split.title}</h2>
             <button
               type="button"
               onclick={() => tabsStore.toggleSplit()}
@@ -517,9 +606,21 @@
               <Icon name="close" size={13} />
             </button>
           </div>
-          <p class="text-xs leading-relaxed text-[#7c818d]">
-            Yan panel aktif. Şarkı sözleri (LRCLIB) ve çalma sırası burada görüntülenecek.
-          </p>
+
+          {#if split.kind === "lyrics"}
+            <LyricsPanel />
+          {:else if split.kind === "liked"}
+            <TrackList tracks={spotifyStore.likedTracks} compactMode={true} emptyText="Beğenilen şarkı yok." />
+          {:else if split.kind === "playlist" && split.playlistId}
+            <TrackList
+              tracks={spotifyStore.playlistTracks[split.playlistId] ?? []}
+              contextUri={split.playlistUri}
+              compactMode={true}
+              emptyText="Parçalar yükleniyor..."
+            />
+          {:else}
+            <LyricsPanel />
+          {/if}
         </section>
       {/if}
     </main>
