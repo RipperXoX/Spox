@@ -12,7 +12,6 @@
   let lastTrackUri = $state<string | null>(null);
   let errorText = $state<string | null>(null);
   let lineEls = $state<(HTMLButtonElement | null)[]>([]);
-  let stageEl = $state<HTMLDivElement | null>(null);
   let lyricsSeq = 0;
   let userScrollPausedUntil = 0;
 
@@ -97,12 +96,8 @@
   }
 </script>
 
-<div
-  bind:this={stageEl}
-  class="relative -mx-7 -my-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl"
-  style="--beat: 0; --hype: 0;"
->
-  <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} {stageEl} />
+<div class="relative -mx-7 -my-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+  <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
 
   <!-- Top Track Header -->
   <div class="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-7 py-4">
@@ -170,12 +165,12 @@
         type="button"
         onclick={() => appState.toggleLyricsVisualizer()}
         class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.lyricsVisualizerEnabled && !appState.ecoMode
-          ? 'bg-white/[0.1] text-[#eceef2]'
+          ? 'bg-white/[0.12] text-[#eceef2]'
           : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
-        title="Ses akışı arka planını aç/kapat"
+        title="Albüm rengi temasını aç/kapat"
       >
-        <Icon name="waves" size={14} />
-        <span class="hidden sm:inline">Ses Akışı</span>
+        <Icon name="disc" size={14} />
+        <span class="hidden sm:inline">Albüm Teması</span>
       </button>
 
       <button
@@ -251,14 +246,11 @@
             type="button"
             bind:this={lineEls[idx]}
             onclick={() => handleSeekLine(line.timeMs)}
-            style={isCurrent
-              ? "transform: scale(calc(1.02 + var(--beat, 0) * 0.03)); text-shadow: 0 0 calc(16px + var(--hype, 0) * 28px + var(--beat, 0) * 18px) rgba(94, 234, 212, calc(0.18 + var(--hype, 0) * 0.35 + var(--beat, 0) * 0.3));"
-              : ""}
-            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.35] tracking-tight transition-all duration-200 hover:bg-white/[0.04] sm:text-[28px] lg:text-[32px] {isCurrent
-              ? 'text-white'
+            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.35] tracking-tight transition-all duration-300 hover:bg-white/[0.05] sm:text-[28px] lg:text-[32px] {isCurrent
+              ? 'scale-[1.02] text-white'
               : isPast
-                ? 'text-[#eceef2]/35 hover:text-[#eceef2]/70'
-                : 'text-[#eceef2]/60 hover:text-[#eceef2]/92'}"
+                ? 'text-white/35 hover:text-white/70'
+                : 'text-white/60 hover:text-white/90'}"
           >
             {line.text || "···"}
           </button>
