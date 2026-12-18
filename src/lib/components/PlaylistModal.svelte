@@ -54,13 +54,14 @@
     role="dialog"
     aria-modal="true"
     tabindex="-1"
-    onclick={onClose}
+    onclick={(e) => {
+      if (e.target === e.currentTarget) onClose();
+    }}
     onkeydown={(e) => e.key === "Escape" && onClose()}
   >
     <form
       onsubmit={handleSubmit}
       class="w-full max-w-md rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
-      onclick={(e) => e.stopPropagation()}
     >
       <h2 class="text-base font-medium text-[#eceef2]">
         {mode === "create" ? "Yeni Çalma Listesi" : "Çalma Listesini Düzenle"}

@@ -52,6 +52,8 @@ class TabsStore {
   tabs = $state<SpoxTab[]>([...DEFAULT_TABS]);
   activeTabId = $state<string>("home");
   splitTabId = $state<string | null>(null);
+  history = $state<string[]>(["home"]);
+  historyIndex = $state<number>(0);
 
   constructor() {
     const saved = loadTabsSession();
@@ -64,6 +66,47 @@ class TabsStore {
         saved.splitTabId && saved.tabs.some((t) => t.id === saved.splitTabId)
           ? saved.splitTabId
           : null;
+      this.history = [this.activeTabId];
+      this.historyIndex = 0;
+    }
+  }
+
+  get canGoBack(): boolean {
+    return this.historyIndex > 0;
+  }
+
+  get canGoForward(): boolean {
+    return this.historyIndex < this.history.length - 1;
+  }
+
+  private pushHistory(id: string) {
+    if (this.history[this.historyIndex] === id) return;
+    const trimmed = this.history.slice(0, this.historyIndex + 1);
+    trimmed.push(id);
+    if (trimmed.length > 40) trimmed.shift();
+    this.history = trimmed;
+    this.historyIndex = trimmed.length - 1;
+  }
+
+  goBack() {
+    if (!this.canGoBack) return;
+    const nextIndex = this.historyIndex - 1;
+    const targetId = this.history[nextIndex];
+    if (targetId && this.tabs.some((t) => t.id === targetId)) {
+      this.historyIndex = nextIndex;
+      this.activeTabId = targetId;
+      this.persist();
+    }
+  }
+
+  goForward() {
+    if (!this.canGoForward) return;
+    const nextIndex = this.historyIndex + 1;
+    const targetId = this.history[nextIndex];
+    if (targetId && this.tabs.some((t) => t.id === targetId)) {
+      this.historyIndex = nextIndex;
+      this.activeTabId = targetId;
+      this.persist();
     }
   }
 
@@ -92,6 +135,7 @@ class TabsStore {
   setActive(id: string) {
     if (!this.tabs.some((t) => t.id === id)) return;
     this.activeTabId = id;
+    this.pushHistory(id);
     this.persist();
   }
 
@@ -101,6 +145,7 @@ class TabsStore {
       this.tabs.push(tab);
     }
     this.activeTabId = tab.id;
+    this.pushHistory(tab.id);
     this.persist();
   }
 
@@ -124,6 +169,7 @@ class TabsStore {
       this.splitTabId = id;
     } else if (!opts.background) {
       this.activeTabId = id;
+      this.pushHistory(id);
     }
     this.persist();
   }

@@ -202,12 +202,15 @@ pub async fn get_saved_shows(
         }
     }
 
-    // Prefer internal SpClient collection paging (zero 429!).
+    // Prefer internal SpClient protobuf collection paging (zero 429!).
     if state.audio.is_running().await {
-        if let Ok(shows) = state.audio.fetch_spclient_saved_shows(lim as usize).await {
-            let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
-            return Ok(shows);
-        }
+        let shows = state
+            .audio
+            .fetch_spclient_saved_shows(lim as usize)
+            .await
+            .map_err(|e| format!("Podcastler yüklenemedi: {e}"))?;
+        let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
+        return Ok(shows);
     }
 
     state
@@ -240,16 +243,15 @@ pub async fn get_show_episodes(
 
     // Prefer internal SpClient Show::get + batched EPISODE_V4 (zero 429!).
     if state.audio.is_running().await {
-        if let Ok(eps) = state
+        let eps = state
             .audio
             .fetch_spclient_show_episodes(&show_id, lim as usize, off as usize)
             .await
-        {
-            if !eps.is_empty() {
-                let _ = state.cache.set_cached_json(&cache_key, &eps, 600);
-                return Ok(eps);
-            }
+            .map_err(|e| format!("Podcast bölümleri yüklenemedi: {e}"))?;
+        if !eps.is_empty() {
+            let _ = state.cache.set_cached_json(&cache_key, &eps, 600);
         }
+        return Ok(eps);
     }
 
     state
@@ -793,11 +795,8 @@ pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice
 pub async fn get_playback_state(
     state: State<'_, AppState>,
 ) -> Result<Option<PlaybackState>, String> {
-    // Try Web API first when available (shows remote devices too); fall back to live local librespot state.
-    if let Ok(Some(remote)) = state.spotify.get_playback_state().await {
-        return Ok(Some(remote));
-    }
-
+    // When local librespot engine is actively holding playback, return it directly
+    // instead of polling the public Web API (prevents background 429 rate limits).
     let local = state.audio.status().await;
     if local.running && local.current_track.is_some() {
         return Ok(Some(PlaybackState {
@@ -812,6 +811,10 @@ pub async fn get_playback_state(
             }),
             track: local.current_track,
         }));
+    }
+
+    if let Ok(Some(remote)) = state.spotify.get_playback_state().await {
+        return Ok(Some(remote));
     }
 
     Ok(None)

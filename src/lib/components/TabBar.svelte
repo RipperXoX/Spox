@@ -4,17 +4,30 @@
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
-  import { isTauriRuntime } from "../ipc/commands";
+  import {
+    cachedCoverUrl,
+    isTauriRuntime,
+    playSpotify,
+    searchSpotify,
+    type TrackItem,
+  } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
-  let draggingId = $state<string | null>(null);
-  let dragOverId = $state<string | null>(null);
   let isMaximized = $state(false);
   let searchInputEl = $state<HTMLInputElement | null>(null);
-  let topSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  let searchBoxEl = $state<HTMLDivElement | null>(null);
+
+  let quickQuery = $state("");
+  let quickTracks = $state<TrackItem[]>([]);
+  let quickLoading = $state(false);
+  let dropdownOpen = $state(false);
+  let activeIdx = $state(-1);
+
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let requestSeq = 0;
 
   onMount(() => {
-    const onGlobalSlash = (e: KeyboardEvent) => {
+    const onGlobalKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
@@ -22,13 +35,32 @@
         e.preventDefault();
         searchInputEl?.focus();
         searchInputEl?.select();
+      } else if (e.altKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        tabsStore.goBack();
+      } else if (e.altKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        tabsStore.goForward();
       }
     };
-    window.addEventListener("keydown", onGlobalSlash);
+
+    const onOutsideMouseDown = (e: MouseEvent) => {
+      if (dropdownOpen && searchBoxEl && !searchBoxEl.contains(e.target as Node)) {
+        dropdownOpen = false;
+        activeIdx = -1;
+      }
+    };
+
+    window.addEventListener("keydown", onGlobalKey);
+    window.addEventListener("mousedown", onOutsideMouseDown);
 
     if (!isTauriRuntime()) {
-      return () => window.removeEventListener("keydown", onGlobalSlash);
+      return () => {
+        window.removeEventListener("keydown", onGlobalKey);
+        window.removeEventListener("mousedown", onOutsideMouseDown);
+      };
     }
+
     const win = getCurrentWindow();
     void win.isMaximized().then((m) => (isMaximized = m));
     let unlisten: (() => void) | null = null;
@@ -39,72 +71,101 @@
       .then((fn) => {
         unlisten = fn;
       });
+
     return () => {
-      window.removeEventListener("keydown", onGlobalSlash);
+      window.removeEventListener("keydown", onGlobalKey);
+      window.removeEventListener("mousedown", onOutsideMouseDown);
       unlisten?.();
     };
   });
 
-  function handleTopSearchInput(val: string) {
-    spotifyStore.searchQuery = val;
-    if (topSearchTimer) clearTimeout(topSearchTimer);
+  function handleQuickInput(val: string) {
+    quickQuery = val;
+    activeIdx = -1;
+    if (searchTimer) clearTimeout(searchTimer);
+
     const trimmed = val.trim();
     if (!trimmed) {
-      void spotifyStore.search("");
+      quickTracks = [];
+      quickLoading = false;
+      dropdownOpen = false;
       return;
     }
-    if (trimmed.length < 2) return;
-    topSearchTimer = setTimeout(() => {
-      tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
-      void spotifyStore.search(trimmed);
-    }, 280);
+
+    dropdownOpen = true;
+    if (trimmed.length < 2) {
+      quickTracks = [];
+      quickLoading = false;
+      return;
+    }
+
+    const seq = ++requestSeq;
+    quickLoading = true;
+    searchTimer = setTimeout(() => {
+      void searchSpotify(trimmed, 6)
+        .then((res) => {
+          if (seq !== requestSeq) return;
+          quickTracks = res.tracks.slice(0, 6);
+        })
+        .catch(() => {
+          if (seq !== requestSeq) return;
+          quickTracks = [];
+        })
+        .finally(() => {
+          if (seq === requestSeq) quickLoading = false;
+        });
+    }, 220);
   }
 
-  function handleTopSearchSubmit(e: SubmitEvent) {
-    e.preventDefault();
-    if (topSearchTimer) clearTimeout(topSearchTimer);
-    const trimmed = spotifyStore.searchQuery.trim();
+  function openFullSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    const trimmed = quickQuery.trim();
+    dropdownOpen = false;
+    activeIdx = -1;
     tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
     if (trimmed) {
       void spotifyStore.search(trimmed);
     }
   }
 
-  function addQuickTab() {
-    tabsStore.openTab({
-      id: "search",
-      title: "Keşfet & Ara",
-      kind: "search",
-    });
-  }
-
-  function handleDragStart(id: string, e: DragEvent) {
-    draggingId = id;
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", id);
+  async function playQuickTrack(track: TrackItem) {
+    dropdownOpen = false;
+    activeIdx = -1;
+    try {
+      await playSpotify({ trackUri: track.uri });
+      await spotifyStore.refreshPlayback();
+    } catch (err) {
+      spotifyStore.errorMessage = String(err);
     }
   }
 
-  function handleDragOver(id: string, e: DragEvent) {
-    e.preventDefault();
-    if (draggingId && draggingId !== id) {
-      dragOverId = id;
+  function handleSearchKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      dropdownOpen = false;
+      activeIdx = -1;
+      searchInputEl?.blur();
+    } else if (e.key === "ArrowDown" && dropdownOpen && quickTracks.length > 0) {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % quickTracks.length;
+    } else if (e.key === "ArrowUp" && dropdownOpen && quickTracks.length > 0) {
+      e.preventDefault();
+      activeIdx = activeIdx <= 0 ? quickTracks.length - 1 : activeIdx - 1;
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (dropdownOpen && activeIdx >= 0 && quickTracks[activeIdx]) {
+        void playQuickTrack(quickTracks[activeIdx]);
+      } else {
+        openFullSearch();
+      }
     }
   }
 
-  function handleDrop(targetId: string, e: DragEvent) {
-    e.preventDefault();
-    if (draggingId) {
-      tabsStore.reorderTab(draggingId, targetId);
-    }
-    draggingId = null;
-    dragOverId = null;
-  }
-
-  function handleDragEnd() {
-    draggingId = null;
-    dragOverId = null;
+  function formatDuration(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
   }
 
   async function minimizeWin() {
@@ -124,125 +185,177 @@
   }
 </script>
 
-<header class="flex h-11 shrink-0 items-center bg-[#111214] pl-3">
-  <div
-    data-tauri-drag-region
-    ondblclick={toggleMaximizeWin}
-    role="presentation"
-    class="mr-2 flex h-full items-center gap-2 pl-0.5 text-[13px] font-medium tracking-tight text-[#d8dce3]"
-  >
-    <span class="pointer-events-none flex h-5 w-5 items-center justify-center rounded-md bg-white/[0.07] text-[#eceef2]">
-      <Icon name="music" size={12} />
-    </span>
-    <span class="pointer-events-none">Spox</span>
-  </div>
-
-  <div class="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
-    {#each tabsStore.tabs as tab (tab.id)}
-      {@const isActive = tabsStore.activeTabId === tab.id}
-      {@const isSplit = tabsStore.splitTabId === tab.id}
-      <div
-        role="tab"
-        tabindex="0"
-        draggable="true"
-        aria-selected={isActive}
-        onclick={() => tabsStore.setActive(tab.id)}
-        onkeydown={(e) => e.key === "Enter" && tabsStore.setActive(tab.id)}
-        ondblclick={() => tabsStore.togglePin(tab.id)}
-        oncontextmenu={(e) => {
-          e.preventDefault();
-          tabsStore.toggleSplit(tab.id);
-        }}
-        ondragstart={(e) => handleDragStart(tab.id, e)}
-        ondragover={(e) => handleDragOver(tab.id, e)}
-        ondrop={(e) => handleDrop(tab.id, e)}
-        ondragend={handleDragEnd}
-        class="group flex h-7 max-w-44 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {isActive
-          ? 'bg-[#1f2127] text-[#eceef2]'
-          : isSplit
-            ? 'bg-white/[0.05] text-[#c7cbd4]'
-            : 'text-[#878c98] hover:bg-white/[0.04] hover:text-[#d0d4dc]'} {dragOverId === tab.id
-          ? 'ring-1 ring-white/25'
-          : ''} {draggingId === tab.id ? 'opacity-50' : ''}"
-        title="Sürükle: Sırala • Çift tık: Sabitle • Sağ tık: Yan panelde aç"
-      >
-        {#if tab.pinned}
-          <Icon name="pin" size={11} class="shrink-0 text-[#727783]" />
-        {/if}
-        <span class="truncate">{tab.title}</span>
-        {#if !tab.pinned}
-          <button
-            type="button"
-            onclick={(e) => {
-              e.stopPropagation();
-              tabsStore.closeTab(tab.id);
-            }}
-            class="ml-0.5 flex h-4 w-4 items-center justify-center rounded text-[#6f7480] opacity-0 transition-opacity hover:bg-white/10 hover:text-[#eceef2] group-hover:opacity-100"
-            aria-label="Sekmeyi kapat"
-          >
-            <Icon name="close" size={11} />
-          </button>
-        {/if}
-      </div>
-    {/each}
-
-    <button
-      type="button"
-      onclick={addQuickTab}
-      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#757a86] transition-colors hover:bg-white/[0.05] hover:text-[#d8dce3]"
-      title="Yeni sekme (Ctrl+T)"
-      aria-label="Yeni sekme"
+<header class="relative z-30 flex h-12 shrink-0 items-center bg-[#111214] pl-3">
+  <!-- Left: Brand + Back/Forward history -->
+  <div class="flex shrink-0 items-center gap-2">
+    <div
+      data-tauri-drag-region
+      ondblclick={toggleMaximizeWin}
+      role="presentation"
+      class="flex h-12 items-center gap-2 pl-0.5 pr-1 text-[13px] font-medium tracking-tight text-[#d8dce3]"
     >
-      <Icon name="plus" size={14} />
-    </button>
+      <span class="pointer-events-none flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.07] text-[#eceef2]">
+        <Icon name="music" size={13} />
+      </span>
+      <span class="pointer-events-none">Spox</span>
+    </div>
+
+    {#if spotifyStore.isAuthenticated}
+      <div class="flex items-center gap-0.5">
+        <button
+          type="button"
+          onclick={() => tabsStore.goBack()}
+          disabled={!tabsStore.canGoBack}
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
+          title="Geri (Alt+←)"
+          aria-label="Geri"
+        >
+          <Icon name="chevron-left" size={15} />
+        </button>
+        <button
+          type="button"
+          onclick={() => tabsStore.goForward()}
+          disabled={!tabsStore.canGoForward}
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
+          title="İleri (Alt+→)"
+          aria-label="İleri"
+        >
+          <Icon name="chevron-right" size={15} />
+        </button>
+      </div>
+    {/if}
   </div>
 
-  <!-- Draggable empty window chrome area -->
+  <!-- Left draggable spacer -->
   <div
     data-tauri-drag-region
     ondblclick={toggleMaximizeWin}
     role="presentation"
-    class="h-full min-w-8 flex-1"
+    class="h-full min-w-4 flex-1"
   ></div>
 
-  <div class="flex shrink-0 items-center gap-1.5 pr-2">
-    {#if spotifyStore.isAuthenticated}
-      <form
-        onsubmit={handleTopSearchSubmit}
-        class="flex h-7 w-40 items-center gap-1.5 rounded-lg bg-white/[0.045] px-2.5 ring-1 ring-white/[0.06] transition-[width] duration-150 focus-within:w-56 focus-within:ring-white/[0.16]"
+  <!-- Center: Prominent Search Bar with Floating Quick-Results Dropdown -->
+  {#if spotifyStore.isAuthenticated}
+    <div bind:this={searchBoxEl} class="relative mx-2 w-full max-w-[460px] min-w-[220px]">
+      <div
+        class="flex h-9 w-full items-center gap-2.5 rounded-xl bg-[#1a1c21] px-3.5 ring-1 ring-white/[0.07] transition-colors focus-within:bg-[#1e2026] focus-within:ring-white/[0.18]"
       >
-        <Icon name="search" size={12} class="shrink-0 text-[#787d89]" />
+        <Icon name="search" size={15} class="shrink-0 text-[#7d828e]" />
         <input
           bind:this={searchInputEl}
           type="text"
-          value={spotifyStore.searchQuery}
-          oninput={(e) => handleTopSearchInput((e.currentTarget as HTMLInputElement).value)}
-          placeholder="Şarkı ara... (/)"
-          class="w-full bg-transparent text-[11.5px] text-[#eceef2] placeholder-[#686d78] outline-none"
+          value={quickQuery}
+          oninput={(e) => handleQuickInput((e.currentTarget as HTMLInputElement).value)}
+          onfocus={() => {
+            if (quickQuery.trim().length >= 2) dropdownOpen = true;
+          }}
+          onkeydown={handleSearchKeyDown}
+          placeholder="Ne dinlemek istiyorsun? (/)"
+          class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#6b707c] outline-none"
         />
-        {#if spotifyStore.searchQuery}
+        {#if quickQuery}
           <button
             type="button"
-            onclick={() => handleTopSearchInput("")}
-            class="text-[#787d89] hover:text-white"
+            onclick={() => handleQuickInput("")}
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#7d828e] hover:bg-white/[0.08] hover:text-white"
             aria-label="Aramayı temizle"
           >
-            <Icon name="close" size={11} />
+            <Icon name="close" size={12} />
           </button>
         {/if}
-      </form>
-    {/if}
+      </div>
 
+      {#if dropdownOpen && quickQuery.trim().length > 0}
+        <div
+          class="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+        >
+          {#if quickLoading && quickTracks.length === 0}
+            <div class="px-4 py-5 text-center text-xs text-[#7c818d]">Aranıyor...</div>
+          {:else if quickTracks.length === 0 && quickQuery.trim().length >= 2}
+            <div class="px-4 py-5 text-center text-xs text-[#7c818d]">
+              Hızlı eşleşme bulunamadı.
+            </div>
+          {:else if quickTracks.length > 0}
+            <div class="px-3 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+              Şarkılar
+            </div>
+            <div class="max-h-80 overflow-y-auto px-1.5 pb-1.5">
+              {#each quickTracks as track, idx (track.id)}
+                <button
+                  type="button"
+                  onmouseenter={() => (activeIdx = idx)}
+                  onclick={() => void playQuickTrack(track)}
+                  class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === idx
+                    ? 'bg-white/[0.08]'
+                    : 'hover:bg-white/[0.06]'}"
+                >
+                  <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
+                    {#if track.albumImageUrl}
+                      <img
+                        src={cachedCoverUrl(track.albumImageUrl)}
+                        alt={track.albumName}
+                        class="h-full w-full object-cover"
+                      />
+                    {:else}
+                      <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                        <Icon name="music" size={14} />
+                      </div>
+                    {/if}
+                    <div
+                      class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
+                    >
+                      <Icon name="play" size={13} class="text-white" />
+                    </div>
+                  </div>
+
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-[13px] font-medium text-[#eceef2]">{track.name}</div>
+                    <div class="truncate text-[11.5px] text-[#838894]">
+                      {track.artists.join(", ")}
+                    </div>
+                  </div>
+
+                  <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
+                    {formatDuration(track.durationMs)}
+                  </span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          <button
+            type="button"
+            onclick={openFullSearch}
+            class="flex w-full items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5 text-left text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.06] hover:text-white"
+          >
+            <span class="truncate">“{quickQuery.trim()}” için tüm sonuçları gör</span>
+            <span class="ml-2 shrink-0 text-[11px] text-[#757a86]">Enter ↵</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  <!-- Right draggable spacer -->
+  <div
+    data-tauri-drag-region
+    ondblclick={toggleMaximizeWin}
+    role="presentation"
+    class="h-full min-w-4 flex-1"
+  ></div>
+
+  <!-- Right actions -->
+  <div class="flex shrink-0 items-center gap-1 pr-2">
     <button
       type="button"
       onclick={() => tabsStore.toggleSplit()}
       class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.splitTabId
         ? 'bg-white/[0.09] text-[#eceef2]'
         : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
-      title="Yan yana görünüm (Ctrl+\)"
+      title="Sözler & Sıra paneli (Ctrl+\)"
     >
       <Icon name="split" size={14} />
-      <span class="hidden md:inline">Böl</span>
+      <span class="hidden lg:inline">Böl</span>
     </button>
 
     <button
@@ -254,7 +367,7 @@
       title="Eco / Güç Tasarrufu Modu"
     >
       <Icon name="leaf" size={14} />
-      <span class="hidden md:inline">Eco</span>
+      <span class="hidden lg:inline">Eco</span>
     </button>
 
     <button
@@ -264,7 +377,7 @@
       title="Komut Paleti (Ctrl+K)"
     >
       <Icon name="command" size={12} />
-      <span class="hidden sm:inline">Ctrl K</span>
+      <span class="hidden md:inline">Ctrl K</span>
     </button>
   </div>
 

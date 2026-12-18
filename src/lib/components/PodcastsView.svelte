@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
+    cachedCoverUrl,
     getSavedShows,
     getShowEpisodes,
     playSpotify,
     type PodcastEpisode,
     type PodcastShow,
   } from "../ipc/commands";
+  import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
 
   let shows = $state<PodcastShow[]>([]);
@@ -15,13 +17,26 @@
   let loadingShows = $state(false);
   let loadingEpisodes = $state(false);
   let errorText = $state<string | null>(null);
+  let loadedWithEngine = $state(false);
+
+  const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
+
+  $effect(() => {
+    if (engineRunning && !loadedWithEngine && !loadingShows) {
+      void loadShows(shows.length === 0);
+    }
+  });
 
   async function loadShows(force = false) {
+    if (loadingShows) return;
     loadingShows = true;
     errorText = null;
+    const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       shows = await getSavedShows(30, 0, force);
+      loadedWithEngine = withEngine;
     } catch (err) {
+      loadedWithEngine = withEngine;
       errorText = String(err);
     } finally {
       loadingShows = false;
@@ -114,7 +129,7 @@
           >
             {#if ep.imageUrl}
               <img
-                src={ep.imageUrl}
+                src={cachedCoverUrl(ep.imageUrl)}
                 alt={ep.name}
                 loading="lazy"
                 decoding="async"
@@ -158,7 +173,7 @@
           >
             {#if show.imageUrl}
               <img
-                src={show.imageUrl}
+                src={cachedCoverUrl(show.imageUrl)}
                 alt={show.name}
                 loading="lazy"
                 decoding="async"

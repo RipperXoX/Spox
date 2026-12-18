@@ -60,10 +60,12 @@ class SpotifyStore {
   likedHasMore = $state(false);
   likedLoadingMore = $state(false);
   likedLoaded = $state(false);
+  likedLoadedWithEngine = $state(false);
   likedIds = $state<Record<string, boolean>>({});
 
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
+  playlistLoadedWithEngine = $state<Record<string, boolean>>({});
 
   searchQuery = $state("");
   searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [] });
@@ -183,9 +185,11 @@ class SpotifyStore {
       this.likedTotal = 0;
       this.likedHasMore = false;
       this.likedLoaded = false;
+      this.likedLoadedWithEngine = false;
       this.likedIds = {};
       this.playlistTracks = {};
       this.playlistMeta = {};
+      this.playlistLoadedWithEngine = {};
       this.devices = [];
       this.playback = null;
       this.authStatus = await getAuthStatus();
@@ -236,7 +240,9 @@ class SpotifyStore {
   }
 
   async loadLikedTracks(forceRefresh = false) {
+    if (this.likedLoadingMore) return;
     if (!forceRefresh && this.likedLoaded) return;
+    const withEngine = Boolean(this.localEngine?.running);
     this.likedLoadingMore = true;
     try {
       const page = await getLikedTracks(100, 0, forceRefresh);
@@ -244,6 +250,7 @@ class SpotifyStore {
       this.likedTotal = page.total;
       this.likedHasMore = page.hasMore;
       this.likedLoaded = true;
+      this.likedLoadedWithEngine = withEngine;
       const nextMap: Record<string, boolean> = {};
       for (const t of page.items) nextMap[t.id] = true;
       this.likedIds = nextMap;
@@ -259,6 +266,8 @@ class SpotifyStore {
         }, 120);
       }
     } catch (err) {
+      this.likedLoaded = true;
+      this.likedLoadedWithEngine = withEngine;
       this.errorMessage = String(err);
     } finally {
       this.likedLoadingMore = false;
@@ -285,7 +294,9 @@ class SpotifyStore {
   }
 
   async loadPlaylistTracks(playlistId: string, forceRefresh = false) {
+    if (this.playlistMeta[playlistId]?.loadingMore) return;
     if (!forceRefresh && this.playlistTracks[playlistId]) return;
+    const withEngine = Boolean(this.localEngine?.running);
     this.playlistMeta = {
       ...this.playlistMeta,
       [playlistId]: {
@@ -297,6 +308,7 @@ class SpotifyStore {
     try {
       const page = await getPlaylistTracks(playlistId, 100, 0, forceRefresh);
       this.playlistTracks = { ...this.playlistTracks, [playlistId]: page.items };
+      this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
       this.playlistMeta = {
         ...this.playlistMeta,
         [playlistId]: {
@@ -307,6 +319,7 @@ class SpotifyStore {
       };
       this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
     } catch (err) {
+      this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
       this.errorMessage = String(err);
       this.playlistMeta = {
         ...this.playlistMeta,

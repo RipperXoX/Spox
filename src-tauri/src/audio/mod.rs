@@ -938,7 +938,7 @@ impl LocalAudioEngine {
         })
     }
 
-    /// Fetches the user's followed podcast shows via internal SpClient (zero 429!).
+    /// Fetches the user's followed podcast shows via internal SpClient Protobuf `/collection/v2/paging` (zero 429!).
     pub async fn fetch_spclient_saved_shows(&self, limit: usize) -> Result<Vec<PodcastShow>, String> {
         let session = self
             .session()
@@ -946,43 +946,50 @@ impl LocalAudioEngine {
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
         let username = session.username();
 
-        let body = serde_json::json!({
-            "username": username,
-            "set": "show",
-            "pagination_token": "",
-            "limit": limit.clamp(1, 50)
-        })
-        .to_string();
+        let mut req_bytes = Vec::with_capacity(64);
+        encode_proto_string(&mut req_bytes, 1, &username);
+        encode_proto_string(&mut req_bytes, 2, "show");
+        encode_proto_int32(&mut req_bytes, 4, limit.clamp(1, 50) as i32);
+
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_TYPE,
+            http::header::HeaderValue::from_static("application/x-protobuf"),
+        );
+        headers.insert(
+            http::header::ACCEPT,
+            http::header::HeaderValue::from_static("application/x-protobuf"),
+        );
 
         let bytes = session
             .spclient()
-            .request_as_json(&http::Method::POST, "/collection/v2/paging", None, Some(&body))
+            .request(
+                &http::Method::POST,
+                "/collection/v2/paging",
+                Some(headers),
+                Some(&req_bytes),
+            )
             .await
             .map_err(|e| e.to_string())?;
 
-        let json: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-
-        let show_uris: Vec<SpotifyUri> = json
-            .get("items")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| {
-                        let uri_str = item.get("uri").and_then(|u| u.as_str()).or_else(|| {
-                            item.get("identifier")
-                                .and_then(|id| id.as_str())
-                        })?;
-                        let full_uri = if uri_str.starts_with("spotify:show:") {
-                            uri_str.to_string()
-                        } else {
-                            format!("spotify:show:{uri_str}")
-                        };
-                        SpotifyUri::from_uri(&full_uri).ok()
-                    })
-                    .collect()
+        let raw_uris = decode_collection_page_uris(&bytes);
+        let mut seen = std::collections::HashSet::new();
+        let show_uris: Vec<SpotifyUri> = raw_uris
+            .into_iter()
+            .filter_map(|uri_str| {
+                let full_uri = if uri_str.starts_with("spotify:show:") {
+                    uri_str
+                } else if !uri_str.contains(':') {
+                    format!("spotify:show:{uri_str}")
+                } else {
+                    return None;
+                };
+                if !seen.insert(full_uri.clone()) {
+                    return None;
+                }
+                SpotifyUri::from_uri(&full_uri).ok()
             })
-            .unwrap_or_default();
+            .collect();
 
         if show_uris.is_empty() {
             return Ok(Vec::new());
@@ -1843,4 +1850,143 @@ fn percent_to_u16(percent: u8) -> u16 {
 
 fn u16_to_percent(volume: u16) -> u8 {
     ((u32::from(volume) * 100 + u32::from(u16::MAX) / 2) / u32::from(u16::MAX)) as u8
+}
+
+fn encode_proto_varint(buf: &mut Vec<u8>, mut v: u64) {
+    loop {
+        let byte = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 {
+            buf.push(byte);
+            break;
+        }
+        buf.push(byte | 0x80);
+    }
+}
+
+fn encode_proto_string(buf: &mut Vec<u8>, field_num: u32, s: &str) {
+    if s.is_empty() {
+        return;
+    }
+    encode_proto_varint(buf, (u64::from(field_num) << 3) | 2);
+    encode_proto_varint(buf, s.len() as u64);
+    buf.extend_from_slice(s.as_bytes());
+}
+
+fn encode_proto_int32(buf: &mut Vec<u8>, field_num: u32, v: i32) {
+    if v == 0 {
+        return;
+    }
+    encode_proto_varint(buf, u64::from(field_num) << 3);
+    encode_proto_varint(buf, v as u64);
+}
+
+fn read_proto_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut result = 0u64;
+    let mut shift = 0u32;
+    while *pos < bytes.len() && shift < 64 {
+        let b = bytes[*pos];
+        *pos += 1;
+        result |= u64::from(b & 0x7f) << shift;
+        if (b & 0x80) == 0 {
+            return Some(result);
+        }
+        shift += 7;
+    }
+    None
+}
+
+fn skip_proto_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> bool {
+    match wire_type {
+        0 => read_proto_varint(bytes, pos).is_some(),
+        1 => {
+            if *pos + 8 <= bytes.len() {
+                *pos += 8;
+                true
+            } else {
+                false
+            }
+        }
+        2 => {
+            if let Some(len) = read_proto_varint(bytes, pos) {
+                let len = len as usize;
+                if *pos + len <= bytes.len() {
+                    *pos += len;
+                    return true;
+                }
+            }
+            false
+        }
+        5 if *pos + 4 <= bytes.len() => {
+            *pos += 4;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Decodes `spotify.collection.proto.v2.PageResponse` extracting non-removed `CollectionItem.uri` values.
+fn decode_collection_page_uris(bytes: &[u8]) -> Vec<String> {
+    let mut uris = Vec::new();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let Some(tag) = read_proto_varint(bytes, &mut pos) else {
+            break;
+        };
+        let field_num = tag >> 3;
+        let wire_type = tag & 0x7;
+        if field_num == 1 && wire_type == 2 {
+            let Some(len) = read_proto_varint(bytes, &mut pos) else {
+                break;
+            };
+            let len = len as usize;
+            if pos + len > bytes.len() {
+                break;
+            }
+            let item_bytes = &bytes[pos..pos + len];
+            pos += len;
+            if let Some(uri) = decode_collection_item_uri(item_bytes) {
+                uris.push(uri);
+            }
+        } else if !skip_proto_field(bytes, &mut pos, wire_type) {
+            break;
+        }
+    }
+    uris
+}
+
+fn decode_collection_item_uri(bytes: &[u8]) -> Option<String> {
+    let mut uri: Option<String> = None;
+    let mut is_removed = false;
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let tag = read_proto_varint(bytes, &mut pos)?;
+        let field_num = tag >> 3;
+        let wire_type = tag & 0x7;
+        match (field_num, wire_type) {
+            (1, 2) => {
+                let len = read_proto_varint(bytes, &mut pos)? as usize;
+                if pos + len > bytes.len() {
+                    return None;
+                }
+                if let Ok(s) = std::str::from_utf8(&bytes[pos..pos + len]) {
+                    uri = Some(s.to_string());
+                }
+                pos += len;
+            }
+            (3, 0) => {
+                is_removed = read_proto_varint(bytes, &mut pos)? != 0;
+            }
+            _ => {
+                if !skip_proto_field(bytes, &mut pos, wire_type) {
+                    break;
+                }
+            }
+        }
+    }
+    if is_removed {
+        None
+    } else {
+        uri.filter(|u| !u.is_empty())
+    }
 }

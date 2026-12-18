@@ -68,31 +68,45 @@
     { id: "zen", label: "Zen" },
   ];
 
+  const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
+
   $effect(() => {
     const active = tabsStore.activeTab;
     const split = tabsStore.splitTab;
-    const engineReady = Boolean(spotifyStore.localEngine?.running);
+    const ready = engineRunning;
     if (!spotifyStore.isAuthenticated) return;
 
     if (active?.kind === "playlist" && active.playlistId) {
-      const existing = spotifyStore.playlistTracks[active.playlistId];
-      if (!existing || (engineReady && existing.length === 0)) {
-        void spotifyStore.loadPlaylistTracks(active.playlistId, engineReady && existing?.length === 0);
+      const pid = active.playlistId;
+      const existing = spotifyStore.playlistTracks[pid];
+      const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[pid]);
+      if (!existing) {
+        void spotifyStore.loadPlaylistTracks(pid, false);
+      } else if (ready && !loadedWithEng && existing.length === 0) {
+        void spotifyStore.loadPlaylistTracks(pid, true);
       }
     } else if (active?.kind === "liked") {
-      if (!spotifyStore.likedLoaded || (engineReady && spotifyStore.likedTracks.length === 0)) {
-        void spotifyStore.loadLikedTracks(engineReady && spotifyStore.likedTracks.length === 0);
+      if (!spotifyStore.likedLoaded) {
+        void spotifyStore.loadLikedTracks(false);
+      } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
+        void spotifyStore.loadLikedTracks(true);
       }
     }
 
     if (split?.kind === "playlist" && split.playlistId) {
-      const existing = spotifyStore.playlistTracks[split.playlistId];
-      if (!existing || (engineReady && existing.length === 0)) {
-        void spotifyStore.loadPlaylistTracks(split.playlistId, engineReady && existing?.length === 0);
+      const pid = split.playlistId;
+      const existing = spotifyStore.playlistTracks[pid];
+      const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[pid]);
+      if (!existing) {
+        void spotifyStore.loadPlaylistTracks(pid, false);
+      } else if (ready && !loadedWithEng && existing.length === 0) {
+        void spotifyStore.loadPlaylistTracks(pid, true);
       }
     } else if (split?.kind === "liked") {
-      if (!spotifyStore.likedLoaded || (engineReady && spotifyStore.likedTracks.length === 0)) {
-        void spotifyStore.loadLikedTracks(engineReady && spotifyStore.likedTracks.length === 0);
+      if (!spotifyStore.likedLoaded) {
+        void spotifyStore.loadLikedTracks(false);
+      } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
+        void spotifyStore.loadLikedTracks(true);
       }
     }
   });
@@ -123,17 +137,25 @@
     return () => clearInterval(id);
   });
 
-  // Sync active track & playback status to Windows SMTC / macOS Now Playing / Linux MPRIS.
+  const mediaTitle = $derived(spotifyStore.playback?.track?.name ?? null);
+  const mediaArtist = $derived(
+    spotifyStore.playback?.track ? spotifyStore.playback.track.artists.join(", ") : null
+  );
+  const mediaAlbum = $derived(spotifyStore.playback?.track?.albumName ?? null);
+  const mediaCover = $derived(spotifyStore.playback?.track?.albumImageUrl ?? null);
+  const mediaDuration = $derived(spotifyStore.playback?.track?.durationMs ?? null);
+  const mediaPlaying = $derived(Boolean(spotifyStore.playback?.isPlaying));
+
+  // Sync active track & playback status to Windows SMTC / macOS Now Playing / Linux MPRIS
+  // only when primitive metadata or play/pause state actually changes.
   $effect(() => {
-    const track = spotifyStore.playback?.track ?? null;
-    const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
     void syncOsMedia({
-      title: track?.name ?? null,
-      artist: track ? track.artists.join(", ") : null,
-      album: track?.albumName ?? null,
-      coverUrl: track?.albumImageUrl ?? null,
-      durationMs: track?.durationMs ?? null,
-      isPlaying,
+      title: mediaTitle,
+      artist: mediaArtist,
+      album: mediaAlbum,
+      coverUrl: mediaCover,
+      durationMs: mediaDuration,
+      isPlaying: mediaPlaying,
     });
   });
 
@@ -192,15 +214,6 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         appState.toggleCommandPalette();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "Tab") {
-        e.preventDefault();
-        tabsStore.cycleTab(e.shiftKey ? -1 : 1);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        tabsStore.closeActiveTab();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t") {
-        e.preventDefault();
-        tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
       } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
         e.preventDefault();
         tabsStore.toggleSplit();
@@ -375,58 +388,30 @@
           : ''}"
       >
         <nav class="flex w-full flex-col gap-0.5">
-          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "artist" && t.kind !== "album" && t.kind !== "lyrics" && t.kind !== "settings" && t.kind !== "podcasts") as tab (tab.id)}
-            {@const active = tabsStore.activeTabId === tab.id}
+          {#each [
+            { id: "home", title: "Ana Sayfa", kind: "home" as const },
+            { id: "liked", title: "Beğenilenler", kind: "liked" as const },
+            { id: "search", title: "Keşfet & Ara", kind: "search" as const },
+            { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
+            { id: "settings", title: "Ayarlar", kind: "settings" as const },
+          ] as item (item.id)}
+            {@const active = tabsStore.activeTabId === item.id}
             <button
               type="button"
-              onclick={() => tabsStore.setActive(tab.id)}
+              onclick={() => tabsStore.openTab({ id: item.id, title: item.title, kind: item.kind })}
               class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {active
                 ? 'bg-white/[0.08] text-[#eceef2]'
                 : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
                 ? 'justify-center px-0'
                 : ''}"
-              title={tab.title}
+              title={item.title}
             >
-              <Icon name={navIcon(tab.kind)} size={15} class="shrink-0" />
+              <Icon name={navIcon(item.kind)} size={15} class="shrink-0" />
               {#if appState.layout !== "compact"}
-                <span class="truncate">{tab.title}</span>
+                <span class="truncate">{item.title}</span>
               {/if}
             </button>
           {/each}
-
-          <button
-            type="button"
-            onclick={() => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" })}
-            class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {tabsStore.activeTabId ===
-            'podcasts'
-              ? 'bg-white/[0.08] text-[#eceef2]'
-              : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
-              ? 'justify-center px-0'
-              : ''}"
-            title="Podcastler"
-          >
-            <Icon name="podcast" size={15} class="shrink-0" />
-            {#if appState.layout !== "compact"}
-              <span>Podcastler</span>
-            {/if}
-          </button>
-
-          <button
-            type="button"
-            onclick={() => tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" })}
-            class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {tabsStore.activeTabId ===
-            'settings'
-              ? 'bg-white/[0.08] text-[#eceef2]'
-              : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
-              ? 'justify-center px-0'
-              : ''}"
-            title="Ayarlar"
-          >
-            <Icon name="settings" size={15} class="shrink-0" />
-            {#if appState.layout !== "compact"}
-              <span>Ayarlar</span>
-            {/if}
-          </button>
         </nav>
 
         {#if spotifyStore.isAuthenticated && appState.layout !== "compact"}
@@ -495,13 +480,13 @@
       </aside>
 
       {#if appState.layout !== "compact"}
-        <div
-          role="separator"
-          aria-orientation="vertical"
+        <button
+          type="button"
           onmousedown={startSidebarResize}
           class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
           title="Kenar çubuğunu boyutlandır"
-        ></div>
+          aria-label="Kenar çubuğunu boyutlandır"
+        ></button>
       {:else}
         <div class="w-2 shrink-0"></div>
       {/if}
@@ -941,13 +926,13 @@
 
       {#if tabsStore.splitTab}
         {@const split = tabsStore.splitTab}
-        <div
-          role="separator"
-          aria-orientation="vertical"
+        <button
+          type="button"
           onmousedown={startSplitResize}
           class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
           title="Yan paneli boyutlandır"
-        ></div>
+          aria-label="Yan paneli boyutlandır"
+        ></button>
         <section
           style="width: {appState.splitWidth}px;"
           class="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"

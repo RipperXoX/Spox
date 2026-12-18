@@ -18,6 +18,8 @@
     | "command"
     | "check"
     | "chevron-down"
+    | "chevron-left"
+    | "chevron-right"
     | "refresh"
     | "logout"
     | "music"
@@ -108,6 +110,10 @@
     <path d="m5 12.5 4.5 4.5L19 7.5" />
   {:else if name === "chevron-down"}
     <path d="m6 9 6 6 6-6" />
+  {:else if name === "chevron-left"}
+    <path d="m15 18-6-6 6-6" />
+  {:else if name === "chevron-right"}
+    <path d="m9 18 6-6-6-6" />
   {:else if name === "refresh"}
     <path d="M20 11a8 8 0 1 0 2 5.3" />
     <path d="M20 4v7h-7" />
