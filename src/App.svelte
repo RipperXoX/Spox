@@ -525,7 +525,7 @@
             <Icon name="plus" size={14} />
           </button>
 
-          <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto py-0.5">
+          <div class="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto py-0.5">
             {#each spotifyStore.playlists as pl (pl.id)}
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
               <button
@@ -578,7 +578,7 @@
             </button>
           </div>
 
-          <div class="flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+          <div class="no-scrollbar flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
             {#each spotifyStore.playlists as pl (pl.id)}
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
               <button

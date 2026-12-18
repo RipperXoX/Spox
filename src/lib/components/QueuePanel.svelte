@@ -112,7 +112,7 @@
       Sırada parça görünmüyor.
     </div>
   {:else}
-    <div class="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+    <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
       {#each displayQueue as track, idx (track.id + ":" + idx)}
         <button
           type="button"

@@ -407,6 +407,22 @@ pub async fn get_album_detail(
 
 #[tauri::command]
 pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String> {
+    if state.audio.is_active_playback().await {
+        let (currently_playing, local_upcoming) = state.audio.local_queue_snapshot().await;
+        if !local_upcoming.is_empty() {
+            return Ok(QueueState {
+                currently_playing,
+                queue: local_upcoming,
+            });
+        }
+        if let Ok(remote) = state.spotify.get_queue().await {
+            return Ok(remote);
+        }
+        return Ok(QueueState {
+            currently_playing,
+            queue: Vec::new(),
+        });
+    }
     state.spotify.get_queue().await.map_err(|e| e.to_string())
 }
 

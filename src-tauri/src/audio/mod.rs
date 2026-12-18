@@ -130,6 +130,7 @@ pub struct LocalAudioEngine {
     eq_state: Arc<SharedEqState>,
     meter: Arc<AudioMeter>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
+    local_queue: Arc<RwLock<Vec<TrackItem>>>,
 }
 
 impl Default for LocalAudioEngine {
@@ -149,7 +150,26 @@ impl LocalAudioEngine {
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
             meter: Arc::new(AudioMeter::default()),
             liked_uris_cache: RwLock::new(None),
+            local_queue: Arc::new(RwLock::new(Vec::new())),
         }
+    }
+
+    pub async fn local_queue_snapshot(&self) -> (Option<TrackItem>, Vec<TrackItem>) {
+        let st = self.status.read().await;
+        let current = st.current_track.clone();
+        let current_uri = st.current_track_uri.clone();
+        drop(st);
+
+        let q = self.local_queue.read().await;
+        if q.is_empty() {
+            return (current, Vec::new());
+        }
+        if let Some(ref cur_uri) = current_uri {
+            if let Some(pos) = q.iter().position(|t| &t.uri == cur_uri) {
+                return (current, q[pos + 1..].to_vec());
+            }
+        }
+        (current, q.clone())
     }
 
     pub fn set_visualizer_active(&self, active: bool) {
@@ -418,30 +438,56 @@ impl LocalAudioEngine {
         });
 
         let request = match (context_uri, track_uri) {
-            (Some(ctx), Some(track)) => LoadRequest::from_context_uri(
-                ctx.to_string(),
-                LoadRequestOptions {
-                    start_playing: true,
-                    context_options,
-                    playing_track: Some(PlayingTrack::Uri(track.to_string())),
-                    ..LoadRequestOptions::default()
-                },
-            ),
-            (Some(ctx), None) => LoadRequest::from_context_uri(
-                ctx.to_string(),
-                LoadRequestOptions {
-                    start_playing: true,
-                    context_options,
-                    ..LoadRequestOptions::default()
-                },
-            ),
-            (None, Some(track)) => LoadRequest::from_tracks(
-                vec![track.to_string()],
-                LoadRequestOptions {
-                    start_playing: true,
-                    ..LoadRequestOptions::default()
-                },
-            ),
+            (Some(ctx), Some(track)) => {
+                self.local_queue.write().await.clear();
+                LoadRequest::from_context_uri(
+                    ctx.to_string(),
+                    LoadRequestOptions {
+                        start_playing: true,
+                        context_options,
+                        playing_track: Some(PlayingTrack::Uri(track.to_string())),
+                        ..LoadRequestOptions::default()
+                    },
+                )
+            }
+            (Some(ctx), None) => {
+                self.local_queue.write().await.clear();
+                LoadRequest::from_context_uri(
+                    ctx.to_string(),
+                    LoadRequestOptions {
+                        start_playing: true,
+                        context_options,
+                        ..LoadRequestOptions::default()
+                    },
+                )
+            }
+            (None, Some(track)) => {
+                // Single track (e.g. played from Search): populate Spotify Track Radio / Autoplay
+                // queue via zero-rate-limit SpClient so Next & Queue work immediately like Spotify.
+                let radio_tracks = tokio::time::timeout(
+                    Duration::from_millis(1800),
+                    self.fetch_track_radio(track),
+                )
+                .await
+                .unwrap_or_default();
+
+                let mut uris = Vec::with_capacity(1 + radio_tracks.len());
+                uris.push(track.to_string());
+                for item in &radio_tracks {
+                    if item.uri != track {
+                        uris.push(item.uri.clone());
+                    }
+                }
+                *self.local_queue.write().await = radio_tracks;
+
+                LoadRequest::from_tracks(
+                    uris,
+                    LoadRequestOptions {
+                        start_playing: true,
+                        ..LoadRequestOptions::default()
+                    },
+                )
+            }
             (None, None) => {
                 return rt
                     .spirc
@@ -1306,6 +1352,92 @@ impl LocalAudioEngine {
             .collect();
 
         Ok(fetch_episodes_batch(&session, ep_uris).await)
+    }
+
+    /// Fetches Spotify Track Radio / Autoplay recommendations for a single seed track via
+    /// zero-rate-limit internal SpClient (first `inspiredby-mix` radio playlist, then artist
+    /// top tracks + related artists fallback).
+    async fn fetch_track_radio(&self, track_uri: &str) -> Vec<TrackItem> {
+        let Some(session) = self.session().await else {
+            return Vec::new();
+        };
+
+        // 1. Primary: Spotify's official Track Radio seed endpoint
+        let endpoint = format!("/inspiredby-mix/v2/seed_to_playlist/{track_uri}?response-format=json");
+        if let Ok(bytes) = session
+            .spclient()
+            .request(&http::Method::GET, &endpoint, None, None)
+            .await
+        {
+            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                let radio_uri = json
+                    .get("mediaItems")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.first())
+                    .and_then(|item| item.get("uri"))
+                    .and_then(|u| u.as_str());
+                if let Some(pl_uri) = radio_uri {
+                    let pl_id = pl_uri.rsplit(':').next().unwrap_or(pl_uri);
+                    if let Ok(paged) = self.fetch_spclient_playlist_tracks(pl_id, 25, 0).await {
+                        let filtered: Vec<TrackItem> = paged
+                            .items
+                            .into_iter()
+                            .filter(|t| t.uri != track_uri)
+                            .take(20)
+                            .collect();
+                        if !filtered.is_empty() {
+                            return filtered;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: Seed track's primary artist top tracks + related artist top tracks
+        let Ok(parsed_uri) = SpotifyUri::from_uri(track_uri) else {
+            return Vec::new();
+        };
+        let Ok(meta_track) = MetaTrack::get(&session, &parsed_uri).await else {
+            return Vec::new();
+        };
+        let Some(primary_artist_uri) = meta_track.artists.first().map(|a| a.id.to_uri()) else {
+            return Vec::new();
+        };
+        let Ok(artist_uri_str) = primary_artist_uri else {
+            return Vec::new();
+        };
+        let artist_id = artist_uri_str.rsplit(':').next().unwrap_or(&artist_uri_str);
+        let Ok(artist_detail) = self.fetch_spclient_artist(artist_id).await else {
+            return Vec::new();
+        };
+
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(track_uri.to_string());
+        let mut results = Vec::new();
+
+        for t in artist_detail.top_tracks {
+            if seen.insert(t.uri.clone()) {
+                results.push(t);
+                if results.len() >= 8 {
+                    break;
+                }
+            }
+        }
+
+        for rel in artist_detail.related_artists.into_iter().take(3) {
+            if let Ok(rel_detail) = self.fetch_spclient_artist(&rel.id).await {
+                for t in rel_detail.top_tracks.into_iter().take(4) {
+                    if seen.insert(t.uri.clone()) {
+                        results.push(t);
+                        if results.len() >= 20 {
+                            return results;
+                        }
+                    }
+                }
+            }
+        }
+
+        results
     }
 }
 

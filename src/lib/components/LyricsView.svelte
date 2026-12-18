@@ -202,7 +202,7 @@
   <div
     role="region"
     aria-label="Şarkı sözleri"
-    class="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-8 py-10 sm:px-14"
+    class="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-8 py-10 sm:px-14"
     onwheel={pauseAutoScrollBriefly}
     ontouchstart={pauseAutoScrollBriefly}
   >
