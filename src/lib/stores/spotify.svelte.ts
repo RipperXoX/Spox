@@ -109,6 +109,7 @@ class SpotifyStore {
   private searchSeq = 0;
   private sessionEpoch = 0;
   private pendingLikes = new Set<string>();
+  private seekGuardUntil = 0;
 
   get isAuthenticated(): boolean {
     return Boolean(this.authStatus?.authenticated);
@@ -144,10 +145,18 @@ class SpotifyStore {
       this.syncVolumeState(payload.status.volumePercent);
 
       const localTrack = payload.status.currentTrack;
+      const inSeekGuard =
+        performance.now() < this.seekGuardUntil &&
+        payload.eventType === "position_changed";
+      const resolvedPos =
+        inSeekGuard && this.playback
+          ? this.playback.progressMs
+          : payload.status.positionMs;
+
       if (localTrack) {
         this.playback = {
           isPlaying: payload.status.isPlaying,
-          progressMs: payload.status.positionMs,
+          progressMs: resolvedPos,
           device: {
             id: "local-spox",
             name: payload.status.deviceName,
@@ -166,7 +175,7 @@ class SpotifyStore {
         }
       } else if (this.playback?.device?.id === "local-spox") {
         this.playback.isPlaying = payload.status.isPlaying;
-        this.playback.progressMs = payload.status.positionMs;
+        this.playback.progressMs = resolvedPos;
       }
     });
   }
@@ -904,11 +913,13 @@ class SpotifyStore {
   }
 
   async seekTo(positionMs: number) {
+    const clamped = Math.max(0, Math.round(positionMs));
+    this.seekGuardUntil = performance.now() + 700;
+    if (this.playback) {
+      this.playback.progressMs = clamped;
+    }
     try {
-      await seekLocal(positionMs);
-      if (this.playback) {
-        this.playback.progressMs = positionMs;
-      }
+      await seekLocal(clamped);
     } catch (err) {
       this.errorMessage = String(err);
     }

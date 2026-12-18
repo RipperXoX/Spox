@@ -12,6 +12,7 @@
   let lastTrackUri = $state<string | null>(null);
   let errorText = $state<string | null>(null);
   let lineEls = $state<(HTMLButtonElement | null)[]>([]);
+  let stageEl = $state<HTMLDivElement | null>(null);
   let lyricsSeq = 0;
   let userScrollPausedUntil = 0;
 
@@ -96,8 +97,12 @@
   }
 </script>
 
-<div class="relative -mx-7 -my-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
-  <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
+<div
+  bind:this={stageEl}
+  class="relative -mx-7 -my-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl"
+  style="--beat: 0; --hype: 0;"
+>
+  <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} {stageEl} />
 
   <!-- Top Track Header -->
   <div class="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-7 py-4">
@@ -246,11 +251,14 @@
             type="button"
             bind:this={lineEls[idx]}
             onclick={() => handleSeekLine(line.timeMs)}
-            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.35] tracking-tight transition-all duration-300 hover:bg-white/[0.04] sm:text-[28px] lg:text-[32px] {isCurrent
-              ? 'scale-[1.015] text-[#eceef2]'
+            style={isCurrent
+              ? "transform: scale(calc(1.02 + var(--beat, 0) * 0.03)); text-shadow: 0 0 calc(16px + var(--hype, 0) * 28px + var(--beat, 0) * 18px) rgba(94, 234, 212, calc(0.18 + var(--hype, 0) * 0.35 + var(--beat, 0) * 0.3));"
+              : ""}
+            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.35] tracking-tight transition-all duration-200 hover:bg-white/[0.04] sm:text-[28px] lg:text-[32px] {isCurrent
+              ? 'text-white'
               : isPast
                 ? 'text-[#eceef2]/35 hover:text-[#eceef2]/70'
-                : 'text-[#eceef2]/58 hover:text-[#eceef2]/90'}"
+                : 'text-[#eceef2]/60 hover:text-[#eceef2]/92'}"
           >
             {line.text || "···"}
           </button>

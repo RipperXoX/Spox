@@ -1543,9 +1543,9 @@
             max={currentTrack.durationMs}
             value={displayedProgress}
             style="--progress: {seekPct}%;"
-            onpointerdown={() => {
+            onpointerdown={(e) => {
               isSeeking = true;
-              seekDraftMs = spotifyStore.playback?.progressMs ?? 0;
+              seekDraftMs = Number((e.currentTarget as HTMLInputElement).value);
             }}
             oninput={(e) => {
               isSeeking = true;
@@ -1553,10 +1553,8 @@
             }}
             onchange={(e) => {
               const targetMs = Number((e.currentTarget as HTMLInputElement).value);
-              isSeeking = false;
+              seekDraftMs = targetMs;
               void spotifyStore.seekTo(targetMs);
-            }}
-            onpointerup={() => {
               isSeeking = false;
             }}
             onpointercancel={() => {
