@@ -319,6 +319,9 @@ class SpotifyStore {
       };
       this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
     } catch (err) {
+      if (!this.playlistTracks[playlistId]) {
+        this.playlistTracks = { ...this.playlistTracks, [playlistId]: [] };
+      }
       this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
       this.errorMessage = String(err);
       this.playlistMeta = {

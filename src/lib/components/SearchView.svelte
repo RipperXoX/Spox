@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { cachedCoverUrl } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -15,9 +16,12 @@
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   $effect(() => {
-    if (spotifyStore.searchQuery !== query) {
-      query = spotifyStore.searchQuery;
-    }
+    const storeQ = spotifyStore.searchQuery;
+    untrack(() => {
+      if (storeQ !== query) {
+        query = storeQ;
+      }
+    });
   });
 
   const filters: { id: SearchFilter; label: string }[] = [

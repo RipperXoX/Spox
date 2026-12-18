@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     getAlbumDetail,
     playSpotify,
@@ -21,6 +22,8 @@
   let loading = $state(true);
   let errorText = $state<string | null>(null);
   let loadedId = $state<string | null>(null);
+  let loadedWithEngine = $state(false);
+  const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   const totalDurationLabel = $derived.by(() => {
     if (!album) return "";
@@ -36,14 +39,18 @@
   async function load(id: string, force = false) {
     loading = true;
     errorText = null;
+    const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getAlbumDetail(id, force);
       if (albumId === id) {
         album = res;
         loadedId = id;
+        loadedWithEngine = withEngine;
       }
     } catch (err) {
       if (albumId === id) {
+        loadedId = id;
+        loadedWithEngine = withEngine;
         errorText = String(err);
       }
     } finally {
@@ -55,11 +62,13 @@
 
   $effect(() => {
     const id = albumId;
-    const ready = Boolean(spotifyStore.localEngine?.running);
+    const ready = engineRunning;
     if (!id) return;
-    if (loadedId !== id || (!album && ready)) {
-      void load(id, false);
-    }
+    untrack(() => {
+      if (loadedId !== id || (!album && ready && !loadedWithEngine)) {
+        void load(id, false);
+      }
+    });
   });
 
   async function playAlbum(shuffled: boolean) {

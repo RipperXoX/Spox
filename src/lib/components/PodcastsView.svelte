@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     cachedCoverUrl,
     getSavedShows,
@@ -22,9 +22,13 @@
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   $effect(() => {
-    if (engineRunning && !loadedWithEngine && !loadingShows) {
-      void loadShows(shows.length === 0);
-    }
+    const ready = engineRunning;
+    if (!ready) return;
+    untrack(() => {
+      if (!loadedWithEngine && !loadingShows) {
+        void loadShows(shows.length === 0);
+      }
+    });
   });
 
   async function loadShows(force = false) {

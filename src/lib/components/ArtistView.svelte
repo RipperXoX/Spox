@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     getArtistDetail,
@@ -22,18 +23,24 @@
   let loading = $state(true);
   let errorText = $state<string | null>(null);
   let loadedId = $state<string | null>(null);
+  let loadedWithEngine = $state(false);
+  const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   async function load(id: string, force = false) {
     loading = true;
     errorText = null;
+    const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getArtistDetail(id, force);
       if (artistId === id) {
         artist = res;
         loadedId = id;
+        loadedWithEngine = withEngine;
       }
     } catch (err) {
       if (artistId === id) {
+        loadedId = id;
+        loadedWithEngine = withEngine;
         errorText = String(err);
       }
     } finally {
@@ -45,11 +52,13 @@
 
   $effect(() => {
     const id = artistId;
-    const ready = Boolean(spotifyStore.localEngine?.running);
+    const ready = engineRunning;
     if (!id) return;
-    if (loadedId !== id || (!artist && ready)) {
-      void load(id, false);
-    }
+    untrack(() => {
+      if (loadedId !== id || (!artist && ready && !loadedWithEngine)) {
+        void load(id, false);
+      }
+    });
   });
 
   async function playArtist(shuffled: boolean) {

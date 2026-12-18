@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import TabBar from "./lib/components/TabBar.svelte";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import LoginView from "./lib/components/LoginView.svelte";
@@ -69,46 +69,53 @@
   ];
 
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
+  const activeKind = $derived(tabsStore.activeTab?.kind ?? null);
+  const activePlaylistId = $derived(tabsStore.activeTab?.playlistId ?? null);
+  const splitKind = $derived(tabsStore.splitTab?.kind ?? null);
+  const splitPlaylistId = $derived(tabsStore.splitTab?.playlistId ?? null);
 
   $effect(() => {
-    const active = tabsStore.activeTab;
-    const split = tabsStore.splitTab;
+    const auth = spotifyStore.isAuthenticated;
     const ready = engineRunning;
-    if (!spotifyStore.isAuthenticated) return;
+    const aKind = activeKind;
+    const aPid = activePlaylistId;
+    const sKind = splitKind;
+    const sPid = splitPlaylistId;
+    if (!auth) return;
 
-    if (active?.kind === "playlist" && active.playlistId) {
-      const pid = active.playlistId;
-      const existing = spotifyStore.playlistTracks[pid];
-      const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[pid]);
-      if (!existing) {
-        void spotifyStore.loadPlaylistTracks(pid, false);
-      } else if (ready && !loadedWithEng && existing.length === 0) {
-        void spotifyStore.loadPlaylistTracks(pid, true);
+    untrack(() => {
+      if (aKind === "playlist" && aPid) {
+        const existing = spotifyStore.playlistTracks[aPid];
+        const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[aPid]);
+        if (!existing) {
+          void spotifyStore.loadPlaylistTracks(aPid, false);
+        } else if (ready && !loadedWithEng && existing.length === 0) {
+          void spotifyStore.loadPlaylistTracks(aPid, true);
+        }
+      } else if (aKind === "liked") {
+        if (!spotifyStore.likedLoaded) {
+          void spotifyStore.loadLikedTracks(false);
+        } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
+          void spotifyStore.loadLikedTracks(true);
+        }
       }
-    } else if (active?.kind === "liked") {
-      if (!spotifyStore.likedLoaded) {
-        void spotifyStore.loadLikedTracks(false);
-      } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
-        void spotifyStore.loadLikedTracks(true);
-      }
-    }
 
-    if (split?.kind === "playlist" && split.playlistId) {
-      const pid = split.playlistId;
-      const existing = spotifyStore.playlistTracks[pid];
-      const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[pid]);
-      if (!existing) {
-        void spotifyStore.loadPlaylistTracks(pid, false);
-      } else if (ready && !loadedWithEng && existing.length === 0) {
-        void spotifyStore.loadPlaylistTracks(pid, true);
+      if (sKind === "playlist" && sPid) {
+        const existing = spotifyStore.playlistTracks[sPid];
+        const loadedWithEng = Boolean(spotifyStore.playlistLoadedWithEngine[sPid]);
+        if (!existing) {
+          void spotifyStore.loadPlaylistTracks(sPid, false);
+        } else if (ready && !loadedWithEng && existing.length === 0) {
+          void spotifyStore.loadPlaylistTracks(sPid, true);
+        }
+      } else if (sKind === "liked") {
+        if (!spotifyStore.likedLoaded) {
+          void spotifyStore.loadLikedTracks(false);
+        } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
+          void spotifyStore.loadLikedTracks(true);
+        }
       }
-    } else if (split?.kind === "liked") {
-      if (!spotifyStore.likedLoaded) {
-        void spotifyStore.loadLikedTracks(false);
-      } else if (ready && !spotifyStore.likedLoadedWithEngine && spotifyStore.likedTracks.length === 0) {
-        void spotifyStore.loadLikedTracks(true);
-      }
-    }
+    });
   });
 
   // Extract subtle, soft album tint in Rust when cover changes (skipped in Eco Mode).
