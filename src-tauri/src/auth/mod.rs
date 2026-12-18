@@ -1,4 +1,6 @@
 //! Spotify OAuth 2.0 (PKCE) & OS Keyring token management.
+//! Uses Spotify's built-in desktop PKCE client ID by default for 1-click login,
+//! while still supporting an optional user-supplied custom Developer Client ID.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::Utc;
@@ -13,8 +15,9 @@ use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use url::Url;
 
-pub const OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
-const OAUTH_BIND_ADDR: &str = "127.0.0.1:8888";
+pub const DEFAULT_SPOTIFY_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
+pub const OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:8898/login";
+const OAUTH_BIND_ADDR: &str = "127.0.0.1:8898";
 const SPOTIFY_AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
 const SPOTIFY_TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const KEYRING_SERVICE: &str = "dev.ripperxox.spox";
@@ -39,17 +42,15 @@ const SPOTIFY_SCOPES: &str = concat!(
 
 #[derive(Debug, Error)]
 pub enum AuthError {
-    #[error("Spotify Client ID henüz ayarlanmadı")]
-    MissingClientId,
     #[error("Oturum açılmadı")]
     NotAuthenticated,
-    #[error("OAuth geri dönüş sunucusu başlatılamadı (port 8888 kullanımda olabilir): {0}")]
+    #[error("Giriş sunucusu başlatılamadı (port 8898 kullanımda olabilir): {0}")]
     BindFailed(String),
     #[error("Tarayıcı açılamadı: {0}")]
     BrowserOpenFailed(String),
-    #[error("OAuth giriş zaman aşımına uğradı")]
+    #[error("Giriş zaman aşımına uğradı")]
     Timeout,
-    #[error("OAuth güvenlik doğrulaması (state) eşleşmedi")]
+    #[error("Güvenlik doğrulaması (state) eşleşmedi")]
     StateMismatch,
     #[error("Spotify giriş reddedildi veya hata döndü: {0}")]
     ProviderError(String),
@@ -73,8 +74,8 @@ pub struct StoredTokens {
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
     pub authenticated: bool,
-    pub has_client_id: bool,
-    pub client_id: Option<String>,
+    pub using_custom_client_id: bool,
+    pub custom_client_id: Option<String>,
     pub redirect_uri: String,
     pub expires_at: Option<i64>,
 }
@@ -101,27 +102,30 @@ impl AuthManager {
         }
     }
 
-    pub async fn status(&self, configured_client_id: Option<String>) -> AuthStatus {
+    pub fn resolve_client_id(custom: Option<&str>) -> String {
+        custom
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| option_env!("SPOX_SPOTIFY_CLIENT_ID").map(ToString::to_string))
+            .unwrap_or_else(|| DEFAULT_SPOTIFY_CLIENT_ID.to_string())
+    }
+
+    pub async fn status(&self, configured_custom_id: Option<String>) -> AuthStatus {
         let guard = self.tokens.read().await;
-        let client_id = configured_client_id
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| guard.as_ref().map(|t| t.client_id.clone()))
-            .or_else(|| option_env!("SPOX_SPOTIFY_CLIENT_ID").map(ToString::to_string));
+        let custom = configured_custom_id.filter(|s| !s.trim().is_empty());
 
         AuthStatus {
             authenticated: guard.is_some(),
-            has_client_id: client_id.is_some(),
-            client_id,
+            using_custom_client_id: custom.is_some(),
+            custom_client_id: custom,
             redirect_uri: OAUTH_REDIRECT_URI.to_string(),
             expires_at: guard.as_ref().map(|t| t.expires_at),
         }
     }
 
-    pub async fn start_pkce_login(&self, client_id: &str) -> Result<StoredTokens, AuthError> {
-        let client_id = client_id.trim();
-        if client_id.is_empty() {
-            return Err(AuthError::MissingClientId);
-        }
+    pub async fn start_pkce_login(&self, custom_client_id: Option<&str>) -> Result<StoredTokens, AuthError> {
+        let client_id = Self::resolve_client_id(custom_client_id);
 
         let verifier = generate_random_url_safe(64);
         let challenge = compute_s256_challenge(&verifier);
@@ -135,7 +139,7 @@ impl AuthManager {
             .map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
         auth_url
             .query_pairs_mut()
-            .append_pair("client_id", client_id)
+            .append_pair("client_id", &client_id)
             .append_pair("response_type", "code")
             .append_pair("redirect_uri", OAUTH_REDIRECT_URI)
             .append_pair("code_challenge_method", "S256")
@@ -146,7 +150,7 @@ impl AuthManager {
         open::that(auth_url.as_str()).map_err(|e| AuthError::BrowserOpenFailed(e.to_string()))?;
 
         let code = wait_for_oauth_callback(listener, &expected_state).await?;
-        let tokens = self.exchange_code(client_id, &code, &verifier).await?;
+        let tokens = self.exchange_code(&client_id, &code, &verifier).await?;
 
         save_tokens_to_keyring(&tokens)?;
         *self.tokens.write().await = Some(tokens.clone());
@@ -280,7 +284,7 @@ async fn wait_for_oauth_callback(
     let request_line = request.lines().next().unwrap_or_default();
     let path = request_line.split_whitespace().nth(1).unwrap_or("/");
 
-    let full_url = Url::parse(&format!("http://127.0.0.1:8888{path}"))
+    let full_url = Url::parse(&format!("http://127.0.0.1:8898{path}"))
         .map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
 
     let mut code: Option<String> = None;
@@ -299,25 +303,25 @@ async fn wait_for_oauth_callback(
     let (status_line, html_body, result) = if let Some(err) = error {
         (
             "HTTP/1.1 400 Bad Request",
-            "<html><body style='background:#0b0c10;color:#f87171;font-family:sans-serif;display:grid;place-items:center;height:100vh'><h2>Spotify girişi iptal edildi.</h2></body></html>",
+            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500'>Giriş iptal edildi</h2><p style='color:#8e939e;font-size:14px'>Bu sekmeyi kapatabilirsin.</p></div></body></html>",
             Err(AuthError::ProviderError(err)),
         )
     } else if state.as_deref() != Some(expected_state) {
         (
             "HTTP/1.1 400 Bad Request",
-            "<html><body style='background:#0b0c10;color:#f87171;font-family:sans-serif;display:grid;place-items:center;height:100vh'><h2>Güvenlik doğrulaması başarısız oldu.</h2></body></html>",
+            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Güvenlik doğrulaması başarısız.</h2></body></html>",
             Err(AuthError::StateMismatch),
         )
     } else if let Some(auth_code) = code {
         (
             "HTTP/1.1 200 OK",
-            "<html><body style='background:#0b0c10;color:#34d399;font-family:sans-serif;display:grid;place-items:center;height:100vh'><div style='text-align:center'><h2>Spox'a başarıyla giriş yapıldı!</h2><p style='color:#9ca3af'>Bu tarayıcı sekmesini kapatıp Spox'a dönebilirsin.</p></div></body></html>",
+            "<!doctype html><html><head><script>setTimeout(()=>window.close(),1200)</script></head><body style='background:#141518;color:#eceef2;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500;margin-bottom:8px'>Spox'a bağlandın</h2><p style='color:#8e939e;font-size:14px'>Bu sekme kapanacaktır, Spox penceresine dönebilirsin.</p></div></body></html>",
             Ok(auth_code),
         )
     } else {
         (
             "HTTP/1.1 400 Bad Request",
-            "<html><body style='background:#0b0c10;color:#f87171;font-family:sans-serif;display:grid;place-items:center;height:100vh'><h2>Eksik yetkilendirme kodu.</h2></body></html>",
+            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Eksik yetkilendirme kodu.</h2></body></html>",
             Err(AuthError::InvalidResponse("Missing code parameter".to_string())),
         )
     };

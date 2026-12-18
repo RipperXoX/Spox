@@ -26,8 +26,8 @@ export interface SystemHealth {
 
 export interface AuthStatus {
   authenticated: boolean;
-  hasClientId: boolean;
-  clientId: string | null;
+  usingCustomClientId: boolean;
+  customClientId: string | null;
   redirectUri: string;
   expiresAt: number | null;
 }
@@ -108,9 +108,9 @@ export async function getAuthStatus(): Promise<AuthStatus> {
   if (!isTauriRuntime()) {
     return {
       authenticated: false,
-      hasClientId: false,
-      clientId: null,
-      redirectUri: "http://127.0.0.1:8888/callback",
+      usingCustomClientId: false,
+      customClientId: null,
+      redirectUri: "http://127.0.0.1:8898/login",
       expiresAt: null,
     };
   }

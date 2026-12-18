@@ -1,17 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --spox-accent: #1ed760;
-  --spox-ambient-1: rgba(30, 215, 96, 0.14);
-  --spox-ambient-2: rgba(16, 185, 129, 0.06);
-  --spox-surface: #0b0c10;
-  --spox-panel: rgba(20, 22, 29, 0.85);
-}
-
-.eco-mode {
-  --spox-ambient-1: transparent;
-  --spox-ambient-2: transparent;
-  --spox-panel: #14161d;
+  --bg-app: #111214;
+  --bg-chrome: #151619;
+  --bg-surface: #1a1c20;
+  --bg-elevated: #22242a;
+  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border-soft: rgba(255, 255, 255, 0.1);
+  --text-primary: #eceef2;
+  --text-secondary: #989da8;
+  --text-muted: #656a75;
+  --accent: #2ec26b;
 }
 
 .eco-mode *,
@@ -23,6 +22,66 @@
 }
 
 body {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
   user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Soft thin scrollbars */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Clean custom sliders */
+input[type="range"].spox-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.12);
+  height: 3px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+  transition: height 120ms ease, background-color 120ms ease;
+}
+
+input[type="range"].spox-slider:hover {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+input[type="range"].spox-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #eceef2;
+  border: none;
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+input[type="range"].spox-slider:hover::-webkit-slider-thumb,
+input[type="range"].spox-slider:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+input[type="range"].spox-slider::-webkit-slider-thumb:active {
+  transform: scale(1.15);
 }

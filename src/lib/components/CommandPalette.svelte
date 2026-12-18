@@ -1,19 +1,28 @@
 <script lang="ts">
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import Icon from "./Icon.svelte";
 
   let query = $state("");
+  let selectedIndex = $state(0);
 
   const actions = [
-    { id: "classic", label: "Yerleşim: Klasik", run: () => appState.setLayout("classic") },
-    { id: "compact", label: "Yerleşim: Kompakt", run: () => appState.setLayout("compact") },
-    { id: "zen", label: "Yerleşim: Odak / Zen", run: () => appState.setLayout("zen") },
-    { id: "eco", label: "Eco / Pil Tasarrufu Modunu Değiştir", run: () => appState.toggleEcoMode() },
-    { id: "pos", label: "Oynatıcı Çubuğu Konumu (Alt / Üst)", run: () => appState.togglePlayerPosition() },
-    { id: "split", label: "Split-View (Şarkı Sözleri) Aç / Kapat", run: () => tabsStore.toggleSplit() },
+    { id: "classic", label: "Yerleşim: Klasik", hint: "Görünüm", run: () => appState.setLayout("classic") },
+    { id: "compact", label: "Yerleşim: Kompakt", hint: "Görünüm", run: () => appState.setLayout("compact") },
+    { id: "zen", label: "Yerleşim: Odak (Zen)", hint: "Görünüm", run: () => appState.setLayout("zen") },
+    { id: "eco", label: "Eco / Güç Tasarrufu Modunu Değiştir", hint: "Güç", run: () => appState.toggleEcoMode() },
+    { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
+    { id: "split", label: "Yan Yana Görünümü Aç / Kapat", hint: "Sekme", run: () => tabsStore.toggleSplit() },
+    {
+      id: "search",
+      label: "Arama Sekmesine Git",
+      hint: "Gezinme",
+      run: () => tabsStore.openTab({ id: "search", title: "Ara", kind: "search" }),
+    },
     {
       id: "settings",
-      label: "Ayarlar Sekmesini Aç",
+      label: "Ayarları Aç",
+      hint: "Sistem",
       run: () => tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" }),
     },
   ];
@@ -22,49 +31,82 @@
     actions.filter((a) => a.label.toLowerCase().includes(query.trim().toLowerCase()))
   );
 
+  $effect(() => {
+    if (selectedIndex >= filtered.length) {
+      selectedIndex = 0;
+    }
+  });
+
+  function close() {
+    query = "";
+    selectedIndex = 0;
+    appState.commandPaletteOpen = false;
+  }
+
   function execute(run: () => void) {
     run();
-    query = "";
-    appState.commandPaletteOpen = false;
+    close();
+  }
+
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      selectedIndex = filtered.length ? (selectedIndex + 1) % filtered.length : 0;
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      selectedIndex = filtered.length ? (selectedIndex - 1 + filtered.length) % filtered.length : 0;
+    } else if (e.key === "Enter" && filtered[selectedIndex]) {
+      e.preventDefault();
+      execute(filtered[selectedIndex].run);
+    }
   }
 </script>
 
 {#if appState.commandPaletteOpen}
   <div
-    class="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-24 backdrop-blur-sm"
+    class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-24 backdrop-blur-[2px]"
     role="dialog"
     aria-modal="true"
     tabindex="-1"
-    onclick={() => (appState.commandPaletteOpen = false)}
-    onkeydown={(e) => e.key === "Escape" && (appState.commandPaletteOpen = false)}
+    onclick={close}
+    onkeydown={handleKeyDown}
   >
     <div
-      class="w-full max-w-lg overflow-hidden rounded-xl border border-white/12 bg-[#14171f] shadow-2xl"
+      class="w-full max-w-md overflow-hidden rounded-2xl bg-[#1d1f24] shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
       role="presentation"
       onclick={(e) => e.stopPropagation()}
     >
-      <div class="border-b border-white/8 px-4 py-3">
+      <div class="flex items-center gap-2.5 border-b border-white/[0.06] px-4 py-3">
+        <Icon name="search" size={15} class="text-[#787d89]" />
         <input
           type="text"
           bind:value={query}
-          placeholder="Komut, yerleşim veya sekme ara..."
-          class="w-full bg-transparent text-sm text-white placeholder-zinc-500 outline-none"
+          placeholder="Komut veya sekme ara..."
+          class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#686d78] outline-none"
         />
       </div>
+
       <ul class="max-h-72 overflow-y-auto p-1.5">
-        {#each filtered as action (action.id)}
+        {#each filtered as action, idx (action.id)}
           <li>
             <button
               type="button"
+              onmouseenter={() => (selectedIndex = idx)}
               onclick={() => execute(action.run)}
-              class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/8"
+              class="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] transition-colors {selectedIndex ===
+              idx
+                ? 'bg-white/[0.08] text-[#eceef2]'
+                : 'text-[#b6bac4]'}"
             >
               <span>{action.label}</span>
-              <span class="text-[11px] text-zinc-500">Enter</span>
+              <span class="text-[11px] text-[#6d727e]">{action.hint}</span>
             </button>
           </li>
         {:else}
-          <li class="px-3 py-4 text-center text-xs text-zinc-500">Eşleşen komut bulunamadı.</li>
+          <li class="px-3 py-6 text-center text-xs text-[#6d727e]">Eşleşen komut bulunamadı.</li>
         {/each}
       </ul>
     </div>

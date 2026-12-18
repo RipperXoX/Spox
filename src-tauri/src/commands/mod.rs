@@ -119,13 +119,9 @@ pub fn save_spotify_client_id(
     state: State<'_, AppState>,
     client_id: String,
 ) -> Result<(), String> {
-    let trimmed = client_id.trim();
-    if trimmed.is_empty() {
-        return Err("Client ID boş olamaz".to_string());
-    }
     state
         .cache
-        .set_setting(SETTING_SPOTIFY_CLIENT_ID, trimmed)
+        .set_setting(SETTING_SPOTIFY_CLIENT_ID, client_id.trim())
         .map_err(|e| e.to_string())
 }
 
@@ -135,25 +131,24 @@ pub async fn login_spotify(
     state: State<'_, AppState>,
     client_id: Option<String>,
 ) -> Result<SpotifyUser, String> {
-    let resolved_id = match client_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+    let custom_id = match client_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         Some(id) => {
             state
                 .cache
                 .set_setting(SETTING_SPOTIFY_CLIENT_ID, &id)
                 .map_err(|e| e.to_string())?;
-            id
+            Some(id)
         }
         None => state
             .cache
             .get_setting(SETTING_SPOTIFY_CLIENT_ID)
             .map_err(|e| e.to_string())?
-            .or_else(|| option_env!("SPOX_SPOTIFY_CLIENT_ID").map(ToString::to_string))
-            .ok_or_else(|| "Lütfen önce Spotify Developer Client ID'nizi girin".to_string())?,
+            .filter(|s| !s.trim().is_empty()),
     };
 
     let tokens = state
         .auth
-        .start_pkce_login(&resolved_id)
+        .start_pkce_login(custom_id.as_deref())
         .await
         .map_err(|e| e.to_string())?;
 

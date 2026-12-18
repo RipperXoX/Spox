@@ -1,25 +1,26 @@
 <script lang="ts">
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import Icon from "./Icon.svelte";
 
   function addQuickTab() {
-    const num = tabsStore.tabs.length + 1;
     tabsStore.openTab({
-      id: `playlist-${num}`,
-      title: `Çalma Listesi #${num}`,
-      kind: "playlist",
-      subtitle: "Yeni Sekme",
+      id: "search",
+      title: "Ara",
+      kind: "search",
     });
   }
 </script>
 
-<header class="flex h-11 items-center gap-1.5 border-b border-white/8 bg-[#0e1015]/90 px-3">
-  <div class="mr-2 flex items-center gap-2 font-semibold tracking-tight text-emerald-400">
-    <span class="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]"></span>
-    <span class="text-sm">Spox</span>
+<header class="flex h-11 shrink-0 items-center gap-2 bg-[#111214] px-3">
+  <div class="mr-1 flex items-center gap-2 pl-1 text-[13px] font-medium tracking-tight text-[#d8dce3]">
+    <span class="flex h-5 w-5 items-center justify-center rounded-md bg-white/[0.07] text-[#eceef2]">
+      <Icon name="music" size={12} />
+    </span>
+    <span>Spox</span>
   </div>
 
-  <div class="flex flex-1 items-center gap-1 overflow-x-auto">
+  <div class="flex flex-1 items-center gap-1 overflow-x-auto py-1">
     {#each tabsStore.tabs as tab (tab.id)}
       {@const isActive = tabsStore.activeTabId === tab.id}
       {@const isSplit = tabsStore.splitTabId === tab.id}
@@ -30,15 +31,15 @@
         onclick={() => (tabsStore.activeTabId = tab.id)}
         onkeydown={(e) => e.key === "Enter" && (tabsStore.activeTabId = tab.id)}
         ondblclick={() => tabsStore.togglePin(tab.id)}
-        class="group flex max-w-44 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors {isActive
-          ? 'bg-white/12 text-white'
+        class="group flex h-7 max-w-44 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {isActive
+          ? 'bg-[#1f2127] text-[#eceef2]'
           : isSplit
-            ? 'bg-emerald-500/15 text-emerald-200'
-            : 'text-zinc-400 hover:bg-white/6 hover:text-zinc-200'}"
-        title="Çift tıkla: Sabitle / Kaldır"
+            ? 'bg-white/[0.05] text-[#c7cbd4]'
+            : 'text-[#878c98] hover:bg-white/[0.04] hover:text-[#d0d4dc]'}"
+        title="Çift tık: Sabitle / Kaldır"
       >
         {#if tab.pinned}
-          <span class="text-[10px] text-emerald-400" aria-label="Sabitlenmiş">●</span>
+          <Icon name="pin" size={11} class="shrink-0 text-[#727783]" />
         {/if}
         <span class="truncate">{tab.title}</span>
         {#if !tab.pinned}
@@ -48,10 +49,10 @@
               e.stopPropagation();
               tabsStore.closeTab(tab.id);
             }}
-            class="ml-0.5 rounded px-1 text-zinc-500 opacity-0 hover:bg-white/10 hover:text-white group-hover:opacity-100"
+            class="ml-0.5 flex h-4 w-4 items-center justify-center rounded text-[#6f7480] opacity-0 transition-opacity hover:bg-white/10 hover:text-[#eceef2] group-hover:opacity-100"
             aria-label="Sekmeyi kapat"
           >
-            ×
+            <Icon name="close" size={11} />
           </button>
         {/if}
       </div>
@@ -60,43 +61,47 @@
     <button
       type="button"
       onclick={addQuickTab}
-      class="flex h-6 w-6 items-center justify-center rounded-md text-sm text-zinc-400 hover:bg-white/8 hover:text-white"
-      title="Yeni sekme aç"
+      class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#757a86] transition-colors hover:bg-white/[0.05] hover:text-[#d8dce3]"
+      title="Yeni sekme"
+      aria-label="Yeni sekme"
     >
-      +
+      <Icon name="plus" size={14} />
     </button>
   </div>
 
-  <div class="flex items-center gap-1.5 text-xs">
+  <div class="flex items-center gap-1">
     <button
       type="button"
       onclick={() => tabsStore.toggleSplit()}
-      class="rounded-md border px-2 py-1 transition-colors {tabsStore.splitTabId
-        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-        : 'border-white/10 text-zinc-400 hover:bg-white/6 hover:text-zinc-200'}"
-      title="Split-View aç/kapat"
+      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.splitTabId
+        ? 'bg-white/[0.09] text-[#eceef2]'
+        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+      title="Yan yana görünüm (Split-View)"
     >
-      Split
+      <Icon name="split" size={14} />
+      <span class="hidden sm:inline">Böl</span>
     </button>
 
     <button
       type="button"
       onclick={() => appState.toggleEcoMode()}
-      class="rounded-md border px-2 py-1 transition-colors {appState.ecoMode
-        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-        : 'border-white/10 text-zinc-400 hover:bg-white/6 hover:text-zinc-200'}"
+      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {appState.ecoMode
+        ? 'bg-[#252822] text-[#b8d4a3]'
+        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
       title="Eco / Güç Tasarrufu Modu"
     >
-      {appState.ecoMode ? "Eco: Açık" : "Eco"}
+      <Icon name="leaf" size={14} />
+      <span class="hidden sm:inline">{appState.ecoMode ? "Eco" : "Eco"}</span>
     </button>
 
     <button
       type="button"
       onclick={() => appState.toggleCommandPalette()}
-      class="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-zinc-400 hover:bg-white/10 hover:text-zinc-200"
+      class="flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2 text-[11px] text-[#8b909c] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
       title="Komut Paleti (Ctrl+K)"
     >
-      Ctrl+K
+      <Icon name="command" size={12} />
+      <span>Ctrl K</span>
     </button>
   </div>
 </header>
