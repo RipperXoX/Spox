@@ -14,7 +14,6 @@
   import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
-  import ClientIdGuide from "./lib/components/ClientIdGuide.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -28,7 +27,6 @@
     installUpdate,
     listenMediaKeys,
     listenPowerChanges,
-    saveSpotifyClientId,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
     syncOsMedia,
@@ -48,8 +46,6 @@
   let editingPlaylistId = $state<string | null>(null);
   let editingInitialName = $state("");
   let editingInitialDesc = $state("");
-  let settingsClientId = $state("");
-  let showSettingsClientGuide = $state(false);
   let isSeeking = $state(false);
   let seekDraftMs = $state(0);
   let isDraggingVolume = $state(false);
@@ -67,15 +63,6 @@
     if (!ownerName || !spotifyStore.user) return false;
     return ownerName === spotifyStore.user.id || ownerName === spotifyStore.user.displayName;
   }
-
-  $effect(() => {
-    const saved = spotifyStore.authStatus?.customClientId;
-    untrack(() => {
-      if (!settingsClientId && saved) {
-        settingsClientId = saved;
-      }
-    });
-  });
 
   const mainAmbientStyle = $derived.by(() => {
     if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
@@ -385,23 +372,9 @@
     }
   }
 
-  async function handleSaveCustomClientId() {
-    const cleaned = settingsClientId.trim();
-    if (cleaned && !/^[a-f0-9]{32}$/i.test(cleaned)) {
-      spotifyStore.errorMessage = "Geçersiz Client ID formatı (32 karakterli hex olmalı).";
-      return;
-    }
-    try {
-      await saveSpotifyClientId(cleaned);
-      await spotifyStore.refreshAuthStatus();
-      spotifyStore.showToast(
-        cleaned
-          ? "Özel Client ID kaydedildi (yeniden girişte aktif olur)"
-          : "Varsayılan girişe dönüldü"
-      );
-    } catch (err) {
-      spotifyStore.errorMessage = String(err);
-    }
+  async function handleFixCustomClientIdSession() {
+    await spotifyStore.logout();
+    await spotifyStore.login();
   }
 
   function startSidebarResize(e: MouseEvent) {
@@ -634,6 +607,21 @@
                 <Icon name="close" size={12} />
               </button>
             </div>
+          </div>
+        {/if}
+
+        {#if spotifyStore.isAuthenticated && spotifyStore.authStatus?.usingCustomClientId}
+          <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
+            <span>
+              Özel geliştirici Client ID ile giriş yapıldığı için yerel ses motoru parça çalamıyor. Varsayılan girişe geçmek için tıkla:
+            </span>
+            <button
+              type="button"
+              onclick={handleFixCustomClientIdSession}
+              class="shrink-0 rounded-lg bg-[#eceef2] px-3 py-1 text-[11px] font-medium text-[#111214] hover:bg-white"
+            >
+              Tek Tıkla Düzelt
+            </button>
           </div>
         {/if}
 
@@ -920,57 +908,6 @@
                 >
                   {discordRpcEnabled ? "Açık" : "Kapalı"}
                 </button>
-              </div>
-
-              <div class="px-4 py-3.5">
-                <div class="flex items-start justify-between gap-3">
-                  <div class="min-w-0 flex-1">
-                    <div class="text-[13px] text-[#eceef2]">Kişisel Spotify Client ID (Önerilen)</div>
-                    <div class="text-[11.5px] text-[#787d89]">
-                      Liste düzenleme ve beğenme işlemlerinde 429 hız limitine hiç takılmamak için kendi ücretsiz Spotify App ID'ni ekleyebilirsin.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onclick={() => (showSettingsClientGuide = !showSettingsClientGuide)}
-                    class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
-                  >
-                    <span>Nasıl alınır?</span>
-                    <Icon
-                      name="chevron-down"
-                      size={12}
-                      class="transition-transform duration-150 {showSettingsClientGuide ? 'rotate-180' : ''}"
-                    />
-                  </button>
-                </div>
-
-                {#if showSettingsClientGuide}
-                  <div class="mt-3">
-                    <ClientIdGuide
-                      value={settingsClientId}
-                      redirectUri={spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login"}
-                      onChange={(v) => (settingsClientId = v)}
-                      actionLabel="Kaydet"
-                      onAction={handleSaveCustomClientId}
-                    />
-                  </div>
-                {:else}
-                  <div class="mt-2.5 flex gap-2">
-                    <input
-                      type="text"
-                      bind:value={settingsClientId}
-                      placeholder="Boş bırakırsan yerleşik ID kullanılır"
-                      class="w-full rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-xs text-[#eceef2] placeholder-[#585d68] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
-                    />
-                    <button
-                      type="button"
-                      onclick={handleSaveCustomClientId}
-                      class="shrink-0 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] hover:bg-white/[0.12]"
-                    >
-                      Kaydet
-                    </button>
-                  </div>
-                {/if}
               </div>
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">

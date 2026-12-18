@@ -107,32 +107,27 @@ impl AuthManager {
         }
     }
 
-    pub fn resolve_client_id(custom: Option<&str>) -> String {
-        custom
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string)
-            .or_else(|| {
-                option_env!("SPOX_SPOTIFY_CLIENT_ID")
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(ToString::to_string)
-            })
-            .unwrap_or_else(|| DEFAULT_SPOTIFY_CLIENT_ID.to_string())
+    pub fn resolve_client_id(_custom: Option<&str>) -> String {
+        // librespot audio streaming requires Spotify's Keymaster desktop Client ID;
+        // custom Spotify Developer App Client IDs lack audio-key/streaming entitlements
+        // and cause PlayerEvent::Unavailable on every track.
+        DEFAULT_SPOTIFY_CLIENT_ID.to_string()
     }
 
-    pub async fn status(&self, configured_custom_id: Option<String>) -> AuthStatus {
+    pub async fn status(&self, _configured_custom_id: Option<String>) -> AuthStatus {
         let guard = self.tokens.read().await;
-        let custom = configured_custom_id.filter(|s| !s.trim().is_empty());
         let now = Utc::now().timestamp();
         let authenticated = guard
             .as_ref()
             .is_some_and(|t| t.refresh_token.is_some() || t.expires_at - now > 90);
+        let using_custom = guard
+            .as_ref()
+            .is_some_and(|t| t.client_id != DEFAULT_SPOTIFY_CLIENT_ID);
 
         AuthStatus {
             authenticated,
-            using_custom_client_id: custom.is_some(),
-            custom_client_id: custom,
+            using_custom_client_id: using_custom,
+            custom_client_id: None,
             redirect_uri: OAUTH_REDIRECT_URI.to_string(),
             expires_at: guard.as_ref().map(|t| t.expires_at),
         }
