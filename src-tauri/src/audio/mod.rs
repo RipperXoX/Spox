@@ -1,6 +1,9 @@
 //! Local native Rust audio playback engine powered by librespot 0.8 (Rodio + Spotify Connect)
-//! plus zero-rate-limit Spotify SpClient metadata/playlist access.
+//! plus zero-rate-limit Spotify SpClient metadata/playlist access and 10-band Biquad EQ.
 
+pub mod eq;
+
+use crate::audio::eq::{EqConfig, EqSink, SharedEqState};
 use crate::spotify::{PlaylistSummary, SpotifyUser, TrackItem};
 use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot_core::authentication::Credentials;
@@ -84,20 +87,30 @@ struct ActiveRuntime {
 pub struct LocalAudioEngine {
     runtime: RwLock<Option<ActiveRuntime>>,
     status: Arc<RwLock<LocalEngineStatus>>,
+    eq_state: Arc<SharedEqState>,
 }
 
 impl Default for LocalAudioEngine {
     fn default() -> Self {
-        Self::new()
+        Self::new(EqConfig::default())
     }
 }
 
 impl LocalAudioEngine {
-    pub fn new() -> Self {
+    pub fn new(initial_eq: EqConfig) -> Self {
         Self {
             runtime: RwLock::new(None),
             status: Arc::new(RwLock::new(LocalEngineStatus::default())),
+            eq_state: Arc::new(SharedEqState::new(initial_eq)),
         }
+    }
+
+    pub fn get_eq_config(&self) -> EqConfig {
+        self.eq_state.get()
+    }
+
+    pub fn set_eq_config(&self, next: EqConfig) -> EqConfig {
+        self.eq_state.update(next)
     }
 
     pub async fn status(&self) -> LocalEngineStatus {
@@ -138,11 +151,12 @@ impl LocalAudioEngine {
         };
         let audio_format = AudioFormat::default();
 
+        let eq_for_sink = Arc::clone(&self.eq_state);
         let player = Player::new(
             player_config,
             session.clone(),
             mixer.get_soft_volume(),
-            move || sink_builder(None, audio_format),
+            move || Box::new(EqSink::new(sink_builder(None, audio_format), Arc::clone(&eq_for_sink))),
         );
 
         let mut event_channel = player.get_player_event_channel();

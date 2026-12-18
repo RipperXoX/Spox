@@ -1,4 +1,4 @@
-export type TabKind = "home" | "liked" | "search" | "playlist" | "lyrics" | "settings";
+export type TabKind = "home" | "liked" | "search" | "podcasts" | "playlist" | "lyrics" | "settings";
 
 export interface SpoxTab {
   id: string;

@@ -5,15 +5,20 @@
   import LoginView from "./lib/components/LoginView.svelte";
   import TrackList from "./lib/components/TrackList.svelte";
   import LyricsPanel from "./lib/components/LyricsPanel.svelte";
+  import QueuePanel from "./lib/components/QueuePanel.svelte";
+  import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
+  import PodcastsView from "./lib/components/PodcastsView.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
     extractCoverTint,
+    getDiscordRpcEnabled,
     getSystemHealth,
     listenMediaKeys,
     listenPowerChanges,
+    setDiscordRpcEnabled,
     setEcoTrayEnabled,
     syncOsMedia,
     toggleMiniPlayer,
@@ -22,6 +27,8 @@
 
   let health = $state<SystemHealth | null>(null);
   let ecoTrayEnabled = $state(true);
+  let discordRpcEnabled = $state(false);
+  let rightPaneMode = $state<"lyrics" | "queue">("lyrics");
   let searchQuery = $state("");
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
@@ -116,6 +123,9 @@
         appState.ecoMode = true;
       }
     });
+    void getDiscordRpcEnabled().then((enabled) => {
+      discordRpcEnabled = enabled;
+    });
     void spotifyStore.bootstrap();
 
     let unlistenPower: (() => void) | null = null;
@@ -185,6 +195,27 @@
     await setEcoTrayEnabled(next);
   }
 
+  async function handleToggleDiscordRpc() {
+    const next = !discordRpcEnabled;
+    discordRpcEnabled = next;
+    await setDiscordRpcEnabled(next);
+  }
+
+  function formatOwnerSubtitle(ownerName?: string, trackCount?: number): string {
+    const resolvedOwner =
+      ownerName && spotifyStore.user && ownerName === spotifyStore.user.id
+        ? spotifyStore.user.displayName
+        : ownerName;
+    const parts: string[] = [];
+    if (resolvedOwner && !/^[a-z0-9]{20,}$/i.test(resolvedOwner)) {
+      parts.push(resolvedOwner);
+    }
+    if (typeof trackCount === "number" && trackCount > 0) {
+      parts.push(`${trackCount} parça`);
+    }
+    return parts.join(" • ") || "Çalma Listesi";
+  }
+
   async function handleSearchSubmit(e: SubmitEvent) {
     e.preventDefault();
     await spotifyStore.search(searchQuery);
@@ -207,6 +238,7 @@
     if (kind === "home") return "home";
     if (kind === "liked") return "heart";
     if (kind === "search") return "search";
+    if (kind === "podcasts") return "podcast";
     if (kind === "settings") return "settings";
     return "music";
   }
@@ -232,11 +264,11 @@
           : 'w-56'}"
       >
         <nav class="flex w-full flex-col gap-0.5">
-          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "lyrics" && t.kind !== "settings") as tab (tab.id)}
+          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "lyrics" && t.kind !== "settings" && t.kind !== "podcasts") as tab (tab.id)}
             {@const active = tabsStore.activeTabId === tab.id}
             <button
               type="button"
-              onclick={() => (tabsStore.activeTabId = tab.id)}
+              onclick={() => tabsStore.setActive(tab.id)}
               class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {active
                 ? 'bg-white/[0.08] text-[#eceef2]'
                 : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
@@ -250,6 +282,23 @@
               {/if}
             </button>
           {/each}
+
+          <button
+            type="button"
+            onclick={() => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" })}
+            class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {tabsStore.activeTabId ===
+            'podcasts'
+              ? 'bg-white/[0.08] text-[#eceef2]'
+              : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
+              ? 'justify-center px-0'
+              : ''}"
+            title="Podcastler"
+          >
+            <Icon name="podcast" size={15} class="shrink-0" />
+            {#if appState.layout !== "compact"}
+              <span>Podcastler</span>
+            {/if}
+          </button>
 
           <button
             type="button"
@@ -377,12 +426,13 @@
           <TrackList tracks={spotifyStore.likedTracks} emptyText="Beğenilen şarkı bulunamadı." />
         {:else if tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId}
           {@const pid = tabsStore.activeTab.playlistId}
+          {@const plTracks = spotifyStore.playlistTracks[pid] ?? []}
           <div class="mb-5 flex items-center justify-between">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">{tabsStore.activeTab.title}</h1>
-              {#if tabsStore.activeTab.subtitle}
-                <p class="mt-0.5 text-xs text-[#7d828e]">{tabsStore.activeTab.subtitle}</p>
-              {/if}
+              <p class="mt-0.5 text-xs text-[#7d828e]">
+                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plTracks.length)}
+              </p>
             </div>
             <button
               type="button"
@@ -394,10 +444,12 @@
             </button>
           </div>
           <TrackList
-            tracks={spotifyStore.playlistTracks[pid] ?? []}
+            tracks={plTracks}
             contextUri={tabsStore.activeTab.playlistUri}
             emptyText="Parçalar yükleniyor..."
           />
+        {:else if tabsStore.activeTab?.kind === "podcasts"}
+          <PodcastsView />
         {:else if tabsStore.activeTab?.kind === "search"}
           <div class="mb-6">
             <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Ara</h1>
@@ -533,6 +585,24 @@
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
                 <div>
+                  <div class="text-[13px] text-[#eceef2]">Discord Rich Presence</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    Çalan parçayı Discord profilinde gösterir (Discord kapalıysa 0 CPU).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={handleToggleDiscordRpc}
+                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {discordRpcEnabled
+                    ? 'bg-[#252822] text-[#b8d4a3]'
+                    : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1]'}"
+                >
+                  {discordRpcEnabled ? "Açık" : "Kapalı"}
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
                   <div class="text-[13px] text-[#eceef2]">Yerel Önbellek (SQLite)</div>
                   <div class="text-[11.5px] text-[#787d89]">
                     {spotifyStore.cacheStats?.cachedEntries ?? 0} kayıt • {formatBytes(
@@ -549,6 +619,8 @@
                 </button>
               </div>
             </div>
+
+            <EqualizerPanel />
 
             {#if spotifyStore.isAuthenticated}
               <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.05]">
@@ -670,8 +742,31 @@
       {#if tabsStore.splitTab}
         {@const split = tabsStore.splitTab}
         <section class="flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5">
-          <div class="mb-3 flex shrink-0 items-center justify-between">
-            <h2 class="truncate text-[13px] font-medium text-[#eceef2]">{split.title}</h2>
+          <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
+            {#if split.kind === "lyrics"}
+              <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5">
+                <button
+                  type="button"
+                  onclick={() => (rightPaneMode = "lyrics")}
+                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {rightPaneMode === 'lyrics'
+                    ? 'bg-[#22242a] text-[#eceef2]'
+                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                >
+                  Sözler
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (rightPaneMode = "queue")}
+                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {rightPaneMode === 'queue'
+                    ? 'bg-[#22242a] text-[#eceef2]'
+                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                >
+                  Sıra
+                </button>
+              </div>
+            {:else}
+              <h2 class="truncate text-[13px] font-medium text-[#eceef2]">{split.title}</h2>
+            {/if}
             <button
               type="button"
               onclick={() => tabsStore.toggleSplit()}
@@ -683,7 +778,11 @@
           </div>
 
           {#if split.kind === "lyrics"}
-            <LyricsPanel />
+            {#if rightPaneMode === "queue"}
+              <QueuePanel />
+            {:else}
+              <LyricsPanel />
+            {/if}
           {:else if split.kind === "liked"}
             <TrackList tracks={spotifyStore.likedTracks} compactMode={true} emptyText="Beğenilen şarkı yok." />
           {:else if split.kind === "playlist" && split.playlistId}

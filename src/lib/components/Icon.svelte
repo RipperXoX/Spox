@@ -24,7 +24,9 @@
     | "swap"
     | "copy"
     | "mini"
-    | "maximize";
+    | "maximize"
+    | "podcast"
+    | "queue";
 
   interface Props {
     name: IconName;
@@ -117,5 +119,13 @@
     <rect x="12" y="12" width="7" height="5" rx="1" />
   {:else if name === "maximize"}
     <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+  {:else if name === "podcast"}
+    <circle cx="12" cy="11" r="2" />
+    <path d="M8.5 14.5a5 5 0 1 1 7 0" />
+    <path d="M5.5 17.5a9 9 0 1 1 13 0" />
+    <path d="M12 13v8" />
+  {:else if name === "queue"}
+    <path d="M4 6h16M4 12h11M4 18h7" />
+    <path d="m16 14 5 3-5 3v-6Z" fill="currentColor" stroke="none" />
   {/if}
 </svg>

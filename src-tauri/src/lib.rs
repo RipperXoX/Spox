@@ -63,6 +63,13 @@ pub fn run() {
             commands::clear_cache,
             commands::get_lyrics,
             commands::extract_cover_tint,
+            commands::get_eq_config,
+            commands::set_eq_config,
+            commands::get_discord_rpc_enabled,
+            commands::set_discord_rpc_enabled,
+            commands::get_saved_shows,
+            commands::get_show_episodes,
+            commands::get_queue,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

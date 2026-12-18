@@ -43,6 +43,37 @@ export interface MediaKeyPayload {
   action: "play" | "pause" | "toggle" | "next" | "previous";
 }
 
+export interface EqConfig {
+  enabled: boolean;
+  preset: string;
+  bands: number[];
+}
+
+export interface PodcastShow {
+  id: string;
+  uri: string;
+  name: string;
+  publisher: string;
+  description: string;
+  totalEpisodes: number;
+  imageUrl: string | null;
+}
+
+export interface PodcastEpisode {
+  id: string;
+  uri: string;
+  name: string;
+  description: string;
+  releaseDate: string;
+  durationMs: number;
+  imageUrl: string | null;
+}
+
+export interface QueueState {
+  currentlyPlaying: TrackItem | null;
+  queue: TrackItem[];
+}
+
 export interface SystemHealth {
   appName: string;
   version: string;
@@ -371,4 +402,50 @@ export async function listenMediaKeys(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<MediaKeyPayload>("spox://media-key", (e) => handler(e.payload));
+}
+
+export async function getEqConfig(): Promise<EqConfig> {
+  if (!isTauriRuntime()) {
+    return { enabled: false, preset: "flat", bands: Array(10).fill(0) };
+  }
+  return invoke<EqConfig>("get_eq_config");
+}
+
+export async function setEqConfig(config: EqConfig): Promise<EqConfig> {
+  if (!isTauriRuntime()) return config;
+  return invoke<EqConfig>("set_eq_config", { config });
+}
+
+export async function getDiscordRpcEnabled(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("get_discord_rpc_enabled");
+}
+
+export async function setDiscordRpcEnabled(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_discord_rpc_enabled", { enabled });
+}
+
+export async function getSavedShows(
+  limit = 30,
+  offset = 0,
+  forceRefresh = false
+): Promise<PodcastShow[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PodcastShow[]>("get_saved_shows", { limit, offset, forceRefresh });
+}
+
+export async function getShowEpisodes(
+  showId: string,
+  limit = 30,
+  offset = 0,
+  forceRefresh = false
+): Promise<PodcastEpisode[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PodcastEpisode[]>("get_show_episodes", { showId, limit, offset, forceRefresh });
+}
+
+export async function getQueue(): Promise<QueueState> {
+  if (!isTauriRuntime()) return { currentlyPlaying: null, queue: [] };
+  return invoke<QueueState>("get_queue");
 }

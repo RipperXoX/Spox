@@ -1,4 +1,6 @@
-//! Extras module: LRCLIB synced lyrics & lightweight Rust album-cover muted tint extraction.
+//! Extras module: LRCLIB synced lyrics, Discord Rich Presence, & lightweight Rust album-cover tint.
+
+pub mod discord;
 
 use crate::cache::CacheStore;
 use reqwest::Client;

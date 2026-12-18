@@ -22,6 +22,12 @@
       run: () => tabsStore.openTab({ id: "search", title: "Ara", kind: "search" }),
     },
     {
+      id: "podcasts",
+      label: "Podcastler Sekmesini Aç",
+      hint: "Gezinme",
+      run: () => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" }),
+    },
+    {
       id: "settings",
       label: "Ayarları Aç",
       hint: "Sistem",

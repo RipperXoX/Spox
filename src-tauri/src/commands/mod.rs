@@ -1,15 +1,19 @@
+use crate::audio::eq::EqConfig;
 use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
+use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
-    PlaybackState, PlaylistSummary, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
-    TrackItem,
+    PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState, SearchResults,
+    SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
 };
 use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
+
+const SETTING_EQ_CONFIG: &str = "eq_config_v1";
 
 pub struct AppState {
     pub http: reqwest::Client,
@@ -18,6 +22,7 @@ pub struct AppState {
     pub spotify: Arc<SpotifyClient>,
     pub audio: Arc<LocalAudioEngine>,
     pub system: Arc<SystemManager>,
+    pub discord: Arc<DiscordRpcManager>,
 }
 
 impl AppState {
@@ -35,7 +40,13 @@ impl AppState {
             Arc::clone(&auth),
             Arc::clone(&cache),
         ));
-        let audio = Arc::new(LocalAudioEngine::new());
+        let initial_eq = cache
+            .get_setting(SETTING_EQ_CONFIG)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<EqConfig>(&raw).ok())
+            .unwrap_or_default();
+        let audio = Arc::new(LocalAudioEngine::new(initial_eq));
         let eco_tray_initial = cache
             .get_setting(SETTING_ECO_TRAY)
             .ok()
@@ -43,6 +54,13 @@ impl AppState {
             .map(|v| v != "false")
             .unwrap_or(true);
         let system = Arc::new(SystemManager::new(eco_tray_initial));
+        let discord_initial = cache
+            .get_setting(SETTING_DISCORD_RPC)
+            .ok()
+            .flatten()
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let discord = Arc::new(DiscordRpcManager::new(discord_initial));
 
         Ok(Self {
             http,
@@ -51,6 +69,7 @@ impl AppState {
             spotify,
             audio,
             system,
+            discord,
         })
     }
 }
@@ -118,6 +137,91 @@ pub fn sync_os_media(
         duration_ms,
         is_playing,
     );
+
+    if state.discord.is_enabled() {
+        let discord = Arc::clone(&state.discord);
+        tokio::task::spawn_blocking(move || {
+            discord.update_presence(
+                title.as_deref(),
+                artist.as_deref(),
+                album.as_deref(),
+                is_playing,
+            );
+        });
+    }
+}
+
+#[tauri::command]
+pub fn get_eq_config(state: State<'_, AppState>) -> EqConfig {
+    state.audio.get_eq_config()
+}
+
+#[tauri::command]
+pub fn set_eq_config(state: State<'_, AppState>, config: EqConfig) -> Result<EqConfig, String> {
+    let saved = state.audio.set_eq_config(config);
+    let raw = serde_json::to_string(&saved).map_err(|e| e.to_string())?;
+    state
+        .cache
+        .set_setting(SETTING_EQ_CONFIG, &raw)
+        .map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn get_discord_rpc_enabled(state: State<'_, AppState>) -> bool {
+    state.discord.is_enabled()
+}
+
+#[tauri::command]
+pub fn set_discord_rpc_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.discord.set_enabled(enabled);
+    state
+        .cache
+        .set_setting(SETTING_DISCORD_RPC, if enabled { "true" } else { "false" })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_saved_shows(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<PodcastShow>, String> {
+    state
+        .spotify
+        .get_saved_shows(
+            limit.unwrap_or(30),
+            offset.unwrap_or(0),
+            force_refresh.unwrap_or(false),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_show_episodes(
+    state: State<'_, AppState>,
+    show_id: String,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<PodcastEpisode>, String> {
+    state
+        .spotify
+        .get_show_episodes(
+            &show_id,
+            limit.unwrap_or(30),
+            offset.unwrap_or(0),
+            force_refresh.unwrap_or(false),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String> {
+    state.spotify.get_queue().await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

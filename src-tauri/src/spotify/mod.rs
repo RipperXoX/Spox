@@ -87,6 +87,37 @@ pub struct PlaybackState {
     pub track: Option<TrackItem>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastShow {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub publisher: String,
+    pub description: String,
+    pub total_episodes: u32,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodcastEpisode {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub release_date: String,
+    pub duration_ms: u64,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueState {
+    pub currently_playing: Option<TrackItem>,
+    pub queue: Vec<TrackItem>,
+}
+
 pub struct SpotifyClient {
     http: Client,
     auth: Arc<AuthManager>,
@@ -352,6 +383,72 @@ impl SpotifyClient {
             "play": play
         });
         self.send_command(Method::PUT, "/me/player", Some(body)).await
+    }
+
+    pub async fn get_saved_shows(
+        &self,
+        limit: u32,
+        offset: u32,
+        force_refresh: bool,
+    ) -> Result<Vec<PodcastShow>, SpotifyError> {
+        let limit = limit.clamp(1, 50);
+        let cache_key = format!("shows:{limit}:{offset}");
+        if let Some(cached) =
+            self.get_cached_if_allowed::<Vec<PodcastShow>>(&cache_key, force_refresh)
+        {
+            return Ok(cached);
+        }
+
+        let path = format!("/me/shows?limit={limit}&offset={offset}");
+        let raw: RawPaging<RawSavedShow> = self.get_json(&path).await?;
+        let shows: Vec<PodcastShow> = raw
+            .items
+            .into_iter()
+            .map(|item| item.show.into_show())
+            .collect();
+
+        let _ = self.cache.set_cached_json(&cache_key, &shows, 600);
+        Ok(shows)
+    }
+
+    pub async fn get_show_episodes(
+        &self,
+        show_id: &str,
+        limit: u32,
+        offset: u32,
+        force_refresh: bool,
+    ) -> Result<Vec<PodcastEpisode>, SpotifyError> {
+        let limit = limit.clamp(1, 50);
+        let cache_key = format!("show_episodes:{show_id}:{limit}:{offset}");
+        if let Some(cached) =
+            self.get_cached_if_allowed::<Vec<PodcastEpisode>>(&cache_key, force_refresh)
+        {
+            return Ok(cached);
+        }
+
+        let path = format!("/shows/{show_id}/episodes?limit={limit}&offset={offset}");
+        let raw: RawPaging<Option<RawEpisode>> = self.get_json(&path).await?;
+        let episodes: Vec<PodcastEpisode> = raw
+            .items
+            .into_iter()
+            .flatten()
+            .map(RawEpisode::into_episode)
+            .collect();
+
+        let _ = self.cache.set_cached_json(&cache_key, &episodes, 300);
+        Ok(episodes)
+    }
+
+    pub async fn get_queue(&self) -> Result<QueueState, SpotifyError> {
+        let raw: RawQueueResponse = self.get_json("/me/player/queue").await?;
+        Ok(QueueState {
+            currently_playing: raw.currently_playing.map(RawTrack::into_track_item),
+            queue: raw
+                .queue
+                .into_iter()
+                .map(RawTrack::into_track_item)
+                .collect(),
+        })
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T, SpotifyError> {
@@ -629,4 +726,66 @@ struct RawPlaybackState {
     progress_ms: Option<u64>,
     device: Option<RawDevice>,
     item: Option<RawTrack>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawShow {
+    id: String,
+    uri: String,
+    name: String,
+    publisher: String,
+    description: Option<String>,
+    total_episodes: Option<u32>,
+    images: Option<Vec<RawImage>>,
+}
+
+impl RawShow {
+    fn into_show(self) -> PodcastShow {
+        PodcastShow {
+            id: self.id,
+            uri: self.uri,
+            name: self.name,
+            publisher: self.publisher,
+            description: self.description.unwrap_or_default(),
+            total_episodes: self.total_episodes.unwrap_or(0),
+            image_url: pick_smallest_image(self.images.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawSavedShow {
+    show: RawShow,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawEpisode {
+    id: String,
+    uri: String,
+    name: String,
+    description: Option<String>,
+    release_date: Option<String>,
+    duration_ms: u64,
+    images: Option<Vec<RawImage>>,
+}
+
+impl RawEpisode {
+    fn into_episode(self) -> PodcastEpisode {
+        PodcastEpisode {
+            id: self.id,
+            uri: self.uri,
+            name: self.name,
+            description: self.description.unwrap_or_default(),
+            release_date: self.release_date.unwrap_or_default(),
+            duration_ms: self.duration_ms,
+            image_url: pick_smallest_image(self.images.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawQueueResponse {
+    currently_playing: Option<RawTrack>,
+    #[serde(default)]
+    queue: Vec<RawTrack>,
 }
