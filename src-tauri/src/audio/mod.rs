@@ -24,7 +24,7 @@ use librespot_metadata::{
 };
 use librespot_playback::audio_backend;
 use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
-use librespot_playback::mixer::{self, MixerConfig};
+use librespot_playback::mixer::{self, Mixer, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
 use librespot_protocol::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
 use librespot_protocol::extension_kind::ExtensionKind;
@@ -103,6 +103,7 @@ struct ActiveRuntime {
     generation: u64,
     spirc: Spirc,
     session: Session,
+    mixer: Arc<dyn Mixer>,
 }
 
 #[derive(Default)]
@@ -244,6 +245,7 @@ impl LocalAudioEngine {
 
         let initial_volume_pct = self.status.read().await.volume_percent.max(1);
         mixer.set_volume(percent_to_u16(initial_volume_pct));
+        let mixer_handle: Arc<dyn Mixer> = Arc::clone(&mixer);
 
         let eq_for_sink = Arc::clone(&self.eq_state);
         let player = Player::new(
@@ -287,6 +289,7 @@ impl LocalAudioEngine {
             generation: my_gen,
             spirc,
             session,
+            mixer: mixer_handle,
         });
 
         let gen_for_events = Arc::clone(&self.generation);
@@ -496,11 +499,13 @@ impl LocalAudioEngine {
 
     pub async fn set_volume(&self, percent: u8) -> Result<(), AudioError> {
         let clamped = percent.min(100);
+        let raw_vol = percent_to_u16(clamped);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
-        rt.spirc
-            .set_volume(percent_to_u16(clamped))
-            .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+        // Apply immediately to local SoftMixer (0ms latency, guaranteed audible change)
+        // and also notify Spirc so Spotify Connect stays synced.
+        rt.mixer.set_volume(raw_vol);
+        let _ = rt.spirc.set_volume(raw_vol);
         self.status.write().await.volume_percent = clamped;
         Ok(())
     }
@@ -774,6 +779,141 @@ impl LocalAudioEngine {
         })
     }
 
+    /// Fast zero-429 fetch of ALL liked track IDs (no track metadata resolution, ~150ms)
+    /// so heart icons in playlists, albums, search, and player bar are accurate immediately.
+    pub async fn fetch_spclient_liked_track_ids(&self) -> Result<Vec<String>, String> {
+        let uris = self.load_all_liked_uris(false).await?;
+        Ok(uris
+            .into_iter()
+            .filter_map(|u| u.rsplit(':').next().map(ToString::to_string))
+            .collect())
+    }
+
+    async fn load_all_liked_uris(&self, force_refresh: bool) -> Result<Vec<String>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+
+        let cached_hit = {
+            let guard = self.liked_uris_cache.read().await;
+            guard.as_ref().and_then(|entry| {
+                if !force_refresh
+                    && entry.username == username
+                    && entry.fetched_at.elapsed().as_secs() < LIKED_MEMORY_TTL_SECS
+                {
+                    Some(entry.uris.clone())
+                } else {
+                    None
+                }
+            })
+        };
+
+        if let Some(existing) = cached_hit {
+            return Ok(existing);
+        }
+
+        let uri = format!("spotify:user:{username}:collection");
+        let ctx = session
+            .spclient()
+            .get_context(&uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut collected: Vec<String> = Vec::new();
+        let mut seen_uris = std::collections::HashSet::new();
+        let mut pending_next_urls: std::collections::VecDeque<String> =
+            std::collections::VecDeque::new();
+        let mut visited_urls = std::collections::HashSet::new();
+
+        let mut push_track_uri = |raw: &str| {
+            if let Ok(parsed) = SpotifyUri::from_uri(raw) {
+                if matches!(parsed, SpotifyUri::Track { .. }) {
+                    if let Ok(canon) = parsed.to_uri() {
+                        if seen_uris.insert(canon.clone()) {
+                            collected.push(canon);
+                        }
+                    }
+                }
+            }
+        };
+
+        for page in &ctx.pages {
+            if !page.tracks.is_empty() {
+                for t in &page.tracks {
+                    push_track_uri(t.uri());
+                }
+            } else if let Some(ref page_url) = page.page_url {
+                if !page_url.is_empty() && visited_urls.insert(page_url.clone()) {
+                    if let Ok(bytes) = session.spclient().get_next_page(page_url).await {
+                        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                            if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
+                                for t in arr {
+                                    if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
+                                        push_track_uri(s);
+                                    }
+                                }
+                            }
+                            if let Some(next_u) = json
+                                .get("next_page_url")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty())
+                            {
+                                pending_next_urls.push_back(next_u.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(ref next_u) = page.next_page_url {
+                if !next_u.is_empty() {
+                    pending_next_urls.push_back(next_u.clone());
+                }
+            }
+        }
+
+        // Follow next_page_url chain (up to 30 pages = thousands of liked tracks).
+        let mut hops = 0usize;
+        while let Some(url) = pending_next_urls.pop_front() {
+            if hops >= 30 {
+                break;
+            }
+            if !visited_urls.insert(url.clone()) {
+                continue;
+            }
+            hops += 1;
+            let Ok(bytes) = session.spclient().get_next_page(&url).await else {
+                continue;
+            };
+            let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                continue;
+            };
+            if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
+                for t in arr {
+                    if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
+                        push_track_uri(s);
+                    }
+                }
+            }
+            if let Some(next_u) = json
+                .get("next_page_url")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                pending_next_urls.push_back(next_u.to_string());
+            }
+        }
+
+        *self.liked_uris_cache.write().await = Some(LikedCacheEntry {
+            username,
+            fetched_at: Instant::now(),
+            uris: collected.clone(),
+        });
+        Ok(collected)
+    }
+
     /// Fetches the user's Liked Songs with full multi-page pagination via SpClient (zero 429!).
     pub async fn fetch_spclient_liked_tracks(
         &self,
@@ -785,126 +925,7 @@ impl LocalAudioEngine {
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
-        let username = session.username();
-
-        let all_uri_strings = {
-            let cached_hit = {
-                let guard = self.liked_uris_cache.read().await;
-                guard.as_ref().and_then(|entry| {
-                    if !force_refresh
-                        && entry.username == username
-                        && entry.fetched_at.elapsed().as_secs() < LIKED_MEMORY_TTL_SECS
-                    {
-                        Some(entry.uris.clone())
-                    } else {
-                        None
-                    }
-                })
-            };
-
-            if let Some(existing) = cached_hit {
-                existing
-            } else {
-                let uri = format!("spotify:user:{username}:collection");
-                let ctx = session
-                    .spclient()
-                    .get_context(&uri)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let mut collected: Vec<String> = Vec::new();
-                let mut seen_uris = std::collections::HashSet::new();
-                let mut pending_next_urls: std::collections::VecDeque<String> =
-                    std::collections::VecDeque::new();
-                let mut visited_urls = std::collections::HashSet::new();
-
-                let mut push_track_uri = |raw: &str| {
-                    if let Ok(parsed) = SpotifyUri::from_uri(raw) {
-                        if matches!(parsed, SpotifyUri::Track { .. }) {
-                            if let Ok(canon) = parsed.to_uri() {
-                                if seen_uris.insert(canon.clone()) {
-                                    collected.push(canon);
-                                }
-                            }
-                        }
-                    }
-                };
-
-                for page in &ctx.pages {
-                    if !page.tracks.is_empty() {
-                        for t in &page.tracks {
-                            push_track_uri(t.uri());
-                        }
-                    } else if let Some(ref page_url) = page.page_url {
-                        if !page_url.is_empty() && visited_urls.insert(page_url.clone()) {
-                            if let Ok(bytes) = session.spclient().get_next_page(page_url).await {
-                                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                                    if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
-                                        for t in arr {
-                                            if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
-                                                push_track_uri(s);
-                                            }
-                                        }
-                                    }
-                                    if let Some(next_u) = json
-                                        .get("next_page_url")
-                                        .and_then(|v| v.as_str())
-                                        .filter(|s| !s.is_empty())
-                                    {
-                                        pending_next_urls.push_back(next_u.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if let Some(ref next_u) = page.next_page_url {
-                        if !next_u.is_empty() {
-                            pending_next_urls.push_back(next_u.clone());
-                        }
-                    }
-                }
-
-                // Follow next_page_url chain (up to 30 pages = thousands of liked tracks).
-                let mut hops = 0usize;
-                while let Some(url) = pending_next_urls.pop_front() {
-                    if hops >= 30 {
-                        break;
-                    }
-                    if !visited_urls.insert(url.clone()) {
-                        continue;
-                    }
-                    hops += 1;
-                    let Ok(bytes) = session.spclient().get_next_page(&url).await else {
-                        continue;
-                    };
-                    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                        continue;
-                    };
-                    if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
-                        for t in arr {
-                            if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
-                                push_track_uri(s);
-                            }
-                        }
-                    }
-                    if let Some(next_u) = json
-                        .get("next_page_url")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                    {
-                        pending_next_urls.push_back(next_u.to_string());
-                    }
-                }
-
-                *self.liked_uris_cache.write().await = Some(LikedCacheEntry {
-                    username,
-                    fetched_at: Instant::now(),
-                    uris: collected.clone(),
-                });
-                collected
-            }
-        };
+        let all_uri_strings = self.load_all_liked_uris(force_refresh).await?;
 
         let total = all_uri_strings.len();
         let clamped_limit = limit.clamp(1, 100);

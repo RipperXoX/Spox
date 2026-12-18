@@ -132,9 +132,9 @@
     </div>
   </div>
 
-  <div class="h-[2px] w-full bg-white/[0.06]">
+  <div class="h-[3px] w-full bg-white/[0.08]">
     <div
-      class="h-full bg-[#eceef2]/70 transition-[width] duration-300"
+      class="h-full bg-gradient-to-r from-[#38d9e8] to-[#5eead4] transition-[width] duration-300"
       style="width: {progressPct}%"
     ></div>
   </div>

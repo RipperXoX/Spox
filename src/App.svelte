@@ -1457,6 +1457,9 @@
 
       {#if currentTrack}
         {@const displayedProgress = isSeeking ? seekDraftMs : (spotifyStore.playback?.progressMs ?? 0)}
+        {@const seekPct = currentTrack.durationMs > 0
+          ? Math.min(100, Math.max(0, (displayedProgress / currentTrack.durationMs) * 100))
+          : 0}
         <div class="flex items-center gap-2">
           <span class="w-8 text-right text-[10.5px] tabular-nums text-[#6d727e]">
             {formatTime(displayedProgress)}
@@ -1466,6 +1469,7 @@
             min="0"
             max={currentTrack.durationMs}
             value={displayedProgress}
+            style="--progress: {seekPct}%;"
             onpointerdown={() => {
               isSeeking = true;
               seekDraftMs = spotifyStore.playback?.progressMs ?? 0;
@@ -1537,13 +1541,16 @@
             min="0"
             max="100"
             value={displayedVolume}
+            style="--progress: {displayedVolume}%;"
             onpointerdown={() => {
               isDraggingVolume = true;
               volumeDraft = displayedVolume;
             }}
             oninput={(e) => {
+              const nextVol = Number((e.currentTarget as HTMLInputElement).value);
               isDraggingVolume = true;
-              volumeDraft = Number((e.currentTarget as HTMLInputElement).value);
+              volumeDraft = nextVol;
+              void spotifyStore.changeVolume(nextVol);
             }}
             onchange={(e) => {
               const nextVol = Number((e.currentTarget as HTMLInputElement).value);
@@ -1556,7 +1563,7 @@
             onpointercancel={() => {
               isDraggingVolume = false;
             }}
-            class="spox-slider w-20"
+            class="spox-slider w-24"
             aria-label="Ses seviyesi"
           />
         </div>

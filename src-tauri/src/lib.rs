@@ -112,6 +112,7 @@ pub fn run() {
             commands::logout_spotify,
             commands::get_current_user,
             commands::get_user_playlists,
+            commands::get_liked_track_ids,
             commands::get_liked_tracks,
             commands::get_playlist_tracks,
             commands::search_spotify,

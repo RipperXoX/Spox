@@ -797,6 +797,14 @@ pub async fn get_user_playlists(
 }
 
 #[tauri::command]
+pub async fn get_liked_track_ids(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    if state.audio.is_running().await {
+        return state.audio.fetch_spclient_liked_track_ids().await;
+    }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
 pub async fn get_liked_tracks(
     state: State<'_, AppState>,
     limit: Option<u32>,
@@ -1060,8 +1068,9 @@ pub async fn set_volume(
     volume_percent: u8,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    // Always apply to local SoftMixer when targeting local playback (even before first play or while paused).
     if device_id.is_none()
-        && state.audio.is_active_playback().await
+        && state.audio.is_running().await
         && state.audio.set_volume(volume_percent).await.is_ok()
     {
         return Ok(());

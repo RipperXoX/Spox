@@ -8,6 +8,7 @@ import {
   getCacheStats,
   getCurrentUser,
   getDevices,
+  getLikedTrackIds,
   getLikedTracks,
   getLocalEngineStatus,
   getPlaybackState,
@@ -343,6 +344,17 @@ class SpotifyStore {
 
     this.devices = await getDevices().catch(() => this.devices);
     this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
+
+    // Quietly preload ALL liked track IDs via zero-429 SpClient (~150ms) so heart icons
+    // in playlists, albums, search, and player bar light up accurately right away.
+    void getLikedTrackIds()
+      .then((ids) => {
+        if (epoch !== this.sessionEpoch || ids.length === 0) return;
+        const map: Record<string, boolean> = { ...this.likedIds };
+        for (const id of ids) map[id] = true;
+        this.likedIds = map;
+      })
+      .catch(() => {});
   }
 
   async loadLikedTracks(forceRefresh = false) {

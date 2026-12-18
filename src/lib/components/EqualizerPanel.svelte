@@ -119,6 +119,7 @@
             max="12"
             step="0.5"
             value={val}
+            style="--progress: {((val + 12) / 24) * 100}%;"
             oninput={(e) => updateBand(idx, Number((e.currentTarget as HTMLInputElement).value))}
             class="spox-slider w-20 -rotate-90"
             aria-label={`${label} Hz`}

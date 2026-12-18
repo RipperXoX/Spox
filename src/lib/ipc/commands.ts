@@ -289,6 +289,11 @@ export async function getUserPlaylists(
   return invoke<PlaylistSummary[]>("get_user_playlists", { limit, offset, forceRefresh });
 }
 
+export async function getLikedTrackIds(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<string[]>("get_liked_track_ids");
+}
+
 export async function getLikedTracks(
   limit = 100,
   offset = 0,
