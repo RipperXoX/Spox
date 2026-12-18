@@ -21,9 +21,11 @@
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
     cachedCoverUrl,
+    checkForUpdate,
     extractCoverTint,
     getDiscordRpcEnabled,
     getSystemHealth,
+    installUpdate,
     listenMediaKeys,
     listenPowerChanges,
     saveSpotifyClientId,
@@ -32,6 +34,7 @@
     syncOsMedia,
     toggleMiniPlayer,
     type SystemHealth,
+    type UpdateInfo,
   } from "./lib/ipc/commands";
 
   let health = $state<SystemHealth | null>(null);
@@ -51,6 +54,10 @@
   let seekDraftMs = $state(0);
   let isDraggingVolume = $state(false);
   let volumeDraft = $state(70);
+  let availableUpdate = $state<UpdateInfo | null>(null);
+  let checkingUpdate = $state(false);
+  let installingUpdate = $state(false);
+  let updateDismissed = $state(false);
 
   const likedContextUri = $derived(
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
@@ -223,6 +230,15 @@
     });
     void spotifyStore.bootstrap();
 
+    // Quiet background update check 5s after startup (non-blocking, silent if offline).
+    const updateCheckTimer = setTimeout(() => {
+      void checkForUpdate()
+        .then((info) => {
+          if (info) availableUpdate = info;
+        })
+        .catch(() => {});
+    }, 5000);
+
     let disposed = false;
     let unlistenPower: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
@@ -289,6 +305,7 @@
     window.addEventListener("keydown", onKeyDown);
     return () => {
       disposed = true;
+      clearTimeout(updateCheckTimer);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       unlistenPower?.();
@@ -335,6 +352,36 @@
     } else if (editingPlaylistId) {
       await spotifyStore.editUserPlaylist(editingPlaylistId, data.name, data.description);
       tabsStore.renamePlaylistTab(editingPlaylistId, data.name);
+    }
+  }
+
+  async function handleCheckForUpdate() {
+    if (checkingUpdate || installingUpdate) return;
+    checkingUpdate = true;
+    try {
+      const info = await checkForUpdate();
+      availableUpdate = info;
+      updateDismissed = false;
+      if (info) {
+        spotifyStore.showToast(`Yeni sürüm bulundu: v${info.version}`);
+      } else {
+        spotifyStore.showToast("Spox güncel!");
+      }
+    } catch (err) {
+      spotifyStore.errorMessage = String(err);
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (installingUpdate) return;
+    installingUpdate = true;
+    try {
+      await installUpdate();
+    } catch (err) {
+      installingUpdate = false;
+      spotifyStore.errorMessage = String(err);
     }
   }
 
@@ -563,6 +610,33 @@
         class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
         style={mainAmbientStyle}
       >
+        {#if availableUpdate && !updateDismissed}
+          <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#22262b] px-3.5 py-2.5 text-xs text-[#eceef2] ring-1 ring-white/[0.08]">
+            <span>
+              Yeni Spox sürümü hazır: <strong class="font-medium">v{availableUpdate.version}</strong>
+            </span>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onclick={handleInstallUpdate}
+                class="rounded-lg bg-[#eceef2] px-3 py-1 text-[11px] font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
+              >
+                {installingUpdate ? "İndiriliyor..." : "Şimdi Güncelle"}
+              </button>
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onclick={() => (updateDismissed = true)}
+                class="flex h-6 w-6 items-center justify-center rounded-lg text-[#878c98] hover:bg-white/10 hover:text-white"
+                aria-label="Kapat"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          </div>
+        {/if}
+
         {#if spotifyStore.isAuthenticated && spotifyStore.errorMessage}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
             <span>{spotifyStore.errorMessage}</span>
@@ -917,6 +991,36 @@
                 >
                   Temizle
                 </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
+                  <div class="text-[13px] text-[#eceef2]">Uygulama Güncellemeleri (v{health?.version ?? "0.1.0"})</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    {availableUpdate
+                      ? `Yeni sürüm mevcut: v${availableUpdate.version}`
+                      : "Yeni sürümler GitHub Releases üzerinden otomatik denetlenir."}
+                  </div>
+                </div>
+                {#if availableUpdate}
+                  <button
+                    type="button"
+                    disabled={installingUpdate}
+                    onclick={handleInstallUpdate}
+                    class="rounded-xl bg-[#eceef2] px-3 py-1.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
+                  >
+                    {installingUpdate ? "Kuruluyor..." : `v${availableUpdate.version} Kur`}
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    disabled={checkingUpdate}
+                    onclick={handleCheckForUpdate}
+                    class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
+                  >
+                    {checkingUpdate ? "Denetleniyor..." : "Denetle"}
+                  </button>
+                {/if}
               </div>
             </div>
 

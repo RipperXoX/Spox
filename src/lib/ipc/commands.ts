@@ -641,3 +641,19 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
   return invoke("open_external_url", { url });
 }
+
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+}
+
+export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<UpdateInfo | null>("check_for_update");
+}
+
+export async function installUpdate(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("install_update");
+}

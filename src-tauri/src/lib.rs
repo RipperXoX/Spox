@@ -20,6 +20,7 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("spox-cover", |ctx, request, responder| {
             let app_handle = ctx.app_handle().clone();
             let path = request.uri().path().trim_start_matches('/').to_string();
@@ -140,6 +141,8 @@ pub fn run() {
             commands::update_playlist_details,
             commands::get_global_shortcuts,
             commands::set_global_shortcuts,
+            commands::check_for_update,
+            commands::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

@@ -16,6 +16,7 @@ use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
+use tauri_plugin_updater::UpdaterExt;
 
 const SETTING_EQ_CONFIG: &str = "eq_config_v1";
 
@@ -129,6 +130,61 @@ pub async fn open_main_window(app: AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub version: String,
+    pub current_version: String,
+    pub notes: Option<String>,
+}
+
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let updater = app
+        .updater()
+        .map_err(|e| format!("Güncelleyici başlatılamadı: {e}"))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| format!("Güncelleme kontrolü başarısız: {e}"))?;
+
+    Ok(update.map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+    }))
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let updater = app
+        .updater()
+        .map_err(|e| format!("Güncelleyici başlatılamadı: {e}"))?;
+    let Some(update) = updater
+        .check()
+        .await
+        .map_err(|e| format!("Güncelleme kontrolü başarısız: {e}"))?
+    else {
+        return Ok(false);
+    };
+
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("Güncelleme kurulamadı: {e}"))?;
+
+    // Cleanly stop audio & Discord RPC before restarting into the new version.
+    state.system.mark_quitting();
+    let discord = Arc::clone(&state.discord);
+    let _ = tauri::async_runtime::spawn_blocking(move || discord.disconnect()).await;
+    state.audio.shutdown().await;
+
+    app.restart();
 }
 
 #[tauri::command]

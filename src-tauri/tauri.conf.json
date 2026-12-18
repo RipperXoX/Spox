@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "publisher": "Melih Eroglu",
     "shortDescription": "Ultra-lightweight, low-power Spotify desktop client",
     "icon": [
@@ -43,6 +44,17 @@
         "installMode": "currentUser",
         "languages": ["Turkish", "English"],
         "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBMjE1RkE4OTMyNjJCQUMKUldTc0t5YVRxRjhoaXNEdy96WkRlMml3aE1aeXFaeTRUKzRvSjFwSVpYcWMxeUtCL1lYcG5wTTUK",
+      "endpoints": [
+        "https://github.com/RipperXoX/Spox/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }
