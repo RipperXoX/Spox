@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+:root {
+  --spox-accent: #1ed760;
+  --spox-ambient-1: rgba(30, 215, 96, 0.14);
+  --spox-ambient-2: rgba(16, 185, 129, 0.06);
+  --spox-surface: #0b0c10;
+  --spox-panel: rgba(20, 22, 29, 0.85);
+}
+
+.eco-mode {
+  --spox-ambient-1: transparent;
+  --spox-ambient-2: transparent;
+  --spox-panel: #14161d;
+}
+
+.eco-mode *,
+.eco-mode *::before,
+.eco-mode *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+}
+
+body {
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
