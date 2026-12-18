@@ -116,9 +116,34 @@
     }
   }
 
+  $effect(() => {
+    const _f = filterText;
+    const _s = sortKey;
+    const _a = sortAsc;
+    void _f;
+    void _s;
+    void _a;
+    scrollTop = 0;
+    if (viewportEl) {
+      viewportEl.scrollTop = 0;
+    }
+  });
+
+  $effect(() => {
+    if (!menuTrack) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMenu();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   function openMenu(track: TrackItem, x: number, y: number) {
-    const maxW = typeof window !== "undefined" ? window.innerWidth - 230 : x;
-    const maxH = typeof window !== "undefined" ? window.innerHeight - 240 : y;
+    const maxW = typeof window !== "undefined" ? window.innerWidth - 240 : x;
+    const maxH = typeof window !== "undefined" ? window.innerHeight - 360 : y;
     menuTrack = track;
     menuX = Math.max(12, Math.min(x, maxW));
     menuY = Math.max(12, Math.min(y, maxH));
@@ -206,6 +231,11 @@
       class="min-h-0 flex-1 overflow-y-auto pt-1"
     >
       <div class="relative w-full" style="height: {totalHeight}px;">
+        {#if displayedTracks.length === 0 && filterText.trim()}
+          <div class="py-10 text-center text-xs text-[#727783]">
+            “{filterText.trim()}” ile eşleşen parça bulunamadı{hasMore ? " (henüz yüklenmemiş parçalar hariç)" : ""}.
+          </div>
+        {:else}
         <div class="absolute inset-x-0 top-0" style="transform: translateY({offsetY}px);">
           {#each visibleTracks as track, idx (track.id + ":" + (startIndex + idx))}
             {@const absoluteIndex = startIndex + idx}
@@ -215,7 +245,11 @@
               role="row"
               tabindex="0"
               onclick={() => spotifyStore.playTrack(track, contextUri)}
-              onkeydown={(e) => e.key === "Enter" && spotifyStore.playTrack(track, contextUri)}
+              onkeydown={(e) => {
+                if (e.target === e.currentTarget && e.key === "Enter") {
+                  void spotifyStore.playTrack(track, contextUri);
+                }
+              }}
               oncontextmenu={(e) => {
                 e.preventDefault();
                 openMenu(track, e.clientX, e.clientY);
@@ -339,6 +373,7 @@
             </div>
           {/each}
         </div>
+        {/if}
       </div>
 
       {#if hasMore && !filterText.trim()}
@@ -370,7 +405,7 @@
     }}
   >
     <div
-      class="fixed w-56 rounded-2xl bg-[#202228] p-1.5 text-[12.5px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+      class="fixed max-h-[calc(100vh-24px)] w-56 overflow-y-auto rounded-2xl bg-[#202228] p-1.5 text-[12.5px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
       style="left: {menuX}px; top: {menuY}px;"
       role="menu"
       tabindex="-1"
@@ -419,7 +454,12 @@
 
       <button
         type="button"
-        onclick={() => (showPlaylistSub = !showPlaylistSub)}
+        onclick={() => {
+          showPlaylistSub = !showPlaylistSub;
+          if (showPlaylistSub && typeof window !== "undefined") {
+            menuY = Math.max(12, Math.min(menuY, window.innerHeight - 480));
+          }
+        }}
         class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
       >
         <span class="flex items-center gap-2.5">

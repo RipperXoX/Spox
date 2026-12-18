@@ -2,8 +2,6 @@
   import { untrack } from "svelte";
   import {
     getAlbumDetail,
-    playSpotify,
-    setShuffle,
     type AlbumDetail,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -23,6 +21,7 @@
   let errorText = $state<string | null>(null);
   let loadedId = $state<string | null>(null);
   let loadedWithEngine = $state(false);
+  let reqSeq = 0;
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   const totalDurationLabel = $derived.by(() => {
@@ -37,24 +36,28 @@
   });
 
   async function load(id: string, force = false) {
+    const seq = ++reqSeq;
+    if (loadedId !== id) {
+      album = null;
+    }
     loading = true;
     errorText = null;
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getAlbumDetail(id, force);
-      if (albumId === id) {
+      if (seq === reqSeq && albumId === id) {
         album = res;
         loadedId = id;
         loadedWithEngine = withEngine;
       }
     } catch (err) {
-      if (albumId === id) {
+      if (seq === reqSeq && albumId === id) {
         loadedId = id;
         loadedWithEngine = withEngine;
         errorText = String(err);
       }
     } finally {
-      if (albumId === id) {
+      if (seq === reqSeq && albumId === id) {
         loading = false;
       }
     }
@@ -71,11 +74,9 @@
     });
   });
 
-  async function playAlbum(shuffled: boolean) {
+  function playAlbum(shuffled: boolean) {
     if (!album) return;
-    await setShuffle(shuffled).catch(() => {});
-    spotifyStore.shuffle = shuffled;
-    await playSpotify({ contextUri: album.uri });
+    return spotifyStore.playContext(album.uri, shuffled);
   }
 </script>
 

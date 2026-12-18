@@ -20,12 +20,14 @@
     iconSize = 14,
   }: Props = $props();
 
-  const resolvedSingle = $derived(cachedCoverUrl(imageUrl));
   const resolvedMosaic = $derived(
     mosaicUrls
       .slice(0, 4)
       .map((u) => cachedCoverUrl(u))
       .filter((u): u is string => Boolean(u))
+  );
+  const resolvedSingle = $derived(
+    cachedCoverUrl(imageUrl) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null)
   );
 </script>
 

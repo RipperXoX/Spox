@@ -212,7 +212,9 @@ impl SpotifyClient {
 
     async fn record_rate_limit(&self, retry_after_secs: u64) {
         let clamped = retry_after_secs.clamp(1, 300) as i64;
-        *self.rate_limit_until.write().await = Some(Utc::now().timestamp() + clamped);
+        let next_until = Utc::now().timestamp() + clamped;
+        let mut guard = self.rate_limit_until.write().await;
+        *guard = Some(guard.map_or(next_until, |existing| existing.max(next_until)));
     }
 
     fn get_cached_if_allowed<T: for<'de> Deserialize<'de>>(
@@ -277,25 +279,33 @@ impl SpotifyClient {
         limit: u32,
         offset: u32,
         force_refresh: bool,
-    ) -> Result<Vec<TrackItem>, SpotifyError> {
+    ) -> Result<PagedTracks, SpotifyError> {
         let limit = limit.clamp(1, 50);
-        let cache_key = format!("liked:{limit}:{offset}");
+        let cache_key = format!("liked_v4:{limit}:{offset}");
         if let Some(cached) =
-            self.get_cached_if_allowed::<Vec<TrackItem>>(&cache_key, force_refresh)
+            self.get_cached_if_allowed::<PagedTracks>(&cache_key, force_refresh)
         {
             return Ok(cached);
         }
 
         let path = format!("/me/tracks?limit={limit}&offset={offset}");
         let raw: RawPaging<RawSavedTrack> = self.get_json(&path).await?;
-        let tracks: Vec<TrackItem> = raw
+        let total = raw.total;
+        let has_more = raw.next.is_some();
+        let items: Vec<TrackItem> = raw
             .items
             .into_iter()
             .map(|item| item.track.into_track_item())
             .collect();
+        let page = PagedTracks {
+            total: total.max(offset as usize + items.len()),
+            offset: offset as usize,
+            has_more,
+            items,
+        };
 
-        let _ = self.cache.set_cached_json(&cache_key, &tracks, 180);
-        Ok(tracks)
+        let _ = self.cache.set_cached_json(&cache_key, &page, 180);
+        Ok(page)
     }
 
     pub async fn get_playlist_tracks(
@@ -304,25 +314,35 @@ impl SpotifyClient {
         limit: u32,
         offset: u32,
         force_refresh: bool,
-    ) -> Result<Vec<TrackItem>, SpotifyError> {
+    ) -> Result<PagedTracks, SpotifyError> {
         let limit = limit.clamp(1, 100);
-        let cache_key = format!("playlist_tracks:{playlist_id}:{limit}:{offset}");
+        let cache_key = format!("playlist_tracks_v4:{playlist_id}:{limit}:{offset}");
         if let Some(cached) =
-            self.get_cached_if_allowed::<Vec<TrackItem>>(&cache_key, force_refresh)
+            self.get_cached_if_allowed::<PagedTracks>(&cache_key, force_refresh)
         {
             return Ok(cached);
         }
 
-        let path = format!("/playlists/{playlist_id}/tracks?limit={limit}&offset={offset}");
+        let path = format!(
+            "/playlists/{playlist_id}/tracks?limit={limit}&offset={offset}&additional_types=track,episode"
+        );
         let raw: RawPaging<RawPlaylistTrack> = self.get_json(&path).await?;
-        let tracks: Vec<TrackItem> = raw
+        let total = raw.total;
+        let has_more = raw.next.is_some();
+        let items: Vec<TrackItem> = raw
             .items
             .into_iter()
             .filter_map(|item| item.track.map(RawTrack::into_track_item))
             .collect();
+        let page = PagedTracks {
+            total: total.max(offset as usize + items.len()),
+            offset: offset as usize,
+            has_more,
+            items,
+        };
 
-        let _ = self.cache.set_cached_json(&cache_key, &tracks, 180);
-        Ok(tracks)
+        let _ = self.cache.set_cached_json(&cache_key, &page, 180);
+        Ok(page)
     }
 
     pub async fn search(&self, query: &str, limit: u32) -> Result<SearchResults, SpotifyError> {
@@ -344,19 +364,43 @@ impl SpotifyClient {
         let results = SearchResults {
             tracks: raw
                 .tracks
-                .map(|p| p.items.into_iter().map(RawTrack::into_track_item).collect())
+                .map(|p| {
+                    p.items
+                        .into_iter()
+                        .flatten()
+                        .map(RawTrack::into_track_item)
+                        .collect()
+                })
                 .unwrap_or_default(),
             playlists: raw
                 .playlists
-                .map(|p| p.items.into_iter().flatten().map(RawPlaylist::into_summary).collect())
+                .map(|p| {
+                    p.items
+                        .into_iter()
+                        .flatten()
+                        .map(RawPlaylist::into_summary)
+                        .collect()
+                })
                 .unwrap_or_default(),
             artists: raw
                 .artists
-                .map(|p| p.items.into_iter().map(RawArtistFull::into_summary).collect())
+                .map(|p| {
+                    p.items
+                        .into_iter()
+                        .flatten()
+                        .map(RawArtistFull::into_summary)
+                        .collect()
+                })
                 .unwrap_or_default(),
             albums: raw
                 .albums
-                .map(|p| p.items.into_iter().map(RawAlbumFull::into_summary).collect())
+                .map(|p| {
+                    p.items
+                        .into_iter()
+                        .flatten()
+                        .map(RawAlbumFull::into_summary)
+                        .collect()
+                })
                 .unwrap_or_default(),
         };
 
@@ -374,7 +418,7 @@ impl SpotifyClient {
         let token = self.auth.get_valid_access_token().await?;
         let resp = self
             .http
-            .get(format!("{API_BASE}/me/player"))
+            .get(format!("{API_BASE}/me/player?additional_types=track,episode"))
             .bearer_auth(token)
             .send()
             .await?;
@@ -559,7 +603,7 @@ impl SpotifyClient {
 
     pub async fn create_playlist(
         &self,
-        user_id: &str,
+        _user_id: &str,
         name: &str,
         description: &str,
         is_public: bool,
@@ -573,12 +617,19 @@ impl SpotifyClient {
         });
         let resp = self
             .http
-            .post(format!("{API_BASE}/users/{user_id}/playlists"))
+            .post(format!("{API_BASE}/me/playlists"))
             .bearer_auth(token)
             .json(&body)
             .send()
             .await?;
-        let raw: RawPlaylist = parse_response(resp).await?;
+        let raw: RawPlaylist = match parse_response(resp).await {
+            Ok(data) => data,
+            Err(SpotifyError::RateLimited(secs)) => {
+                self.record_rate_limit(secs).await;
+                return Err(SpotifyError::RateLimited(secs));
+            }
+            Err(e) => return Err(e),
+        };
         Ok(raw.into_summary())
     }
 
@@ -623,7 +674,9 @@ impl SpotifyClient {
         match parse_response(resp).await {
             Ok(data) => Ok(data),
             Err(SpotifyError::RateLimited(secs)) if secs <= 4 => {
-                tokio::time::sleep(Duration::from_secs(secs)).await;
+                let wait = secs.max(1);
+                self.record_rate_limit(wait).await;
+                tokio::time::sleep(Duration::from_secs(wait)).await;
                 let retry_resp = self
                     .http
                     .get(format!("{API_BASE}{path}"))
@@ -754,6 +807,10 @@ struct RawUser {
 #[derive(Debug, Deserialize)]
 struct RawPaging<T> {
     items: Vec<T>,
+    #[serde(default)]
+    total: usize,
+    #[serde(default)]
+    next: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -811,12 +868,28 @@ struct RawAlbum {
 }
 
 #[derive(Debug, Deserialize)]
+struct RawEpisodeShow {
+    name: String,
+    #[serde(default)]
+    publisher: Option<String>,
+    #[serde(default)]
+    images: Option<Vec<RawImage>>,
+}
+
+#[derive(Debug, Deserialize)]
 struct RawTrack {
     id: Option<String>,
     uri: String,
     name: String,
+    #[serde(default)]
     artists: Vec<RawArtist>,
+    #[serde(default)]
     album: Option<RawAlbum>,
+    #[serde(default)]
+    show: Option<RawEpisodeShow>,
+    #[serde(default)]
+    images: Option<Vec<RawImage>>,
+    #[serde(default)]
     duration_ms: u64,
     #[serde(default)]
     explicit: bool,
@@ -825,19 +898,40 @@ struct RawTrack {
 impl RawTrack {
     fn into_track_item(self) -> TrackItem {
         let (album_name, album_uri, album_image_url) = match self.album {
-            Some(album) => (album.name, album.uri, pick_smallest_image(album.images.as_deref())),
-            None => (String::new(), None, None),
+            Some(album) => (
+                album.name,
+                album.uri,
+                pick_smallest_image(album.images.as_deref()),
+            ),
+            None => match &self.show {
+                Some(show) => (
+                    show.name.clone(),
+                    None,
+                    pick_smallest_image(self.images.as_deref())
+                        .or_else(|| pick_smallest_image(show.images.as_deref())),
+                ),
+                None => (
+                    String::new(),
+                    None,
+                    pick_smallest_image(self.images.as_deref()),
+                ),
+            },
         };
-        let artist_uris = self
-            .artists
-            .iter()
-            .filter_map(|a| a.uri.clone())
-            .collect();
+        let (artists, artist_uris) = if !self.artists.is_empty() {
+            let uris = self.artists.iter().filter_map(|a| a.uri.clone()).collect();
+            let names = self.artists.into_iter().map(|a| a.name).collect();
+            (names, uris)
+        } else if let Some(show) = self.show {
+            let label = show.publisher.unwrap_or(show.name);
+            (vec![label], Vec::new())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         TrackItem {
             id: self.id.unwrap_or_else(|| self.uri.clone()),
             uri: self.uri,
             name: self.name,
-            artists: self.artists.into_iter().map(|a| a.name).collect(),
+            artists,
             artist_uris,
             album_name,
             album_uri,
@@ -903,10 +997,10 @@ impl RawAlbumFull {
 
 #[derive(Debug, Deserialize)]
 struct RawSearchResponse {
-    tracks: Option<RawPaging<RawTrack>>,
+    tracks: Option<RawPaging<Option<RawTrack>>>,
     playlists: Option<RawPaging<Option<RawPlaylist>>>,
-    artists: Option<RawPaging<RawArtistFull>>,
-    albums: Option<RawPaging<RawAlbumFull>>,
+    artists: Option<RawPaging<Option<RawArtistFull>>>,
+    albums: Option<RawPaging<Option<RawAlbumFull>>>,
 }
 
 #[derive(Debug, Deserialize)]

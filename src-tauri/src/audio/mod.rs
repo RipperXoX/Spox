@@ -32,10 +32,12 @@ use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::{EnumOrUnknown, Message};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::{Mutex, RwLock, Semaphore};
 
 pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
@@ -95,15 +97,34 @@ pub struct LocalPlayerPayload {
 }
 
 struct ActiveRuntime {
+    generation: u64,
     spirc: Spirc,
     session: Session,
 }
 
+#[derive(Default)]
+struct PlaybackTracking {
+    is_active: bool,
+    position_anchor: Option<Instant>,
+    active_play_request_id: Option<u64>,
+}
+
+struct LikedCacheEntry {
+    username: String,
+    fetched_at: Instant,
+    uris: Vec<String>,
+}
+
+const LIKED_MEMORY_TTL_SECS: u64 = 300;
+
 pub struct LocalAudioEngine {
-    runtime: RwLock<Option<ActiveRuntime>>,
+    lifecycle_lock: Mutex<()>,
+    generation: Arc<AtomicU64>,
+    runtime: Arc<RwLock<Option<ActiveRuntime>>>,
     status: Arc<RwLock<LocalEngineStatus>>,
+    tracking: Arc<RwLock<PlaybackTracking>>,
     eq_state: Arc<SharedEqState>,
-    liked_uris_cache: RwLock<Vec<String>>,
+    liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
 }
 
 impl Default for LocalAudioEngine {
@@ -115,10 +136,13 @@ impl Default for LocalAudioEngine {
 impl LocalAudioEngine {
     pub fn new(initial_eq: EqConfig) -> Self {
         Self {
-            runtime: RwLock::new(None),
+            lifecycle_lock: Mutex::new(()),
+            generation: Arc::new(AtomicU64::new(0)),
+            runtime: Arc::new(RwLock::new(None)),
             status: Arc::new(RwLock::new(LocalEngineStatus::default())),
+            tracking: Arc::new(RwLock::new(PlaybackTracking::default())),
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
-            liked_uris_cache: RwLock::new(Vec::new()),
+            liked_uris_cache: RwLock::new(None),
         }
     }
 
@@ -131,11 +155,52 @@ impl LocalAudioEngine {
     }
 
     pub async fn status(&self) -> LocalEngineStatus {
-        self.status.read().await.clone()
+        let mut st = self.status.read().await.clone();
+        let tracking = self.tracking.read().await;
+        if st.is_playing {
+            if let Some(anchor) = tracking.position_anchor {
+                let elapsed = anchor.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+                let extrapolated = st.position_ms.saturating_add(elapsed);
+                if let Some(ref track) = st.current_track {
+                    let dur = track.duration_ms.min(u64::from(u32::MAX)) as u32;
+                    st.position_ms = extrapolated.min(dur);
+                } else {
+                    st.position_ms = extrapolated;
+                }
+            }
+        }
+        st
     }
 
     pub async fn is_running(&self) -> bool {
         self.runtime.read().await.is_some()
+    }
+
+    /// True only when the local librespot engine is running AND is currently the active Connect device.
+    pub async fn is_active_playback(&self) -> bool {
+        if self.runtime.read().await.is_none() {
+            return false;
+        }
+        let tracking = self.tracking.read().await;
+        if tracking.is_active {
+            return true;
+        }
+        let st = self.status.read().await;
+        st.is_playing && st.current_track.is_some()
+    }
+
+    /// Marks local playback inactive (e.g. right after transferring playback to a remote Spotify Connect device).
+    pub async fn mark_remote_active(&self) {
+        {
+            let mut tr = self.tracking.write().await;
+            tr.is_active = false;
+            tr.position_anchor = None;
+        }
+        let mut st = self.status.write().await;
+        st.is_playing = false;
+        st.current_track = None;
+        st.current_track_uri = None;
+        st.position_ms = 0;
     }
 
     pub async fn session(&self) -> Option<Session> {
@@ -147,9 +212,12 @@ impl LocalAudioEngine {
         access_token: &str,
         app_handle: Option<AppHandle>,
     ) -> Result<LocalEngineStatus, AudioError> {
+        let _lifecycle = self.lifecycle_lock.lock().await;
         if self.runtime.read().await.is_some() {
             return Ok(self.status().await);
         }
+
+        let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
 
         let cache = build_audio_cache();
         let session = Session::new(SessionConfig::default(), cache);
@@ -164,6 +232,7 @@ impl LocalAudioEngine {
         let player_config = PlayerConfig {
             bitrate: Bitrate::Bitrate320,
             normalisation: true,
+            position_update_interval: Some(Duration::from_millis(1000)),
             ..PlayerConfig::default()
         };
         let audio_format = AudioFormat::default();
@@ -202,13 +271,32 @@ impl LocalAudioEngine {
             st.running = true;
             st.last_error = None;
         }
+        {
+            let mut tr = self.tracking.write().await;
+            *tr = PlaybackTracking::default();
+        }
 
+        *self.runtime.write().await = Some(ActiveRuntime {
+            generation: my_gen,
+            spirc,
+            session,
+        });
+
+        let gen_for_events = Arc::clone(&self.generation);
         let status_for_events = Arc::clone(&self.status);
+        let tracking_for_events = Arc::clone(&self.tracking);
         let app_for_events = app_handle.clone();
         tokio::spawn(async move {
             while let Some(event) = event_channel.recv().await {
-                let event_type = apply_player_event(&status_for_events, event).await;
+                if gen_for_events.load(Ordering::Acquire) != my_gen {
+                    break;
+                }
+                let event_type =
+                    apply_player_event(&status_for_events, &tracking_for_events, event).await;
                 if let (Some(kind), Some(handle)) = (event_type, app_for_events.as_ref()) {
+                    if gen_for_events.load(Ordering::Acquire) != my_gen {
+                        break;
+                    }
                     let snapshot = status_for_events.read().await.clone();
                     let _ = handle.emit(
                         LOCAL_PLAYER_EVENT_NAME,
@@ -221,27 +309,45 @@ impl LocalAudioEngine {
             }
         });
 
+        let gen_for_spirc = Arc::clone(&self.generation);
+        let runtime_for_spirc = Arc::clone(&self.runtime);
         let status_for_spirc = Arc::clone(&self.status);
+        let tracking_for_spirc = Arc::clone(&self.tracking);
         let app_for_spirc = app_handle.clone();
         tokio::spawn(async move {
             spirc_task.await;
-            let mut st = status_for_spirc.write().await;
-            st.running = false;
-            st.is_playing = false;
-            let snapshot = st.clone();
-            drop(st);
+            if gen_for_spirc.load(Ordering::Acquire) != my_gen {
+                return;
+            }
+            {
+                let mut rt_guard = runtime_for_spirc.write().await;
+                if rt_guard.as_ref().is_some_and(|rt| rt.generation == my_gen) {
+                    rt_guard.take();
+                }
+            }
+            {
+                let mut tr = tracking_for_spirc.write().await;
+                *tr = PlaybackTracking::default();
+            }
+            let snapshot = {
+                let mut st = status_for_spirc.write().await;
+                st.running = false;
+                st.is_playing = false;
+                st.current_track = None;
+                st.current_track_uri = None;
+                st.position_ms = 0;
+                st.clone()
+            };
             if let Some(handle) = app_for_spirc {
                 let _ = handle.emit(
                     LOCAL_PLAYER_EVENT_NAME,
                     LocalPlayerPayload {
-                        event_type: "stopped".to_string(),
+                        event_type: "engine_stopped".to_string(),
                         status: snapshot,
                     },
                 );
             }
         });
-
-        *self.runtime.write().await = Some(ActiveRuntime { spirc, session });
 
         let snapshot = self.status().await;
         if let Some(handle) = app_handle {
@@ -357,7 +463,13 @@ impl LocalAudioEngine {
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
         rt.spirc
             .set_position_ms(position_ms)
-            .map_err(|e| AudioError::ControlFailed(e.to_string()))
+            .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+        self.status.write().await.position_ms = position_ms;
+        let mut tr = self.tracking.write().await;
+        if self.status.read().await.is_playing {
+            tr.position_anchor = Some(Instant::now());
+        }
+        Ok(())
     }
 
     pub async fn set_volume(&self, percent: u8) -> Result<(), AudioError> {
@@ -412,18 +524,29 @@ impl LocalAudioEngine {
     }
 
     pub async fn invalidate_liked_cache(&self) {
-        self.liked_uris_cache.write().await.clear();
+        *self.liked_uris_cache.write().await = None;
     }
 
     pub async fn shutdown(&self) {
+        let _lifecycle = self.lifecycle_lock.lock().await;
+        self.generation.fetch_add(1, Ordering::AcqRel);
         let taken = self.runtime.write().await.take();
         if let Some(rt) = taken {
             let _ = rt.spirc.shutdown();
             rt.session.shutdown();
         }
+        *self.liked_uris_cache.write().await = None;
+        {
+            let mut tr = self.tracking.write().await;
+            *tr = PlaybackTracking::default();
+        }
         let mut st = self.status.write().await;
         st.running = false;
         st.is_playing = false;
+        st.shuffle = false;
+        st.repeat_mode = "off".to_string();
+        st.position_ms = 0;
+        st.current_track_uri = None;
         st.current_track = None;
     }
 
@@ -479,26 +602,44 @@ impl LocalAudioEngine {
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
 
-        let raw = session
-            .spclient()
-            .get_rootlist(offset, Some(limit.clamp(1, 60)))
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let rootlist =
-            SelectedListContent::parse_from_bytes(&raw).map_err(|e| e.to_string())?;
-
-        let uris: Vec<SpotifyUri> = rootlist
-            .contents
-            .items
-            .iter()
-            .filter_map(|item| {
+        // Fetch rootlist pages advancing past folder markers (`start-group` / `end-group`)
+        // and accepting both `spotify:playlist:{id}` and legacy `spotify:user:{user}:playlist:{id}`.
+        let target_end = offset.saturating_add(limit);
+        let mut collected_uris: Vec<SpotifyUri> = Vec::with_capacity(limit);
+        let mut seen_uris = std::collections::HashSet::new();
+        let mut raw_offset = 0usize;
+        let chunk_size = 100usize;
+        for _ in 0..10 {
+            let raw = session
+                .spclient()
+                .get_rootlist(raw_offset, Some(chunk_size))
+                .await
+                .map_err(|e| e.to_string())?;
+            let rootlist =
+                SelectedListContent::parse_from_bytes(&raw).map_err(|e| e.to_string())?;
+            let items = &rootlist.contents.items;
+            for item in items {
                 let uri_str = item.uri();
-                if !uri_str.starts_with("spotify:playlist:") {
-                    return None;
+                if let Ok(parsed) = SpotifyUri::from_uri(uri_str) {
+                    if matches!(parsed, SpotifyUri::Playlist { .. }) {
+                        if let Ok(canon) = parsed.to_uri() {
+                            if seen_uris.insert(canon) {
+                                collected_uris.push(parsed);
+                            }
+                        }
+                    }
                 }
-                SpotifyUri::from_uri(uri_str).ok()
-            })
+            }
+            let truncated = rootlist.contents.truncated();
+            if collected_uris.len() >= target_end || !truncated || items.is_empty() {
+                break;
+            }
+            raw_offset = raw_offset.saturating_add(items.len());
+        }
+
+        let uris: Vec<SpotifyUri> = collected_uris
+            .into_iter()
+            .skip(offset)
             .take(limit)
             .collect();
 
@@ -563,7 +704,7 @@ impl LocalAudioEngine {
         Ok(playlists)
     }
 
-    /// Fetches tracks of a playlist with total count & pagination (zero 429).
+    /// Fetches tracks of a playlist with real server-side pagination (handles >100 tracks, zero 429).
     pub async fn fetch_spclient_playlist_tracks(
         &self,
         playlist_id: &str,
@@ -575,36 +716,39 @@ impl LocalAudioEngine {
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
 
-        let spotify_id = SpotifyId::from_base62(playlist_id).map_err(|e| e.to_string())?;
-        let playlist_uri = SpotifyUri::Playlist {
-            id: spotify_id,
-            user: None,
-        };
+        let clean_id = playlist_id.rsplit(':').next().unwrap_or(playlist_id);
+        let spotify_id = SpotifyId::from_base62(clean_id).map_err(|e| e.to_string())?;
+        let base62 = spotify_id.to_base62().map_err(|e| e.to_string())?;
+        let clamped_limit = limit.clamp(1, 100);
 
-        let pl = MetaPlaylist::get(&session, &playlist_uri)
+        let endpoint = format!("/playlist/v2/playlist/{base62}?from={offset}&length={clamped_limit}");
+        let raw = session
+            .spclient()
+            .request(&http::Method::GET, &endpoint, None, None)
             .await
             .map_err(|e| e.to_string())?;
 
-        let all_uris: Vec<SpotifyUri> = pl
-            .tracks()
+        let pl = SelectedListContent::parse_from_bytes(&raw).map_err(|e| e.to_string())?;
+        let raw_items_len = pl.contents.items.len();
+        let total = (pl.length().max(0) as usize).max(offset.saturating_add(raw_items_len));
+        let truncated = pl.contents.truncated();
+
+        let page_uris: Vec<SpotifyUri> = pl
+            .contents
+            .items
+            .iter()
+            .filter_map(|item| SpotifyUri::from_uri(item.uri()).ok())
             .filter(|u| matches!(u, SpotifyUri::Track { .. }))
-            .cloned()
             .collect();
-        let total = all_uris.len();
-        let clamped_limit = limit.clamp(1, 100);
-        let page_uris: Vec<SpotifyUri> = all_uris
-            .into_iter()
-            .skip(offset)
-            .take(clamped_limit)
-            .collect();
-        let fetched_len = page_uris.len();
+
         let items = resolve_tracks_batch(&session, page_uris).await?;
+        let has_more = truncated || offset.saturating_add(raw_items_len) < total;
 
         Ok(PagedTracks {
             items,
             total,
             offset,
-            has_more: offset + fetched_len < total,
+            has_more,
         })
     }
 
@@ -619,13 +763,26 @@ impl LocalAudioEngine {
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
 
         let all_uri_strings = {
-            let existing = self.liked_uris_cache.read().await.clone();
-            if !force_refresh && !existing.is_empty() {
+            let cached_hit = {
+                let guard = self.liked_uris_cache.read().await;
+                guard.as_ref().and_then(|entry| {
+                    if !force_refresh
+                        && entry.username == username
+                        && entry.fetched_at.elapsed().as_secs() < LIKED_MEMORY_TTL_SECS
+                    {
+                        Some(entry.uris.clone())
+                    } else {
+                        None
+                    }
+                })
+            };
+
+            if let Some(existing) = cached_hit {
                 existing
             } else {
-                let username = session.username();
                 let uri = format!("spotify:user:{username}:collection");
                 let ctx = session
                     .spclient()
@@ -634,68 +791,95 @@ impl LocalAudioEngine {
                     .map_err(|e| e.to_string())?;
 
                 let mut collected: Vec<String> = Vec::new();
+                let mut seen_uris = std::collections::HashSet::new();
+                let mut pending_next_urls: std::collections::VecDeque<String> =
+                    std::collections::VecDeque::new();
+                let mut visited_urls = std::collections::HashSet::new();
+
+                let mut push_track_uri = |raw: &str| {
+                    if let Ok(parsed) = SpotifyUri::from_uri(raw) {
+                        if matches!(parsed, SpotifyUri::Track { .. }) {
+                            if let Ok(canon) = parsed.to_uri() {
+                                if seen_uris.insert(canon.clone()) {
+                                    collected.push(canon);
+                                }
+                            }
+                        }
+                    }
+                };
+
                 for page in &ctx.pages {
                     if !page.tracks.is_empty() {
                         for t in &page.tracks {
-                            let s = t.uri();
-                            if s.starts_with("spotify:track:") {
-                                collected.push(s.to_string());
-                            }
+                            push_track_uri(t.uri());
                         }
                     } else if let Some(ref page_url) = page.page_url {
-                        if !page_url.is_empty() {
+                        if !page_url.is_empty() && visited_urls.insert(page_url.clone()) {
                             if let Ok(bytes) = session.spclient().get_next_page(page_url).await {
                                 if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                                     if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
                                         for t in arr {
                                             if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
-                                                if s.starts_with("spotify:track:") {
-                                                    collected.push(s.to_string());
-                                                }
+                                                push_track_uri(s);
                                             }
                                         }
+                                    }
+                                    if let Some(next_u) = json
+                                        .get("next_page_url")
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.is_empty())
+                                    {
+                                        pending_next_urls.push_back(next_u.to_string());
                                     }
                                 }
                             }
                         }
                     }
+
+                    if let Some(ref next_u) = page.next_page_url {
+                        if !next_u.is_empty() {
+                            pending_next_urls.push_back(next_u.clone());
+                        }
+                    }
                 }
 
-                // Follow next_page_url chain if present (up to 20 pages = thousands of liked tracks).
-                let mut next_url = ctx
-                    .pages
-                    .last()
-                    .and_then(|p| p.next_page_url.clone())
-                    .filter(|s| !s.is_empty());
+                // Follow next_page_url chain (up to 30 pages = thousands of liked tracks).
                 let mut hops = 0usize;
-                while let Some(url) = next_url {
-                    if hops >= 20 {
+                while let Some(url) = pending_next_urls.pop_front() {
+                    if hops >= 30 {
                         break;
+                    }
+                    if !visited_urls.insert(url.clone()) {
+                        continue;
                     }
                     hops += 1;
                     let Ok(bytes) = session.spclient().get_next_page(&url).await else {
-                        break;
+                        continue;
                     };
                     let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-                        break;
+                        continue;
                     };
                     if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
                         for t in arr {
                             if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
-                                if s.starts_with("spotify:track:") {
-                                    collected.push(s.to_string());
-                                }
+                                push_track_uri(s);
                             }
                         }
                     }
-                    next_url = json
+                    if let Some(next_u) = json
                         .get("next_page_url")
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty())
-                        .map(ToString::to_string);
+                    {
+                        pending_next_urls.push_back(next_u.to_string());
+                    }
                 }
 
-                *self.liked_uris_cache.write().await = collected.clone();
+                *self.liked_uris_cache.write().await = Some(LikedCacheEntry {
+                    username,
+                    fetched_at: Instant::now(),
+                    uris: collected.clone(),
+                });
                 collected
             }
         };
@@ -709,14 +893,13 @@ impl LocalAudioEngine {
             .filter_map(|s| SpotifyUri::from_uri(&s).ok())
             .filter(|u| matches!(u, SpotifyUri::Track { .. }))
             .collect();
-        let fetched_len = page_uris.len();
         let items = resolve_tracks_batch(&session, page_uris).await?;
 
         Ok(PagedTracks {
             items,
             total,
             offset,
-            has_more: offset + fetched_len < total,
+            has_more: offset.saturating_add(clamped_limit) < total,
         })
     }
 
@@ -759,13 +942,13 @@ impl LocalAudioEngine {
                 .collect();
 
             if !track_uris.is_empty() {
-                let raw_tracks = fetch_meta_tracks_batch(&session, track_uris).await;
+                let raw_tracks = fetch_meta_tracks_batch(&session, track_uris).await?;
                 return Ok(build_search_results_from_meta_tracks(raw_tracks));
             }
         }
 
-        // Secondary fallback: SpClient searchview endpoint.
-        let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
+        // Secondary fallback: SpClient searchview endpoint with RFC 3986 path encoding (`%20` for spaces).
+        let encoded = encode_path_segment(trimmed);
         let endpoint = format!(
             "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
         );
@@ -810,13 +993,21 @@ impl LocalAudioEngine {
             .or_else(|| artist.portrait_group.iter().max_by_key(|img| img.width))
             .map(|img| format!("https://i.scdn.co/image/{}", img.id));
 
-        let top_uris: Vec<SpotifyUri> = artist
-            .top_tracks
-            .iter()
-            .flat_map(|ct| ct.tracks.iter())
-            .take(10)
-            .cloned()
-            .collect();
+        let country = session.country();
+        let country_tracks = artist.top_tracks.for_country(&country);
+        let mut seen_top = std::collections::HashSet::new();
+        let top_uris: Vec<SpotifyUri> = if !country_tracks.is_empty() {
+            country_tracks.iter().take(10).cloned().collect()
+        } else {
+            artist
+                .top_tracks
+                .iter()
+                .flat_map(|ct| ct.tracks.iter())
+                .filter(|u| u.to_uri().map(|s| seen_top.insert(s)).unwrap_or(false))
+                .take(10)
+                .cloned()
+                .collect()
+        };
 
         let album_uris: Vec<SpotifyUri> = artist
             .albums
@@ -851,6 +1042,7 @@ impl LocalAudioEngine {
                     .portraits
                     .iter()
                     .min_by_key(|img| img.width)
+                    .or_else(|| rel.portrait_group.iter().min_by_key(|img| img.width))
                     .map(|img| format!("https://i.scdn.co/image/{}", img.id));
                 Some(ArtistSummary {
                     id: r_id,
@@ -939,56 +1131,80 @@ impl LocalAudioEngine {
     }
 
     /// Fetches the user's followed podcast shows via internal SpClient Protobuf `/collection/v2/paging` (zero 429!).
-    pub async fn fetch_spclient_saved_shows(&self, limit: usize) -> Result<Vec<PodcastShow>, String> {
+    pub async fn fetch_spclient_saved_shows(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<PodcastShow>, String> {
         let session = self
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
         let username = session.username();
+        let target_end = offset.saturating_add(limit.clamp(1, 50));
 
-        let mut req_bytes = Vec::with_capacity(64);
-        encode_proto_string(&mut req_bytes, 1, &username);
-        encode_proto_string(&mut req_bytes, 2, "show");
-        encode_proto_int32(&mut req_bytes, 4, limit.clamp(1, 50) as i32);
-
-        let mut headers = http::HeaderMap::new();
-        headers.insert(
-            http::header::CONTENT_TYPE,
-            http::header::HeaderValue::from_static("application/x-protobuf"),
-        );
-        headers.insert(
-            http::header::ACCEPT,
-            http::header::HeaderValue::from_static("application/x-protobuf"),
-        );
-
-        let bytes = session
-            .spclient()
-            .request(
-                &http::Method::POST,
-                "/collection/v2/paging",
-                Some(headers),
-                Some(&req_bytes),
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let raw_uris = decode_collection_page_uris(&bytes);
         let mut seen = std::collections::HashSet::new();
-        let show_uris: Vec<SpotifyUri> = raw_uris
-            .into_iter()
-            .filter_map(|uri_str| {
+        let mut collected: Vec<SpotifyUri> = Vec::with_capacity(target_end);
+        let mut next_token = String::new();
+
+        for _ in 0..8 {
+            let mut req_bytes = Vec::with_capacity(96);
+            encode_proto_string(&mut req_bytes, 1, &username);
+            encode_proto_string(&mut req_bytes, 2, "show");
+            encode_proto_string(&mut req_bytes, 3, &next_token);
+            encode_proto_int32(&mut req_bytes, 4, 50);
+
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::header::HeaderValue::from_static("application/x-protobuf"),
+            );
+            headers.insert(
+                http::header::ACCEPT,
+                http::header::HeaderValue::from_static("application/x-protobuf"),
+            );
+
+            let bytes = session
+                .spclient()
+                .request(
+                    &http::Method::POST,
+                    "/collection/v2/paging",
+                    Some(headers),
+                    Some(&req_bytes),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let (raw_uris, token_opt) = decode_collection_page(&bytes);
+            for uri_str in raw_uris {
                 let full_uri = if uri_str.starts_with("spotify:show:") {
                     uri_str
                 } else if !uri_str.contains(':') {
                     format!("spotify:show:{uri_str}")
                 } else {
-                    return None;
+                    continue;
                 };
                 if !seen.insert(full_uri.clone()) {
-                    return None;
+                    continue;
                 }
-                SpotifyUri::from_uri(&full_uri).ok()
-            })
+                if let Ok(parsed) = SpotifyUri::from_uri(&full_uri) {
+                    collected.push(parsed);
+                }
+            }
+
+            if collected.len() >= target_end {
+                break;
+            }
+            match token_opt {
+                Some(t) if !t.is_empty() && t != next_token => next_token = t,
+                _ => break,
+            }
+        }
+
+        let show_uris: Vec<SpotifyUri> = collected
+            .into_iter()
+            .skip(offset)
+            .take(limit.clamp(1, 50))
             .collect();
 
         if show_uris.is_empty() {
@@ -1100,8 +1316,8 @@ async fn fetch_shows_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<Podc
     let mut out = Vec::with_capacity(uris.len());
     for uri in uris {
         if let Ok(key) = uri.to_uri() {
-            if let Some(s) = resolved.remove(&key) {
-                out.push(s);
+            if let Some(s) = resolved.get(&key) {
+                out.push(s.clone());
             }
         }
     }
@@ -1178,8 +1394,8 @@ async fn fetch_episodes_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<P
     let mut out = Vec::with_capacity(uris.len());
     for uri in uris {
         if let Ok(key) = uri.to_uri() {
-            if let Some(ep) = resolved.remove(&key) {
-                out.push(ep);
+            if let Some(ep) = resolved.get(&key) {
+                out.push(ep.clone());
             }
         }
     }
@@ -1266,8 +1482,8 @@ async fn fetch_album_summaries_batch(
     let mut ordered = Vec::with_capacity(uris.len());
     for uri in uris {
         if let Ok(key) = uri.to_uri() {
-            if let Some(a) = resolved.remove(&key) {
-                ordered.push(a);
+            if let Some(a) = resolved.get(&key) {
+                ordered.push(a.clone());
             }
         }
     }
@@ -1276,13 +1492,18 @@ async fn fetch_album_summaries_batch(
 
 /// Ultra-fast batched track metadata fetcher using Spotify's `extended-metadata` endpoint.
 /// Resolves 50 tracks in ONE single protobuf HTTP request (~100ms, zero burst-drop!).
-async fn fetch_meta_tracks_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<MetaTrack> {
+async fn fetch_meta_tracks_batch(
+    session: &Session,
+    uris: Vec<SpotifyUri>,
+) -> Result<Vec<MetaTrack>, String> {
     if uris.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let mut resolved_map: std::collections::HashMap<String, MetaTrack> =
         std::collections::HashMap::with_capacity(uris.len());
+    let mut batch_successes = 0usize;
+    let mut last_batch_error: Option<String> = None;
 
     // Fetch in batches of 50 URIs per single HTTP request.
     for chunk in uris.chunks(50) {
@@ -1309,47 +1530,70 @@ async fn fetch_meta_tracks_batch(session: &Session, uris: Vec<SpotifyUri>) -> Ve
             ..Default::default()
         };
 
-        if let Ok(res) = session.spclient().get_extended_metadata(req).await {
-            for ext in res.extended_metadata {
-                for data in ext.extension_data {
-                    let entity_uri = data.entity_uri;
-                    if let Some(any) = data.extension_data.into_option() {
-                        if let Ok(proto_track) = ProtoTrack::parse_from_bytes(&any.value) {
-                            if let Ok(meta) = MetaTrack::try_from(&proto_track) {
-                                let key = if !entity_uri.is_empty() {
-                                    entity_uri
-                                } else {
-                                    meta.id.to_uri().unwrap_or_default()
-                                };
-                                if !key.is_empty() {
-                                    resolved_map.insert(key, meta);
+        match session.spclient().get_extended_metadata(req).await {
+            Ok(res) => {
+                batch_successes += 1;
+                for ext in res.extended_metadata {
+                    for data in ext.extension_data {
+                        let entity_uri = data.entity_uri;
+                        if let Some(any) = data.extension_data.into_option() {
+                            if let Ok(proto_track) = ProtoTrack::parse_from_bytes(&any.value) {
+                                if let Ok(meta) = MetaTrack::try_from(&proto_track) {
+                                    let key = if !entity_uri.is_empty() {
+                                        entity_uri
+                                    } else {
+                                        meta.id.to_uri().unwrap_or_default()
+                                    };
+                                    if !key.is_empty() {
+                                        resolved_map.insert(key, meta);
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            Err(e) => {
+                last_batch_error = Some(e.to_string());
+            }
         }
     }
 
-    // Preserve exact playlist/collection ordering; fall back individually only for rare missing entries.
-    let mut ordered = Vec::with_capacity(uris.len());
-    for uri in uris {
-        let Ok(key) = uri.to_uri() else { continue };
-        if let Some(track) = resolved_map.remove(&key) {
-            ordered.push(track);
-        } else if let Ok(track) = MetaTrack::get(session, &uri).await {
-            ordered.push(track);
+    if batch_successes == 0 {
+        if let Some(err) = last_batch_error {
+            return Err(format!("Parça bilgileri alınamadı: {err}"));
         }
     }
-    ordered
+
+    // Preserve exact playlist/collection ordering (including duplicate tracks);
+    // fall back individually only for rare missing entries, stopping early on consecutive errors.
+    let mut ordered = Vec::with_capacity(uris.len());
+    let mut consecutive_fallback_errors = 0usize;
+    for uri in uris {
+        let Ok(key) = uri.to_uri() else { continue };
+        if let Some(track) = resolved_map.get(&key) {
+            ordered.push(track.clone());
+        } else if consecutive_fallback_errors < 3 {
+            match MetaTrack::get(session, &uri).await {
+                Ok(track) => {
+                    consecutive_fallback_errors = 0;
+                    resolved_map.insert(key, track.clone());
+                    ordered.push(track);
+                }
+                Err(_) => {
+                    consecutive_fallback_errors += 1;
+                }
+            }
+        }
+    }
+    Ok(ordered)
 }
 
 async fn resolve_tracks_batch(
     session: &Session,
     uris: Vec<SpotifyUri>,
 ) -> Result<Vec<TrackItem>, String> {
-    let raw = fetch_meta_tracks_batch(session, uris).await;
+    let raw = fetch_meta_tracks_batch(session, uris).await?;
     Ok(raw.into_iter().map(meta_track_to_item).collect())
 }
 
@@ -1445,24 +1689,21 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                     let uri = item.get("uri")?.as_str()?.to_string();
                     let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
                     let name = item.get("name")?.as_str()?.to_string();
-                    let artists = item
-                        .get("artists")
-                        .and_then(|v| v.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.get("name").and_then(|n| n.as_str()).map(ToString::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let artist_uris = item
-                        .get("artists")
-                        .and_then(|v| v.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.get("uri").and_then(|n| n.as_str()).map(ToString::to_string))
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let mut artists = Vec::new();
+                    let mut artist_uris = Vec::new();
+                    if let Some(arr) = item.get("artists").and_then(|v| v.as_array()) {
+                        for x in arr {
+                            if let Some(aname) = x.get("name").and_then(|n| n.as_str()) {
+                                artists.push(aname.to_string());
+                                artist_uris.push(
+                                    x.get("uri")
+                                        .and_then(|n| n.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                );
+                            }
+                        }
+                    }
                     let album_name = item
                         .pointer("/album/name")
                         .and_then(|v| v.as_str())
@@ -1771,14 +2012,35 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
 
 async fn apply_player_event(
     status: &Arc<RwLock<LocalEngineStatus>>,
+    tracking: &Arc<RwLock<PlaybackTracking>>,
     event: PlayerEvent,
 ) -> Option<&'static str> {
+    // Ignore stale track-scoped events belonging to a superseded play request.
+    if let Some(req_id) = event.get_play_request_id() {
+        let tr = tracking.read().await;
+        if let Some(active_id) = tr.active_play_request_id {
+            if req_id != active_id {
+                return None;
+            }
+        }
+    }
+
     match event {
+        PlayerEvent::PlayRequestIdChanged { play_request_id } => {
+            let mut tr = tracking.write().await;
+            tr.active_play_request_id = Some(play_request_id);
+            None
+        }
         PlayerEvent::Playing {
             track_id,
             position_ms,
             ..
         } => {
+            {
+                let mut tr = tracking.write().await;
+                tr.is_active = true;
+                tr.position_anchor = Some(Instant::now());
+            }
             let mut st = status.write().await;
             st.is_playing = true;
             st.position_ms = position_ms;
@@ -1790,6 +2052,11 @@ async fn apply_player_event(
             position_ms,
             ..
         } => {
+            {
+                let mut tr = tracking.write().await;
+                tr.is_active = true;
+                tr.position_anchor = None;
+            }
             let mut st = status.write().await;
             st.is_playing = false;
             st.position_ms = position_ms;
@@ -1797,18 +2064,43 @@ async fn apply_player_event(
             Some("paused")
         }
         PlayerEvent::Stopped { .. } => {
+            {
+                let mut tr = tracking.write().await;
+                tr.is_active = false;
+                tr.position_anchor = None;
+            }
             let mut st = status.write().await;
             st.is_playing = false;
-            Some("stopped")
+            st.current_track = None;
+            st.current_track_uri = None;
+            st.position_ms = 0;
+            Some("playback_stopped")
         }
         PlayerEvent::PositionCorrection {
             track_id,
             position_ms,
             ..
+        }
+        | PlayerEvent::Seeked {
+            track_id,
+            position_ms,
+            ..
+        }
+        | PlayerEvent::PositionChanged {
+            track_id,
+            position_ms,
+            ..
         } => {
-            let mut st = status.write().await;
-            st.position_ms = position_ms;
-            st.current_track_uri = track_id.to_uri().ok();
+            let is_playing = {
+                let mut st = status.write().await;
+                st.position_ms = position_ms;
+                st.current_track_uri = track_id.to_uri().ok();
+                st.is_playing
+            };
+            {
+                let mut tr = tracking.write().await;
+                tr.position_anchor = if is_playing { Some(Instant::now()) } else { None };
+            }
             Some("position_changed")
         }
         PlayerEvent::VolumeChanged { volume } => {
@@ -1816,8 +2108,28 @@ async fn apply_player_event(
             st.volume_percent = u16_to_percent(volume);
             Some("volume_changed")
         }
+        PlayerEvent::ShuffleChanged { shuffle } => {
+            let mut st = status.write().await;
+            st.shuffle = shuffle;
+            Some("shuffle_changed")
+        }
+        PlayerEvent::RepeatChanged { context, track } => {
+            let mut st = status.write().await;
+            st.repeat_mode = if track {
+                "track".to_string()
+            } else if context {
+                "context".to_string()
+            } else {
+                "off".to_string()
+            };
+            Some("repeat_changed")
+        }
         PlayerEvent::TrackChanged { audio_item } => {
             let track = audio_item_to_track_item(&audio_item);
+            {
+                let mut tr = tracking.write().await;
+                tr.is_active = true;
+            }
             let mut st = status.write().await;
             st.current_track_uri = Some(track.uri.clone());
             st.current_track = Some(track);
@@ -1826,6 +2138,19 @@ async fn apply_player_event(
         }
         _ => None,
     }
+}
+
+fn encode_path_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.as_bytes() {
+        let is_unreserved = b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.' | b'~');
+        if is_unreserved {
+            out.push(*b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
 }
 
 fn build_audio_cache() -> Option<Cache> {
@@ -1899,35 +2224,44 @@ fn read_proto_varint(bytes: &[u8], pos: &mut usize) -> Option<u64> {
 fn skip_proto_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> bool {
     match wire_type {
         0 => read_proto_varint(bytes, pos).is_some(),
-        1 => {
-            if *pos + 8 <= bytes.len() {
-                *pos += 8;
+        1 => match pos.checked_add(8) {
+            Some(end) if end <= bytes.len() => {
+                *pos = end;
                 true
-            } else {
-                false
             }
-        }
+            _ => false,
+        },
         2 => {
-            if let Some(len) = read_proto_varint(bytes, pos) {
-                let len = len as usize;
-                if *pos + len <= bytes.len() {
-                    *pos += len;
-                    return true;
+            let Some(raw_len) = read_proto_varint(bytes, pos) else {
+                return false;
+            };
+            let Ok(len) = usize::try_from(raw_len) else {
+                return false;
+            };
+            match pos.checked_add(len) {
+                Some(end) if end <= bytes.len() => {
+                    *pos = end;
+                    true
                 }
+                _ => false,
             }
-            false
         }
-        5 if *pos + 4 <= bytes.len() => {
-            *pos += 4;
-            true
-        }
+        5 => match pos.checked_add(4) {
+            Some(end) if end <= bytes.len() => {
+                *pos = end;
+                true
+            }
+            _ => false,
+        },
         _ => false,
     }
 }
 
-/// Decodes `spotify.collection.proto.v2.PageResponse` extracting non-removed `CollectionItem.uri` values.
-fn decode_collection_page_uris(bytes: &[u8]) -> Vec<String> {
+/// Decodes `spotify.collection.proto.v2.PageResponse` extracting non-removed `CollectionItem.uri`
+/// values and optional `next_page_token` (field 2).
+fn decode_collection_page(bytes: &[u8]) -> (Vec<String>, Option<String>) {
     let mut uris = Vec::new();
+    let mut next_page_token: Option<String> = None;
     let mut pos = 0usize;
     while pos < bytes.len() {
         let Some(tag) = read_proto_varint(bytes, &mut pos) else {
@@ -1935,24 +2269,54 @@ fn decode_collection_page_uris(bytes: &[u8]) -> Vec<String> {
         };
         let field_num = tag >> 3;
         let wire_type = tag & 0x7;
-        if field_num == 1 && wire_type == 2 {
-            let Some(len) = read_proto_varint(bytes, &mut pos) else {
-                break;
-            };
-            let len = len as usize;
-            if pos + len > bytes.len() {
-                break;
+        match (field_num, wire_type) {
+            (1, 2) => {
+                let Some(raw_len) = read_proto_varint(bytes, &mut pos) else {
+                    break;
+                };
+                let Ok(len) = usize::try_from(raw_len) else {
+                    break;
+                };
+                let Some(end) = pos.checked_add(len) else {
+                    break;
+                };
+                if end > bytes.len() {
+                    break;
+                }
+                let item_bytes = &bytes[pos..end];
+                pos = end;
+                if let Some(uri) = decode_collection_item_uri(item_bytes) {
+                    uris.push(uri);
+                }
             }
-            let item_bytes = &bytes[pos..pos + len];
-            pos += len;
-            if let Some(uri) = decode_collection_item_uri(item_bytes) {
-                uris.push(uri);
+            (2, 2) => {
+                let Some(raw_len) = read_proto_varint(bytes, &mut pos) else {
+                    break;
+                };
+                let Ok(len) = usize::try_from(raw_len) else {
+                    break;
+                };
+                let Some(end) = pos.checked_add(len) else {
+                    break;
+                };
+                if end > bytes.len() {
+                    break;
+                }
+                if let Ok(token) = std::str::from_utf8(&bytes[pos..end]) {
+                    if !token.is_empty() {
+                        next_page_token = Some(token.to_string());
+                    }
+                }
+                pos = end;
             }
-        } else if !skip_proto_field(bytes, &mut pos, wire_type) {
-            break;
+            _ => {
+                if !skip_proto_field(bytes, &mut pos, wire_type) {
+                    break;
+                }
+            }
         }
     }
-    uris
+    (uris, next_page_token)
 }
 
 fn decode_collection_item_uri(bytes: &[u8]) -> Option<String> {
@@ -1965,14 +2329,16 @@ fn decode_collection_item_uri(bytes: &[u8]) -> Option<String> {
         let wire_type = tag & 0x7;
         match (field_num, wire_type) {
             (1, 2) => {
-                let len = read_proto_varint(bytes, &mut pos)? as usize;
-                if pos + len > bytes.len() {
+                let raw_len = read_proto_varint(bytes, &mut pos)?;
+                let len = usize::try_from(raw_len).ok()?;
+                let end = pos.checked_add(len)?;
+                if end > bytes.len() {
                     return None;
                 }
-                if let Ok(s) = std::str::from_utf8(&bytes[pos..pos + len]) {
+                if let Ok(s) = std::str::from_utf8(&bytes[pos..end]) {
                     uri = Some(s.to_string());
                 }
-                pos += len;
+                pos = end;
             }
             (3, 0) => {
                 is_removed = read_proto_varint(bytes, &mut pos)? != 0;

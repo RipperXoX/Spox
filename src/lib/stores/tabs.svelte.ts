@@ -22,18 +22,19 @@ export interface SpoxTab {
 }
 
 const TABS_STORAGE_KEY = "spox:tabs-session:v1";
+const MAX_DYNAMIC_TABS = 30;
+
+const DEFAULT_TABS: SpoxTab[] = [
+  { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
+  { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
+  { id: "search", title: "Keşfet & Ara", kind: "search", pinned: true },
+];
 
 interface PersistedTabs {
   tabs: SpoxTab[];
   activeTabId: string;
   splitTabId: string | null;
 }
-
-const DEFAULT_TABS: SpoxTab[] = [
-  { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
-  { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
-  { id: "search", title: "Keşfet & Ara", kind: "search" },
-];
 
 function loadTabsSession(): PersistedTabs | null {
   if (typeof localStorage === "undefined") return null;
@@ -58,12 +59,15 @@ class TabsStore {
   constructor() {
     const saved = loadTabsSession();
     if (saved) {
-      this.tabs = saved.tabs;
-      this.activeTabId = saved.tabs.some((t) => t.id === saved.activeTabId)
+      this.tabs = saved.tabs.slice(-MAX_DYNAMIC_TABS - 5);
+      const validActive = saved.tabs.some((t) => t.id === saved.activeTabId && t.kind !== "lyrics")
         ? saved.activeTabId
-        : saved.tabs[0].id;
+        : "home";
+      this.activeTabId = validActive;
       this.splitTabId =
-        saved.splitTabId && saved.tabs.some((t) => t.id === saved.splitTabId)
+        saved.splitTabId &&
+        saved.splitTabId !== validActive &&
+        saved.tabs.some((t) => t.id === saved.splitTabId)
           ? saved.splitTabId
           : null;
       this.history = [this.activeTabId];
@@ -71,12 +75,22 @@ class TabsStore {
     }
   }
 
+  private isValidMainTab(id: string): boolean {
+    return this.tabs.some((t) => t.id === id && t.kind !== "lyrics");
+  }
+
   get canGoBack(): boolean {
-    return this.historyIndex > 0;
+    for (let i = this.historyIndex - 1; i >= 0; i -= 1) {
+      if (this.isValidMainTab(this.history[i])) return true;
+    }
+    return false;
   }
 
   get canGoForward(): boolean {
-    return this.historyIndex < this.history.length - 1;
+    for (let i = this.historyIndex + 1; i < this.history.length; i += 1) {
+      if (this.isValidMainTab(this.history[i])) return true;
+    }
+    return false;
   }
 
   private pushHistory(id: string) {
@@ -88,26 +102,72 @@ class TabsStore {
     this.historyIndex = trimmed.length - 1;
   }
 
+  private pruneHistory() {
+    const next: string[] = [];
+    let nextIdx = 0;
+    for (let i = 0; i < this.history.length; i += 1) {
+      const id = this.history[i];
+      if (!this.isValidMainTab(id)) continue;
+      if (next[next.length - 1] !== id) {
+        next.push(id);
+      }
+      if (i <= this.historyIndex) {
+        nextIdx = next.length - 1;
+      }
+    }
+    if (next.length === 0) {
+      this.history = [this.activeTabId];
+      this.historyIndex = 0;
+    } else {
+      this.history = next;
+      this.historyIndex = Math.max(0, Math.min(nextIdx, next.length - 1));
+    }
+  }
+
+  private evictOverflowTabs() {
+    const dynamic = this.tabs.filter(
+      (t) => !t.pinned && t.id !== this.activeTabId && t.id !== this.splitTabId && t.kind !== "lyrics"
+    );
+    if (dynamic.length <= MAX_DYNAMIC_TABS) return;
+    const removeCount = dynamic.length - MAX_DYNAMIC_TABS;
+    const toRemove = new Set(dynamic.slice(0, removeCount).map((t) => t.id));
+    this.tabs = this.tabs.filter((t) => !toRemove.has(t.id));
+    this.pruneHistory();
+  }
+
   goBack() {
-    if (!this.canGoBack) return;
-    const nextIndex = this.historyIndex - 1;
-    const targetId = this.history[nextIndex];
-    if (targetId && this.tabs.some((t) => t.id === targetId)) {
-      this.historyIndex = nextIndex;
-      this.activeTabId = targetId;
-      this.persist();
+    for (let i = this.historyIndex - 1; i >= 0; i -= 1) {
+      const targetId = this.history[i];
+      if (targetId && this.isValidMainTab(targetId)) {
+        this.historyIndex = i;
+        this.activeTabId = targetId;
+        if (this.splitTabId === targetId) this.splitTabId = null;
+        this.persist();
+        return;
+      }
     }
   }
 
   goForward() {
-    if (!this.canGoForward) return;
-    const nextIndex = this.historyIndex + 1;
-    const targetId = this.history[nextIndex];
-    if (targetId && this.tabs.some((t) => t.id === targetId)) {
-      this.historyIndex = nextIndex;
-      this.activeTabId = targetId;
-      this.persist();
+    for (let i = this.historyIndex + 1; i < this.history.length; i += 1) {
+      const targetId = this.history[i];
+      if (targetId && this.isValidMainTab(targetId)) {
+        this.historyIndex = i;
+        this.activeTabId = targetId;
+        if (this.splitTabId === targetId) this.splitTabId = null;
+        this.persist();
+        return;
+      }
     }
+  }
+
+  resetUserTabs() {
+    this.tabs = [...DEFAULT_TABS];
+    this.activeTabId = "home";
+    this.splitTabId = null;
+    this.history = ["home"];
+    this.historyIndex = 0;
+    this.persist();
   }
 
   private persist() {
@@ -133,8 +193,11 @@ class TabsStore {
   }
 
   setActive(id: string) {
-    if (!this.tabs.some((t) => t.id === id)) return;
+    if (!this.isValidMainTab(id)) return;
     this.activeTabId = id;
+    if (this.splitTabId === id) {
+      this.splitTabId = null;
+    }
     this.pushHistory(id);
     this.persist();
   }
@@ -143,9 +206,17 @@ class TabsStore {
     const existing = this.tabs.find((t) => t.id === tab.id);
     if (!existing) {
       this.tabs.push(tab);
+      this.evictOverflowTabs();
     }
-    this.activeTabId = tab.id;
-    this.pushHistory(tab.id);
+    if (tab.kind === "lyrics") {
+      this.splitTabId = tab.id;
+    } else {
+      this.activeTabId = tab.id;
+      if (this.splitTabId === tab.id) {
+        this.splitTabId = null;
+      }
+      this.pushHistory(tab.id);
+    }
     this.persist();
   }
 
@@ -164,11 +235,15 @@ class TabsStore {
         playlistUri: playlist.uri,
         subtitle: playlist.ownerName,
       });
+      this.evictOverflowTabs();
     }
     if (opts.inSplit && id !== this.activeTabId) {
       this.splitTabId = id;
     } else if (!opts.background) {
       this.activeTabId = id;
+      if (this.splitTabId === id) {
+        this.splitTabId = null;
+      }
       this.pushHistory(id);
     }
     this.persist();
@@ -222,8 +297,9 @@ class TabsStore {
     }
     if (this.activeTabId === id) {
       const next = this.tabs[Math.max(0, idx - 1)];
-      this.activeTabId = next ? next.id : "home";
+      this.activeTabId = next && next.kind !== "lyrics" ? next.id : "home";
     }
+    this.pruneHistory();
     this.persist();
   }
 
@@ -232,10 +308,12 @@ class TabsStore {
   }
 
   cycleTab(delta: 1 | -1) {
-    if (this.tabs.length <= 1) return;
-    const idx = this.tabs.findIndex((t) => t.id === this.activeTabId);
-    const nextIdx = (idx + delta + this.tabs.length) % this.tabs.length;
-    this.activeTabId = this.tabs[nextIdx].id;
+    const navigable = this.tabs.filter((t) => t.kind !== "lyrics");
+    if (navigable.length <= 1) return;
+    const idx = navigable.findIndex((t) => t.id === this.activeTabId);
+    const nextIdx = (idx + delta + navigable.length) % navigable.length;
+    this.activeTabId = navigable[nextIdx].id;
+    this.pushHistory(this.activeTabId);
     this.persist();
   }
 
@@ -245,7 +323,6 @@ class TabsStore {
     const toIdx = this.tabs.findIndex((t) => t.id === targetId);
     if (fromIdx === -1 || toIdx === -1) return;
 
-    // Keep pinned tabs grouped on the left and unpinned on the right.
     if (Boolean(this.tabs[fromIdx].pinned) !== Boolean(this.tabs[toIdx].pinned)) {
       return;
     }

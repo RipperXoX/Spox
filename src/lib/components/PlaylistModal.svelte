@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+
   interface Props {
     open: boolean;
     mode: "create" | "edit";
@@ -22,27 +24,44 @@
   let isPublic = $state(false);
   let busy = $state(false);
   let errorText = $state<string | null>(null);
+  let nameInputEl = $state<HTMLInputElement | null>(null);
+
+  function safeClose() {
+    if (busy) return;
+    onClose();
+  }
 
   $effect(() => {
-    if (open) {
-      name = initialName;
-      description = initialDescription;
-      isPublic = false;
-      errorText = null;
-    }
+    if (!open) return;
+    name = initialName;
+    description = initialDescription;
+    isPublic = false;
+    errorText = null;
+    void tick().then(() => {
+      nameInputEl?.focus();
+      nameInputEl?.select();
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        safeClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || busy) return;
     busy = true;
     errorText = null;
     try {
       await onSubmit({ name: name.trim(), description: description.trim(), isPublic });
+      busy = false;
       onClose();
     } catch (err) {
       errorText = String(err);
-    } finally {
       busy = false;
     }
   }
@@ -55,9 +74,9 @@
     aria-modal="true"
     tabindex="-1"
     onclick={(e) => {
-      if (e.target === e.currentTarget) onClose();
+      if (e.target === e.currentTarget) safeClose();
     }}
-    onkeydown={(e) => e.key === "Escape" && onClose()}
+    onkeydown={(e) => e.key === "Escape" && safeClose()}
   >
     <form
       onsubmit={handleSubmit}
@@ -71,10 +90,12 @@
         <label class="block space-y-1">
           <span class="text-[11.5px] text-[#8e939f]">Liste Adı</span>
           <input
+            bind:this={nameInputEl}
             type="text"
             bind:value={name}
+            disabled={busy}
             placeholder="Örn: Gece Sürüşü"
-            class="w-full rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20"
+            class="w-full rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20 disabled:opacity-50"
           />
         </label>
 
@@ -82,15 +103,16 @@
           <span class="text-[11.5px] text-[#8e939f]">Açıklama</span>
           <textarea
             bind:value={description}
+            disabled={busy}
             rows="3"
             placeholder="İsteğe bağlı açıklama..."
-            class="w-full resize-none rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20"
+            class="w-full resize-none rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20 disabled:opacity-50"
           ></textarea>
         </label>
 
         {#if mode === "create"}
           <label class="flex items-center gap-2 text-xs text-[#989da8]">
-            <input type="checkbox" bind:checked={isPublic} class="accent-[#2ec26b]" />
+            <input type="checkbox" bind:checked={isPublic} disabled={busy} class="accent-[#2ec26b]" />
             <span>Herkese açık çalma listesi</span>
           </label>
         {/if}
@@ -105,15 +127,16 @@
       <div class="mt-5 flex justify-end gap-2">
         <button
           type="button"
-          onclick={onClose}
-          class="rounded-xl bg-white/[0.05] px-3.5 py-2 text-xs text-[#b7bcc6] hover:bg-white/[0.09]"
+          disabled={busy}
+          onclick={safeClose}
+          class="rounded-xl bg-white/[0.05] px-3.5 py-1.5 text-xs text-[#b7bcc6] hover:bg-white/[0.09] disabled:opacity-45"
         >
           İptal
         </button>
         <button
           type="submit"
           disabled={busy || !name.trim()}
-          class="rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] hover:bg-white disabled:opacity-50"
+          class="rounded-xl bg-[#eceef2] px-4 py-1.5 text-xs font-medium text-[#111214] hover:bg-white disabled:opacity-45"
         >
           {busy ? "Kaydediliyor..." : mode === "create" ? "Oluştur" : "Kaydet"}
         </button>

@@ -106,9 +106,12 @@ impl SystemManager {
             };
 
             let audio_ref = Arc::clone(&audio);
+            let app_for_task = app_clone.clone();
             let action_str = action.to_string();
             tauri::async_runtime::spawn(async move {
-                if audio_ref.is_running().await {
+                // Execute locally ONLY when Spox is the active playback device, and do NOT emit
+                // MEDIA_KEY_EVENT (prevents double-execution; spox://local-player syncs UI).
+                if audio_ref.is_active_playback().await {
                     match action_str.as_str() {
                         "play" => {
                             let _ = audio_ref.play().await;
@@ -127,15 +130,19 @@ impl SystemManager {
                         }
                         _ => {}
                     }
+                    return;
+                }
+
+                // Remote Spotify Connect mode: delegate to main window if open, else execute via Web API.
+                if app_for_task.get_webview_window("main").is_some() {
+                    let _ = app_for_task.emit(
+                        MEDIA_KEY_EVENT,
+                        MediaKeyPayload { action: action_str },
+                    );
+                } else {
+                    dispatch_remote_media_action(&app_for_task, &action_str).await;
                 }
             });
-
-            let _ = app_clone.emit(
-                MEDIA_KEY_EVENT,
-                MediaKeyPayload {
-                    action: action.to_string(),
-                },
-            );
         });
 
         if attach_result.is_ok() {
@@ -161,15 +168,19 @@ impl SystemManager {
             return;
         };
 
-        if title.is_some() {
-            let _ = controls.set_metadata(MediaMetadata {
-                title,
-                artist,
-                album,
-                cover_url,
-                duration: duration_ms.map(Duration::from_millis),
-            });
+        if title.is_none() {
+            let _ = controls.set_metadata(MediaMetadata::default());
+            let _ = controls.set_playback(MediaPlayback::Stopped);
+            return;
         }
+
+        let _ = controls.set_metadata(MediaMetadata {
+            title,
+            artist,
+            album,
+            cover_url,
+            duration: duration_ms.map(Duration::from_millis),
+        });
 
         let playback = if is_playing {
             MediaPlayback::Playing { progress: None }
@@ -272,34 +283,42 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             let state = app.state::<crate::commands::AppState>();
             match event.id().as_ref() {
                 "tray_show" => {
-                    let _ = open_or_focus_main_window(app);
+                    let app_handle = app.clone();
+                    std::thread::spawn(move || {
+                        let _ = open_or_focus_main_window(&app_handle);
+                    });
                 }
                 "tray_mini" => {
-                    let _ = toggle_mini_player(app);
+                    let app_handle = app.clone();
+                    std::thread::spawn(move || {
+                        let _ = toggle_mini_player(&app_handle);
+                    });
                 }
                 "tray_play_pause" => {
-                    let audio = Arc::clone(&state.audio);
+                    let app_handle = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = audio.play_pause().await;
+                        dispatch_playback_action(&app_handle, "toggle").await;
                     });
                 }
                 "tray_next" => {
-                    let audio = Arc::clone(&state.audio);
+                    let app_handle = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = audio.next().await;
+                        dispatch_playback_action(&app_handle, "next").await;
                     });
                 }
                 "tray_prev" => {
-                    let audio = Arc::clone(&state.audio);
+                    let app_handle = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = audio.prev().await;
+                        dispatch_playback_action(&app_handle, "previous").await;
                     });
                 }
                 "tray_quit" => {
                     state.system.mark_quitting();
                     let audio = Arc::clone(&state.audio);
+                    let discord = Arc::clone(&state.discord);
                     let app_handle = app.clone();
                     tauri::async_runtime::spawn(async move {
+                        let _ = tokio::task::spawn_blocking(move || discord.disconnect()).await;
                         audio.shutdown().await;
                         app_handle.exit(0);
                     });
@@ -314,7 +333,10 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let _ = open_or_focus_main_window(tray.app_handle());
+                let app_handle = tray.app_handle().clone();
+                std::thread::spawn(move || {
+                    let _ = open_or_focus_main_window(&app_handle);
+                });
             }
         });
 
@@ -326,8 +348,77 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+static WINDOW_OP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Executes a playback action cleanly in ONE place (local engine when active, remote Web API otherwise).
+pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
+    let state = app.state::<crate::commands::AppState>();
+    if state.audio.is_active_playback().await {
+        match action {
+            "play" => {
+                let _ = state.audio.play().await;
+            }
+            "pause" => {
+                let _ = state.audio.pause().await;
+            }
+            "toggle" => {
+                let _ = state.audio.play_pause().await;
+            }
+            "next" => {
+                let _ = state.audio.next().await;
+            }
+            "previous" => {
+                let _ = state.audio.prev().await;
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit(
+            MEDIA_KEY_EVENT,
+            MediaKeyPayload {
+                action: action.to_string(),
+            },
+        );
+    } else {
+        dispatch_remote_media_action(app, action).await;
+    }
+}
+
+async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
+    let state = app.state::<crate::commands::AppState>();
+    match action {
+        "play" => {
+            let _ = state.spotify.play(None, None, None).await;
+        }
+        "pause" => {
+            let _ = state.spotify.pause(None).await;
+        }
+        "toggle" => {
+            if let Ok(Some(pb)) = state.spotify.get_playback_state().await {
+                if pb.is_playing {
+                    let _ = state.spotify.pause(None).await;
+                } else {
+                    let _ = state.spotify.play(None, None, None).await;
+                }
+            }
+        }
+        "next" => {
+            let _ = state.spotify.next_track(None).await;
+        }
+        "previous" => {
+            let _ = state.spotify.previous_track(None).await;
+        }
+        _ => {}
+    }
+}
+
 /// Restores the main window if open, or recreates it fresh after Eco Tray Mode destroyed the WebView.
+/// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.
 pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let _guard = WINDOW_OP_LOCK.lock().ok();
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
@@ -353,7 +444,9 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Toggles the frameless always-on-top Mini Player window.
+/// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.
 pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
+    let _guard = WINDOW_OP_LOCK.lock().ok();
     if let Some(win) = app.get_webview_window("mini") {
         let _ = win.close();
         return Ok(false);

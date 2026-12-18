@@ -9,6 +9,7 @@
   let lastTrackUri = $state<string | null>(null);
   let errorText = $state<string | null>(null);
   let lineEls = $state<(HTMLButtonElement | null)[]>([]);
+  let lyricsSeq = 0;
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
@@ -29,13 +30,16 @@
   $effect(() => {
     const current = track;
     if (!current) {
+      lyricsSeq += 1;
       lastTrackUri = null;
       lyrics = null;
       errorText = null;
+      loading = false;
       return;
     }
     if (current.uri === lastTrackUri) return;
     lastTrackUri = current.uri;
+    const seq = ++lyricsSeq;
     loading = true;
     errorText = null;
 
@@ -46,18 +50,18 @@
       durationMs: current.durationMs,
     })
       .then((res) => {
-        if (lastTrackUri === current.uri) {
+        if (seq === lyricsSeq) {
           lyrics = res;
         }
       })
       .catch((err) => {
-        if (lastTrackUri === current.uri) {
+        if (seq === lyricsSeq) {
           errorText = String(err);
           lyrics = null;
         }
       })
       .finally(() => {
-        if (lastTrackUri === current.uri) {
+        if (seq === lyricsSeq) {
           loading = false;
         }
       });

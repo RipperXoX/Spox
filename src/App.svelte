@@ -26,11 +26,9 @@
     getSystemHealth,
     listenMediaKeys,
     listenPowerChanges,
-    playSpotify,
     saveSpotifyClientId,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
-    setShuffle,
     syncOsMedia,
     toggleMiniPlayer,
     type SystemHealth,
@@ -49,6 +47,19 @@
   let editingInitialDesc = $state("");
   let settingsClientId = $state("");
   let showSettingsClientGuide = $state(false);
+  let isSeeking = $state(false);
+  let seekDraftMs = $state(0);
+  let isDraggingVolume = $state(false);
+  let volumeDraft = $state(70);
+
+  const likedContextUri = $derived(
+    spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
+  );
+
+  function isOwnedPlaylist(ownerName?: string): boolean {
+    if (!ownerName || !spotifyStore.user) return false;
+    return ownerName === spotifyStore.user.id || ownerName === spotifyStore.user.displayName;
+  }
 
   $effect(() => {
     const saved = spotifyStore.authStatus?.customClientId;
@@ -126,7 +137,12 @@
   // Extract subtle, soft album tint in Rust when cover changes (skipped in Eco Mode).
   $effect(() => {
     const coverUrl = spotifyStore.playback?.track?.albumImageUrl ?? null;
-    if (!coverUrl || appState.ecoMode || !appState.ambientTintEnabled) return;
+    if (!coverUrl) {
+      lastTintUrl = null;
+      appState.coverTint = null;
+      return;
+    }
+    if (appState.ecoMode || !appState.ambientTintEnabled) return;
     if (coverUrl === lastTintUrl) return;
     lastTintUrl = coverUrl;
     void extractCoverTint(coverUrl).then((tint) => {
@@ -141,9 +157,20 @@
     const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
     if (!isPlaying) return;
     const stepMs = appState.ecoMode ? 1000 : 400;
+    let lastTick = performance.now();
     const id = setInterval(() => {
-      if (document.hidden || !spotifyStore.playback?.track || !spotifyStore.playback.isPlaying) return;
-      const nextMs = spotifyStore.playback.progressMs + stepMs;
+      const now = performance.now();
+      const delta = Math.max(0, Math.min(2000, Math.round(now - lastTick)));
+      lastTick = now;
+      if (
+        document.hidden ||
+        isSeeking ||
+        !spotifyStore.playback?.track ||
+        !spotifyStore.playback.isPlaying
+      ) {
+        return;
+      }
+      const nextMs = spotifyStore.playback.progressMs + delta;
       spotifyStore.playback.progressMs = Math.min(nextMs, spotifyStore.playback.track.durationMs);
     }, stepMs);
     return () => clearInterval(id);
@@ -196,18 +223,26 @@
     });
     void spotifyStore.bootstrap();
 
+    let disposed = false;
     let unlistenPower: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
 
     void listenPowerChanges(({ onBattery }) => {
       appState.ecoMode = onBattery;
     }).then((fn) => {
-      unlistenPower = fn;
+      if (disposed) fn();
+      else unlistenPower = fn;
     });
 
     void listenMediaKeys(({ action }) => {
       if (!spotifyStore.isAuthenticated) return;
-      if (action === "toggle" || action === "play" || action === "pause") {
+      // Rust already executes local engine media actions; only handle remote Connect actions here.
+      if (spotifyStore.playback?.device?.id === "local-spox") return;
+      if (action === "play") {
+        void spotifyStore.playExplicit();
+      } else if (action === "pause") {
+        void spotifyStore.pauseExplicit();
+      } else if (action === "toggle") {
         void spotifyStore.togglePlayPause();
       } else if (action === "next") {
         void spotifyStore.next();
@@ -215,21 +250,32 @@
         void spotifyStore.previous();
       }
     }).then((fn) => {
-      unlistenMedia = fn;
+      if (disposed) fn();
+      else unlistenMedia = fn;
     });
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && spotifyStore.isAuthenticated) {
+        void spotifyStore.refreshPlayback();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+      const modalOpen = appState.commandPaletteOpen || playlistModalOpen;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        appState.toggleCommandPalette();
+        if (!playlistModalOpen) {
+          appState.toggleCommandPalette();
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
         e.preventDefault();
         tabsStore.toggleSplit();
-      } else if (e.code === "Space" && !isTyping && !appState.commandPaletteOpen) {
+      } else if (e.code === "Space" && !isTyping && !modalOpen && !devicesPanelOpen) {
         e.preventDefault();
         if (spotifyStore.isAuthenticated) {
           void spotifyStore.togglePlayPause();
@@ -242,7 +288,9 @@
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      disposed = true;
       window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       unlistenPower?.();
       unlistenMedia?.();
     };
@@ -291,12 +339,22 @@
   }
 
   async function handleSaveCustomClientId() {
-    await saveSpotifyClientId(settingsClientId.trim());
-    spotifyStore.showToast(
-      settingsClientId.trim()
-        ? "Özel Client ID kaydedildi (yeniden girişte aktif olur)"
-        : "Varsayılan girişe dönüldü"
-    );
+    const cleaned = settingsClientId.trim();
+    if (cleaned && !/^[a-f0-9]{32}$/i.test(cleaned)) {
+      spotifyStore.errorMessage = "Geçersiz Client ID formatı (32 karakterli hex olmalı).";
+      return;
+    }
+    try {
+      await saveSpotifyClientId(cleaned);
+      await spotifyStore.refreshAuthStatus();
+      spotifyStore.showToast(
+        cleaned
+          ? "Özel Client ID kaydedildi (yeniden girişte aktif olur)"
+          : "Varsayılan girişe dönüldü"
+      );
+    } catch (err) {
+      spotifyStore.errorMessage = String(err);
+    }
   }
 
   function startSidebarResize(e: MouseEvent) {
@@ -334,12 +392,8 @@
     return `${hrs} sa ${mins} dk`;
   }
 
-  async function playContext(contextUri: string | undefined, shuffled: boolean) {
-    if (!contextUri) return;
-    await setShuffle(shuffled).catch(() => {});
-    spotifyStore.shuffle = shuffled;
-    await playSpotify({ contextUri });
-    await spotifyStore.refreshPlayback();
+  function playContext(contextUri: string | undefined, shuffled: boolean) {
+    return spotifyStore.playContext(contextUri, shuffled);
   }
 
   function formatOwnerSubtitle(ownerName?: string, trackCount?: number): string {
@@ -557,19 +611,26 @@
               <span>Yenile</span>
             </button>
           </div>
-          <TrackList
-            tracks={spotifyStore.likedTracks}
-            showFilter={true}
-            hasMore={spotifyStore.likedHasMore}
-            loadingMore={spotifyStore.likedLoadingMore}
-            onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
-            emptyText="Beğenilen şarkı bulunamadı."
-          />
+          {#key "liked-main"}
+            <TrackList
+              tracks={spotifyStore.likedTracks}
+              contextUri={likedContextUri}
+              showFilter={true}
+              hasMore={spotifyStore.likedHasMore}
+              loadingMore={spotifyStore.likedLoadingMore}
+              onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
+              emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
+                ? "Beğenilen şarkılar yükleniyor..."
+                : "Beğenilen şarkı bulunamadı."}
+            />
+          {/key}
         {:else if tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId}
           {@const pid = tabsStore.activeTab.playlistId}
           {@const plSummary = spotifyStore.playlists.find((p) => p.id === pid)}
           {@const plTracks = spotifyStore.playlistTracks[pid] ?? []}
           {@const plMeta = spotifyStore.playlistMeta[pid]}
+          {@const plLoaded = Boolean(spotifyStore.playlistTracks[pid])}
+          {@const canEditPl = isOwnedPlaylist(plSummary?.ownerName ?? tabsStore.activeTab.subtitle)}
           {@const durationLabel = formatTotalDuration(plTracks)}
           <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
             <PlaylistCover
@@ -612,18 +673,20 @@
                   <Icon name="shuffle" size={13} />
                   <span>Karıştır</span>
                 </button>
-                <button
-                  type="button"
-                  onclick={() =>
-                    openEditPlaylistModal(
-                      pid,
-                      tabsStore.activeTab?.title ?? "",
-                      plSummary?.description ?? ""
-                    )}
-                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                >
-                  <span>Düzenle</span>
-                </button>
+                {#if canEditPl}
+                  <button
+                    type="button"
+                    onclick={() =>
+                      openEditPlaylistModal(
+                        pid,
+                        tabsStore.activeTab?.title ?? "",
+                        plSummary?.description ?? ""
+                      )}
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <span>Düzenle</span>
+                  </button>
+                {/if}
                 <button
                   type="button"
                   onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
@@ -635,20 +698,28 @@
               </div>
             </div>
           </div>
-          <TrackList
-            tracks={plTracks}
-            contextUri={tabsStore.activeTab.playlistUri}
-            playlistId={pid}
-            showFilter={true}
-            hasMore={Boolean(plMeta?.hasMore)}
-            loadingMore={Boolean(plMeta?.loadingMore)}
-            onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(pid)}
-            emptyText="Parçalar yükleniyor..."
-          />
+          {#key pid}
+            <TrackList
+              tracks={plTracks}
+              contextUri={tabsStore.activeTab.playlistUri}
+              playlistId={canEditPl ? pid : undefined}
+              showFilter={true}
+              hasMore={Boolean(plMeta?.hasMore)}
+              loadingMore={Boolean(plMeta?.loadingMore)}
+              onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(pid)}
+              emptyText={plMeta?.loadingMore || !plLoaded
+                ? "Parçalar yükleniyor..."
+                : "Bu çalma listesinde henüz parça yok."}
+            />
+          {/key}
         {:else if tabsStore.activeTab?.kind === "artist" && tabsStore.activeTab.entityId}
-          <ArtistView artistId={tabsStore.activeTab.entityId} />
+          {#key tabsStore.activeTab.entityId}
+            <ArtistView artistId={tabsStore.activeTab.entityId} />
+          {/key}
         {:else if tabsStore.activeTab?.kind === "album" && tabsStore.activeTab.entityId}
-          <AlbumView albumId={tabsStore.activeTab.entityId} />
+          {#key tabsStore.activeTab.entityId}
+            <AlbumView albumId={tabsStore.activeTab.entityId} />
+          {/key}
         {:else if tabsStore.activeTab?.kind === "podcasts"}
           <PodcastsView />
         {:else if tabsStore.activeTab?.kind === "search"}
@@ -1018,14 +1089,38 @@
               <LyricsPanel />
             {/if}
           {:else if split.kind === "liked"}
-            <TrackList tracks={spotifyStore.likedTracks} compactMode={true} emptyText="Beğenilen şarkı yok." />
+            {#key "liked-split"}
+              <TrackList
+                tracks={spotifyStore.likedTracks}
+                contextUri={likedContextUri}
+                compactMode={true}
+                hasMore={spotifyStore.likedHasMore}
+                loadingMore={spotifyStore.likedLoadingMore}
+                onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
+                emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
+                  ? "Beğenilen şarkılar yükleniyor..."
+                  : "Beğenilen şarkı yok."}
+              />
+            {/key}
           {:else if split.kind === "playlist" && split.playlistId}
-            <TrackList
-              tracks={spotifyStore.playlistTracks[split.playlistId] ?? []}
-              contextUri={split.playlistUri}
-              compactMode={true}
-              emptyText="Parçalar yükleniyor..."
-            />
+            {@const spid = split.playlistId}
+            {@const spMeta = spotifyStore.playlistMeta[spid]}
+            {@const spSummary = spotifyStore.playlists.find((p) => p.id === spid)}
+            {@const spLoaded = Boolean(spotifyStore.playlistTracks[spid])}
+            {#key `split-${spid}`}
+              <TrackList
+                tracks={spotifyStore.playlistTracks[spid] ?? []}
+                contextUri={split.playlistUri}
+                playlistId={isOwnedPlaylist(spSummary?.ownerName ?? split.subtitle) ? spid : undefined}
+                compactMode={true}
+                hasMore={Boolean(spMeta?.hasMore)}
+                loadingMore={Boolean(spMeta?.loadingMore)}
+                onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(spid)}
+                emptyText={spMeta?.loadingMore || !spLoaded
+                  ? "Parçalar yükleniyor..."
+                  : "Bu çalma listesinde parça yok."}
+              />
+            {/key}
           {:else}
             <LyricsPanel />
           {/if}
@@ -1092,7 +1187,7 @@
             </div>
           </div>
         </div>
-        {#if spotifyStore.localEngine?.running}
+        {#if spotifyStore.playback?.device?.id === "local-spox" || (!spotifyStore.playback?.device && spotifyStore.localEngine?.running)}
           <Icon name="check" size={14} class="text-[#2ec26b]" />
         {/if}
       </button>
@@ -1187,8 +1282,9 @@
       <div class="flex items-center gap-2">
         <button
           type="button"
+          disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.toggleShuffle()}
-          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] {spotifyStore.shuffle
+          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.shuffle
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-[#eceef2]'}"
           title="Karıştır"
@@ -1199,8 +1295,9 @@
 
         <button
           type="button"
+          disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-35 disabled:hover:bg-transparent"
           aria-label="Önceki parça"
         >
           <Icon name="prev" size={14} />
@@ -1208,8 +1305,9 @@
 
         <button
           type="button"
-          onclick={() => (spotifyStore.isAuthenticated ? spotifyStore.togglePlayPause() : appState.togglePlayback())}
-          class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:bg-white active:scale-95"
+          disabled={!spotifyStore.isAuthenticated}
+          onclick={() => spotifyStore.togglePlayPause()}
+          class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:bg-white active:scale-95 disabled:opacity-40"
           aria-label="Oynat / Duraklat"
         >
           <Icon name={playing ? "pause" : "play"} size={14} />
@@ -1217,8 +1315,9 @@
 
         <button
           type="button"
+          disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-35 disabled:hover:bg-transparent"
           aria-label="Sonraki parça"
         >
           <Icon name="next" size={14} />
@@ -1226,8 +1325,9 @@
 
         <button
           type="button"
+          disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.cycleRepeat()}
-          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] {spotifyStore.repeatMode !==
+          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.repeatMode !==
           'off'
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-[#eceef2]'}"
@@ -1243,16 +1343,35 @@
       </div>
 
       {#if currentTrack}
+        {@const displayedProgress = isSeeking ? seekDraftMs : (spotifyStore.playback?.progressMs ?? 0)}
         <div class="flex items-center gap-2">
           <span class="w-8 text-right text-[10.5px] tabular-nums text-[#6d727e]">
-            {formatTime(spotifyStore.playback?.progressMs ?? 0)}
+            {formatTime(displayedProgress)}
           </span>
           <input
             type="range"
             min="0"
             max={currentTrack.durationMs}
-            value={spotifyStore.playback?.progressMs ?? 0}
-            onchange={(e) => spotifyStore.seekTo(Number((e.currentTarget as HTMLInputElement).value))}
+            value={displayedProgress}
+            onpointerdown={() => {
+              isSeeking = true;
+              seekDraftMs = spotifyStore.playback?.progressMs ?? 0;
+            }}
+            oninput={(e) => {
+              isSeeking = true;
+              seekDraftMs = Number((e.currentTarget as HTMLInputElement).value);
+            }}
+            onchange={(e) => {
+              const targetMs = Number((e.currentTarget as HTMLInputElement).value);
+              isSeeking = false;
+              void spotifyStore.seekTo(targetMs);
+            }}
+            onpointerup={() => {
+              isSeeking = false;
+            }}
+            onpointercancel={() => {
+              isSeeking = false;
+            }}
             class="spox-slider w-48 sm:w-64"
             aria-label="Parça konumu"
           />
@@ -1265,6 +1384,11 @@
 
     <div class="flex flex-1 items-center justify-end gap-2">
       {#if spotifyStore.isAuthenticated}
+        {@const displayedVolume = isDraggingVolume
+          ? volumeDraft
+          : spotifyStore.muted
+            ? 0
+            : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
         <button
           type="button"
           onclick={() => (devicesPanelOpen = !devicesPanelOpen)}
@@ -1299,8 +1423,26 @@
             type="range"
             min="0"
             max="100"
-            value={spotifyStore.muted ? 0 : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
-            onchange={(e) => spotifyStore.changeVolume(Number((e.currentTarget as HTMLInputElement).value))}
+            value={displayedVolume}
+            onpointerdown={() => {
+              isDraggingVolume = true;
+              volumeDraft = displayedVolume;
+            }}
+            oninput={(e) => {
+              isDraggingVolume = true;
+              volumeDraft = Number((e.currentTarget as HTMLInputElement).value);
+            }}
+            onchange={(e) => {
+              const nextVol = Number((e.currentTarget as HTMLInputElement).value);
+              isDraggingVolume = false;
+              void spotifyStore.changeVolume(nextVol);
+            }}
+            onpointerup={() => {
+              isDraggingVolume = false;
+            }}
+            onpointercancel={() => {
+              isDraggingVolume = false;
+            }}
             class="spox-slider w-20"
             aria-label="Ses seviyesi"
           />

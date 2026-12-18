@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { saveSpotifyClientId } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import ClientIdGuide from "./ClientIdGuide.svelte";
   import Icon from "./Icon.svelte";
@@ -23,6 +24,11 @@
   });
 
   async function handleLogin(useCustom: boolean) {
+    if (!useCustom && spotifyStore.authStatus?.customClientId) {
+      // Explicitly clear any previously persisted custom Client ID so Quick Login uses the built-in ID.
+      await saveSpotifyClientId("").catch(() => {});
+      await spotifyStore.refreshAuthStatus();
+    }
     const idToUse = useCustom && validCustomId ? customClientId.trim() : undefined;
     await spotifyStore.login(idToUse);
   }

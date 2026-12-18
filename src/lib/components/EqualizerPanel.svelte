@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { getEqConfig, setEqConfig, type EqConfig } from "../ipc/commands";
 
   const BAND_LABELS = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"];
@@ -19,37 +19,55 @@
     bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   });
 
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
   onMount(() => {
     void getEqConfig().then((res) => {
       config = res;
     });
   });
 
-  async function persist(next: EqConfig) {
+  onDestroy(() => {
+    if (saveTimer) clearTimeout(saveTimer);
+  });
+
+  async function persistNow(next: EqConfig) {
+    const prev = config;
     config = next;
-    await setEqConfig(next);
+    try {
+      await setEqConfig(next);
+    } catch {
+      config = prev;
+    }
   }
 
   async function toggleEnabled() {
-    await persist({ ...config, enabled: !config.enabled });
+    if (saveTimer) clearTimeout(saveTimer);
+    await persistNow({ ...config, enabled: !config.enabled });
   }
 
   async function applyPreset(preset: (typeof PRESETS)[number]) {
-    await persist({
+    if (saveTimer) clearTimeout(saveTimer);
+    await persistNow({
       enabled: true,
       preset: preset.id,
       bands: [...preset.bands],
     });
   }
 
-  async function updateBand(index: number, value: number) {
+  function updateBand(index: number, value: number) {
     const nextBands = [...config.bands];
     nextBands[index] = value;
-    await persist({
+    const next: EqConfig = {
       enabled: true,
       preset: "custom",
       bands: nextBands,
-    });
+    };
+    config = next;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      void setEqConfig(next).catch(() => {});
+    }, 80);
   }
 </script>
 

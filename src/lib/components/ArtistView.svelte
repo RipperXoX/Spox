@@ -3,8 +3,6 @@
   import {
     cachedCoverUrl,
     getArtistDetail,
-    playSpotify,
-    setShuffle,
     type ArtistDetail,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -24,27 +22,32 @@
   let errorText = $state<string | null>(null);
   let loadedId = $state<string | null>(null);
   let loadedWithEngine = $state(false);
+  let reqSeq = 0;
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   async function load(id: string, force = false) {
+    const seq = ++reqSeq;
+    if (loadedId !== id) {
+      artist = null;
+    }
     loading = true;
     errorText = null;
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getArtistDetail(id, force);
-      if (artistId === id) {
+      if (seq === reqSeq && artistId === id) {
         artist = res;
         loadedId = id;
         loadedWithEngine = withEngine;
       }
     } catch (err) {
-      if (artistId === id) {
+      if (seq === reqSeq && artistId === id) {
         loadedId = id;
         loadedWithEngine = withEngine;
         errorText = String(err);
       }
     } finally {
-      if (artistId === id) {
+      if (seq === reqSeq && artistId === id) {
         loading = false;
       }
     }
@@ -61,11 +64,9 @@
     });
   });
 
-  async function playArtist(shuffled: boolean) {
+  function playArtist(shuffled: boolean) {
     if (!artist) return;
-    await setShuffle(shuffled).catch(() => {});
-    spotifyStore.shuffle = shuffled;
-    await playSpotify({ contextUri: artist.uri });
+    return spotifyStore.playContext(artist.uri, shuffled);
   }
 </script>
 

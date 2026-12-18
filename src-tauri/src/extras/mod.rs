@@ -109,24 +109,32 @@ pub async fn fetch_lyrics(
     Ok(result)
 }
 
-/// Parses standard LRC `[mm:ss.xx] text` lines into sorted millisecond timestamps.
+/// Parses standard LRC `[mm:ss.xx] text` (including multi-timestamp chorus lines) into sorted millisecond timestamps.
 pub fn parse_lrc_lines(raw: &str) -> Vec<LyricLine> {
     let mut lines = Vec::new();
     for line in raw.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with('[') {
-            continue;
+        let mut rest = line.trim();
+        let mut timestamps = Vec::new();
+        while rest.starts_with('[') {
+            let Some(close_idx) = rest.find(']') else {
+                break;
+            };
+            let tag = &rest[1..close_idx];
+            if let Some(time_ms) = parse_lrc_timestamp(tag) {
+                timestamps.push(time_ms);
+                rest = rest[close_idx + 1..].trim_start();
+            } else {
+                break;
+            }
         }
-        let Some(close_idx) = trimmed.find(']') else {
-            continue;
-        };
-        let tag = &trimmed[1..close_idx];
-        let text = trimmed[close_idx + 1..].trim();
-        if let Some(time_ms) = parse_lrc_timestamp(tag) {
-            lines.push(LyricLine {
-                time_ms,
-                text: text.to_string(),
-            });
+        if !timestamps.is_empty() {
+            let text = rest.trim();
+            for time_ms in timestamps {
+                lines.push(LyricLine {
+                    time_ms,
+                    text: text.to_string(),
+                });
+            }
         }
     }
     lines.sort_by_key(|l| l.time_ms);
@@ -140,12 +148,15 @@ fn parse_lrc_timestamp(tag: &str) -> Option<u64> {
         Some((s, f)) => (s, f),
         None => (rest, "0"),
     };
+    if !frac_str.is_ascii() {
+        return None;
+    }
     let secs: u64 = sec_str.parse().ok()?;
     let frac_ms: u64 = match frac_str.len() {
         0 => 0,
         1 => frac_str.parse::<u64>().ok()? * 100,
         2 => frac_str.parse::<u64>().ok()? * 10,
-        _ => frac_str[..3].parse::<u64>().ok()?,
+        _ => frac_str.get(..3)?.parse::<u64>().ok()?,
     };
     Some(mins * 60_000 + secs * 1_000 + frac_ms)
 }

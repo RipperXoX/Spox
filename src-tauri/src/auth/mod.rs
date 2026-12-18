@@ -8,11 +8,12 @@ use rand::RngCore;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 use url::Url;
 
 pub const DEFAULT_SPOTIFY_CLIENT_ID: &str = "65b708073fc0480ea92a077233ca87bd";
@@ -91,6 +92,8 @@ struct SpotifyTokenResponse {
 pub struct AuthManager {
     http: Client,
     tokens: RwLock<Option<StoredTokens>>,
+    refresh_lock: Mutex<()>,
+    session_epoch: AtomicU64,
 }
 
 impl AuthManager {
@@ -99,6 +102,8 @@ impl AuthManager {
         Self {
             http,
             tokens: RwLock::new(initial),
+            refresh_lock: Mutex::new(()),
+            session_epoch: AtomicU64::new(1),
         }
     }
 
@@ -107,16 +112,25 @@ impl AuthManager {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string)
-            .or_else(|| option_env!("SPOX_SPOTIFY_CLIENT_ID").map(ToString::to_string))
+            .or_else(|| {
+                option_env!("SPOX_SPOTIFY_CLIENT_ID")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            })
             .unwrap_or_else(|| DEFAULT_SPOTIFY_CLIENT_ID.to_string())
     }
 
     pub async fn status(&self, configured_custom_id: Option<String>) -> AuthStatus {
         let guard = self.tokens.read().await;
         let custom = configured_custom_id.filter(|s| !s.trim().is_empty());
+        let now = Utc::now().timestamp();
+        let authenticated = guard
+            .as_ref()
+            .is_some_and(|t| t.refresh_token.is_some() || t.expires_at - now > 90);
 
         AuthStatus {
-            authenticated: guard.is_some(),
+            authenticated,
             using_custom_client_id: custom.is_some(),
             custom_client_id: custom,
             redirect_uri: OAUTH_REDIRECT_URI.to_string(),
@@ -152,37 +166,78 @@ impl AuthManager {
         let code = wait_for_oauth_callback(listener, &expected_state).await?;
         let tokens = self.exchange_code(&client_id, &code, &verifier).await?;
 
-        save_tokens_to_keyring(&tokens)?;
+        self.session_epoch.fetch_add(1, Ordering::AcqRel);
+        let to_save = tokens.clone();
+        tokio::task::spawn_blocking(move || save_tokens_to_keyring(&to_save))
+            .await
+            .map_err(|e| AuthError::Keyring(e.to_string()))??;
         *self.tokens.write().await = Some(tokens.clone());
 
         Ok(tokens)
     }
 
     pub async fn get_valid_access_token(&self) -> Result<String, AuthError> {
-        let current = { self.tokens.read().await.clone() };
-        let Some(tokens) = current else {
-            return Err(AuthError::NotAuthenticated);
-        };
-
-        let now = Utc::now().timestamp();
-        if tokens.expires_at - now > 90 {
-            return Ok(tokens.access_token);
+        // Fast path: valid non-expiring token in memory.
+        {
+            let guard = self.tokens.read().await;
+            let Some(tokens) = guard.as_ref() else {
+                return Err(AuthError::NotAuthenticated);
+            };
+            if tokens.expires_at - Utc::now().timestamp() > 90 {
+                return Ok(tokens.access_token.clone());
+            }
         }
+
+        // Slow path: serialize refreshes to prevent PKCE refresh-token rotation races.
+        let _refresh_guard = self.refresh_lock.lock().await;
+        let epoch_before = self.session_epoch.load(Ordering::Acquire);
+
+        let tokens = {
+            let guard = self.tokens.read().await;
+            let Some(tokens) = guard.as_ref() else {
+                return Err(AuthError::NotAuthenticated);
+            };
+            if tokens.expires_at - Utc::now().timestamp() > 90 {
+                return Ok(tokens.access_token.clone());
+            }
+            tokens.clone()
+        };
 
         let Some(refresh_token) = tokens.refresh_token.clone() else {
             return Err(AuthError::NotAuthenticated);
         };
 
-        let refreshed = self.refresh_tokens(&tokens.client_id, &refresh_token).await?;
-        save_tokens_to_keyring(&refreshed)?;
+        let refreshed = match self.refresh_tokens(&tokens.client_id, &refresh_token).await {
+            Ok(t) => t,
+            Err(AuthError::NotAuthenticated) => {
+                // Permanently revoked refresh token (invalid_grant): clear dead session cleanly.
+                if self.session_epoch.load(Ordering::Acquire) == epoch_before {
+                    *self.tokens.write().await = None;
+                    let _ = tokio::task::spawn_blocking(delete_tokens_from_keyring).await;
+                }
+                return Err(AuthError::NotAuthenticated);
+            }
+            Err(e) => return Err(e),
+        };
+
+        // Never resurrect a session that was logged out or replaced while refresh was in flight.
+        if self.session_epoch.load(Ordering::Acquire) != epoch_before {
+            return Err(AuthError::NotAuthenticated);
+        }
+
+        let to_save = refreshed.clone();
+        tokio::task::spawn_blocking(move || save_tokens_to_keyring(&to_save))
+            .await
+            .map_err(|e| AuthError::Keyring(e.to_string()))??;
         *self.tokens.write().await = Some(refreshed.clone());
 
         Ok(refreshed.access_token)
     }
 
     pub async fn logout(&self) -> Result<(), AuthError> {
+        self.session_epoch.fetch_add(1, Ordering::AcqRel);
         *self.tokens.write().await = None;
-        let _ = delete_tokens_from_keyring();
+        let _ = tokio::task::spawn_blocking(delete_tokens_from_keyring).await;
         Ok(())
     }
 
@@ -204,6 +259,12 @@ impl AuthManager {
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
+            if (status == reqwest::StatusCode::BAD_REQUEST
+                || status == reqwest::StatusCode::UNAUTHORIZED)
+                && body.contains("invalid_grant")
+            {
+                return Err(AuthError::NotAuthenticated);
+            }
             return Err(AuthError::ProviderError(format!("{status}: {body}")));
         }
 
@@ -235,6 +296,12 @@ impl AuthManager {
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
+            if (status == reqwest::StatusCode::BAD_REQUEST
+                || status == reqwest::StatusCode::UNAUTHORIZED)
+                && body.contains("invalid_grant")
+            {
+                return Err(AuthError::NotAuthenticated);
+            }
             return Err(AuthError::ProviderError(format!("{status}: {body}")));
         }
 
@@ -269,71 +336,112 @@ async fn wait_for_oauth_callback(
     listener: TcpListener,
     expected_state: &str,
 ) -> Result<String, AuthError> {
-    let accept_result = tokio::time::timeout(Duration::from_secs(180), listener.accept())
-        .await
-        .map_err(|_| AuthError::Timeout)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    let base_url =
+        Url::parse("http://127.0.0.1:8898").map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
 
-    let (mut stream, _) = accept_result.map_err(|e| AuthError::BindFailed(e.to_string()))?;
-    let mut buffer = [0u8; 4096];
-    let bytes_read = stream
-        .read(&mut buffer)
-        .await
-        .map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
-
-    let request = String::from_utf8_lossy(&buffer[..bytes_read]);
-    let request_line = request.lines().next().unwrap_or_default();
-    let path = request_line.split_whitespace().nth(1).unwrap_or("/");
-
-    let full_url = Url::parse(&format!("http://127.0.0.1:8898{path}"))
-        .map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
-
-    let mut code: Option<String> = None;
-    let mut state: Option<String> = None;
-    let mut error: Option<String> = None;
-
-    for (key, value) in full_url.query_pairs() {
-        match key.as_ref() {
-            "code" => code = Some(value.into_owned()),
-            "state" => state = Some(value.into_owned()),
-            "error" => error = Some(value.into_owned()),
-            _ => {}
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Err(AuthError::Timeout);
         }
+
+        let accept_result = tokio::time::timeout(deadline - now, listener.accept())
+            .await
+            .map_err(|_| AuthError::Timeout)?;
+
+        let (mut stream, _) = accept_result.map_err(|e| AuthError::BindFailed(e.to_string()))?;
+
+        // Read full HTTP request headers with a short per-connection timeout so speculative
+        // browser preconnects cannot hang the login listener.
+        let mut request_bytes = Vec::with_capacity(2048);
+        let mut chunk = [0u8; 2048];
+        let read_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while request_bytes.len() < 16_384 {
+            let remaining = read_deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match tokio::time::timeout(remaining, stream.read(&mut chunk)).await {
+                Ok(Ok(0)) | Err(_) => break,
+                Ok(Ok(n)) => {
+                    request_bytes.extend_from_slice(&chunk[..n]);
+                    if request_bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                Ok(Err(_)) => break,
+            }
+        }
+
+        if request_bytes.is_empty() {
+            continue;
+        }
+
+        let request = String::from_utf8_lossy(&request_bytes);
+        let request_line = request.lines().next().unwrap_or_default();
+        let path = request_line.split_whitespace().nth(1).unwrap_or("/");
+        let Ok(full_url) = base_url.join(path) else {
+            continue;
+        };
+
+        // Ignore browser requests for /favicon.ico or unrelated paths and keep listening.
+        if full_url.path() != "/login" {
+            let _ = stream
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        let mut code: Option<String> = None;
+        let mut state: Option<String> = None;
+        let mut error: Option<String> = None;
+
+        for (key, value) in full_url.query_pairs() {
+            match key.as_ref() {
+                "code" => code = Some(value.into_owned()),
+                "state" => state = Some(value.into_owned()),
+                "error" => error = Some(value.into_owned()),
+                _ => {}
+            }
+        }
+
+        let (status_line, html_body, result) = if let Some(err) = error {
+            (
+                "HTTP/1.1 400 Bad Request",
+                "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500'>Giriş iptal edildi</h2><p style='color:#8e939e;font-size:14px'>Bu sekmeyi kapatabilirsin.</p></div></body></html>",
+                Err(AuthError::ProviderError(err)),
+            )
+        } else if state.as_deref() != Some(expected_state) {
+            (
+                "HTTP/1.1 400 Bad Request",
+                "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Güvenlik doğrulaması başarısız.</h2></body></html>",
+                Err(AuthError::StateMismatch),
+            )
+        } else if let Some(auth_code) = code {
+            (
+                "HTTP/1.1 200 OK",
+                "<!doctype html><html><head><script>setTimeout(()=>window.close(),1200)</script></head><body style='background:#141518;color:#eceef2;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500;margin-bottom:8px'>Spox'a bağlandın</h2><p style='color:#8e939e;font-size:14px'>Bu sekme kapanacaktır, Spox penceresine dönebilirsin.</p></div></body></html>",
+                Ok(auth_code),
+            )
+        } else {
+            (
+                "HTTP/1.1 400 Bad Request",
+                "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Eksik yetkilendirme kodu.</h2></body></html>",
+                Err(AuthError::InvalidResponse("Missing code parameter".to_string())),
+            )
+        };
+
+        let response = format!(
+            "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html_body}",
+            html_body.len()
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.shutdown().await;
+
+        return result;
     }
-
-    let (status_line, html_body, result) = if let Some(err) = error {
-        (
-            "HTTP/1.1 400 Bad Request",
-            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500'>Giriş iptal edildi</h2><p style='color:#8e939e;font-size:14px'>Bu sekmeyi kapatabilirsin.</p></div></body></html>",
-            Err(AuthError::ProviderError(err)),
-        )
-    } else if state.as_deref() != Some(expected_state) {
-        (
-            "HTTP/1.1 400 Bad Request",
-            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Güvenlik doğrulaması başarısız.</h2></body></html>",
-            Err(AuthError::StateMismatch),
-        )
-    } else if let Some(auth_code) = code {
-        (
-            "HTTP/1.1 200 OK",
-            "<!doctype html><html><head><script>setTimeout(()=>window.close(),1200)</script></head><body style='background:#141518;color:#eceef2;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='font-weight:500;margin-bottom:8px'>Spox'a bağlandın</h2><p style='color:#8e939e;font-size:14px'>Bu sekme kapanacaktır, Spox penceresine dönebilirsin.</p></div></body></html>",
-            Ok(auth_code),
-        )
-    } else {
-        (
-            "HTTP/1.1 400 Bad Request",
-            "<!doctype html><html><body style='background:#141518;color:#e57373;font-family:-apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><h2>Eksik yetkilendirme kodu.</h2></body></html>",
-            Err(AuthError::InvalidResponse("Missing code parameter".to_string())),
-        )
-    };
-
-    let response = format!(
-        "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html_body}",
-        html_body.len()
-    );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.shutdown().await;
-
-    result
 }
 
 fn keyring_entry() -> Result<keyring::Entry, AuthError> {

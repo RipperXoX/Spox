@@ -61,28 +61,49 @@
       };
     }
 
+    let disposed = false;
     const win = getCurrentWindow();
-    void win.isMaximized().then((m) => (isMaximized = m));
+    void win.isMaximized().then((m) => {
+      if (!disposed) isMaximized = m;
+    });
     let unlisten: (() => void) | null = null;
     void win
       .onResized(() => {
-        void win.isMaximized().then((m) => (isMaximized = m));
+        void win.isMaximized().then((m) => {
+          if (!disposed) isMaximized = m;
+        });
       })
       .then((fn) => {
-        unlisten = fn;
+        if (disposed) fn();
+        else unlisten = fn;
       });
 
     return () => {
+      disposed = true;
+      if (searchTimer) clearTimeout(searchTimer);
       window.removeEventListener("keydown", onGlobalKey);
       window.removeEventListener("mousedown", onOutsideMouseDown);
       unlisten?.();
     };
   });
 
+  $effect(() => {
+    if (!spotifyStore.isAuthenticated) {
+      if (searchTimer) clearTimeout(searchTimer);
+      requestSeq += 1;
+      quickQuery = "";
+      quickTracks = [];
+      quickLoading = false;
+      dropdownOpen = false;
+      activeIdx = -1;
+    }
+  });
+
   function handleQuickInput(val: string) {
     quickQuery = val;
     activeIdx = -1;
     if (searchTimer) clearTimeout(searchTimer);
+    const seq = ++requestSeq;
 
     const trimmed = val.trim();
     if (!trimmed) {
@@ -99,7 +120,6 @@
       return;
     }
 
-    const seq = ++requestSeq;
     quickLoading = true;
     searchTimer = setTimeout(() => {
       void searchSpotify(trimmed, 6)
@@ -119,6 +139,8 @@
 
   function openFullSearch() {
     if (searchTimer) clearTimeout(searchTimer);
+    requestSeq += 1;
+    quickLoading = false;
     const trimmed = quickQuery.trim();
     dropdownOpen = false;
     activeIdx = -1;

@@ -36,7 +36,11 @@ impl Default for EqConfig {
 impl EqConfig {
     pub fn sanitized(mut self) -> Self {
         for g in &mut self.bands {
-            *g = g.clamp(-12.0, 12.0);
+            *g = if g.is_finite() {
+                g.clamp(-12.0, 12.0)
+            } else {
+                0.0
+            };
         }
         self
     }
@@ -179,10 +183,21 @@ impl EqSink {
         }
         self.last_gen = current_gen;
         let cfg = self.shared.get();
-        self.bypass = cfg.is_bypass();
+        let next_bypass = cfg.is_bypass();
+        if next_bypass != self.bypass {
+            self.left = [BiquadState::default(); 10];
+            self.right = [BiquadState::default(); 10];
+        }
+        self.bypass = next_bypass;
         if !self.bypass {
             for (i, &freq) in EQ_BAND_FREQS.iter().enumerate() {
-                self.coeffs[i] = BiquadCoeffs::peaking(freq, f64::from(cfg.bands[i]));
+                let was_active = self.coeffs[i].active;
+                let next_coeff = BiquadCoeffs::peaking(freq, f64::from(cfg.bands[i]));
+                if was_active != next_coeff.active {
+                    self.left[i] = BiquadState::default();
+                    self.right[i] = BiquadState::default();
+                }
+                self.coeffs[i] = next_coeff;
             }
         }
     }

@@ -9,7 +9,8 @@ use crate::spotify::{
     PodcastShow, QueueState, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
 };
 use crate::system::shortcuts::{
-    apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
+    apply_global_shortcuts, apply_global_shortcuts_best_effort, GlobalShortcutsConfig,
+    SETTING_GLOBAL_SHORTCUTS,
 };
 use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
@@ -113,13 +114,21 @@ pub fn set_eco_tray_enabled(state: State<'_, AppState>, enabled: bool) -> Result
 }
 
 #[tauri::command]
-pub fn toggle_mini_player(app: AppHandle) -> Result<bool, String> {
-    system::toggle_mini_player(&app).map_err(|e| e.to_string())
+pub async fn toggle_mini_player(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        system::toggle_mini_player(&app).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn open_main_window(app: AppHandle) -> Result<(), String> {
-    system::open_or_focus_main_window(&app).map_err(|e| e.to_string())
+pub async fn open_main_window(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        system::open_or_focus_main_window(&app).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -152,8 +161,10 @@ pub fn sync_os_media(
 
     if state.discord.is_enabled() {
         let discord = Arc::clone(&state.discord);
+        let seq = discord.next_seq();
         tauri::async_runtime::spawn_blocking(move || {
-            discord.update_presence(
+            discord.update_presence_ordered(
+                seq,
                 title.as_deref(),
                 artist.as_deref(),
                 album.as_deref(),
@@ -185,12 +196,42 @@ pub fn get_discord_rpc_enabled(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-pub fn set_discord_rpc_enabled(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    state.discord.set_enabled(enabled);
+pub async fn set_discord_rpc_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let discord = Arc::clone(&state.discord);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        discord.set_enabled(enabled);
+    })
+    .await;
+
     state
         .cache
         .set_setting(SETTING_DISCORD_RPC, if enabled { "true" } else { "false" })
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    // If enabling while music is already playing locally, push presence right away.
+    if enabled {
+        let local = state.audio.status().await;
+        if local.is_playing {
+            if let Some(track) = local.current_track {
+                let discord = Arc::clone(&state.discord);
+                let seq = discord.next_seq();
+                let artist = track.artists.join(", ");
+                tauri::async_runtime::spawn_blocking(move || {
+                    discord.update_presence_ordered(
+                        seq,
+                        Some(&track.name),
+                        Some(&artist),
+                        Some(&track.album_name),
+                        true,
+                    );
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -215,7 +256,7 @@ pub async fn get_saved_shows(
     if state.audio.is_running().await {
         let shows = state
             .audio
-            .fetch_spclient_saved_shows(lim as usize)
+            .fetch_spclient_saved_shows(lim as usize, off as usize)
             .await
             .map_err(|e| format!("Podcastler yüklenemedi: {e}"))?;
         let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
@@ -277,13 +318,14 @@ pub async fn get_artist_detail(
     force_refresh: Option<bool>,
 ) -> Result<ArtistDetail, String> {
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("artist_v1:{artist_id}");
+    let clean_id = artist_id.rsplit(':').next().unwrap_or(&artist_id);
+    let cache_key = format!("artist_v1:{clean_id}");
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<ArtistDetail>(&cache_key) {
             return Ok(cached);
         }
     }
-    let detail = state.audio.fetch_spclient_artist(&artist_id).await?;
+    let detail = state.audio.fetch_spclient_artist(clean_id).await?;
     let _ = state.cache.set_cached_json(&cache_key, &detail, 1800);
     Ok(detail)
 }
@@ -295,13 +337,14 @@ pub async fn get_album_detail(
     force_refresh: Option<bool>,
 ) -> Result<AlbumDetail, String> {
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("album_v1:{album_id}");
+    let clean_id = album_id.rsplit(':').next().unwrap_or(&album_id);
+    let cache_key = format!("album_v1:{clean_id}");
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<AlbumDetail>(&cache_key) {
             return Ok(cached);
         }
     }
-    let detail = state.audio.fetch_spclient_album(&album_id).await?;
+    let detail = state.audio.fetch_spclient_album(clean_id).await?;
     let _ = state.cache.set_cached_json(&cache_key, &detail, 1800);
     Ok(detail)
 }
@@ -313,7 +356,7 @@ pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String>
 
 #[tauri::command]
 pub async fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    if state.audio.is_running().await && state.audio.set_shuffle(enabled).await.is_ok() {
+    if state.audio.is_active_playback().await && state.audio.set_shuffle(enabled).await.is_ok() {
         return Ok(());
     }
     state
@@ -325,7 +368,7 @@ pub async fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<()
 
 #[tauri::command]
 pub async fn set_repeat(state: State<'_, AppState>, mode: String) -> Result<(), String> {
-    if state.audio.is_running().await && state.audio.set_repeat(&mode).await.is_ok() {
+    if state.audio.is_active_playback().await && state.audio.set_repeat(&mode).await.is_ok() {
         return Ok(());
     }
     state
@@ -352,6 +395,8 @@ pub async fn save_track(state: State<'_, AppState>, track_id: String) -> Result<
         .await
         .map_err(|e| e.to_string())?;
     state.audio.invalidate_liked_cache().await;
+    let _ = state.cache.delete_by_prefix("liked_v4:");
+    let _ = state.cache.delete_by_prefix("liked:");
     Ok(())
 }
 
@@ -363,6 +408,8 @@ pub async fn remove_saved_track(state: State<'_, AppState>, track_id: String) ->
         .await
         .map_err(|e| e.to_string())?;
     state.audio.invalidate_liked_cache().await;
+    let _ = state.cache.delete_by_prefix("liked_v4:");
+    let _ = state.cache.delete_by_prefix("liked:");
     Ok(())
 }
 
@@ -376,7 +423,16 @@ pub async fn add_track_to_playlist(
         .spotify
         .add_track_to_playlist(&playlist_id, &track_uri)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
 }
 
 #[tauri::command]
@@ -389,7 +445,16 @@ pub async fn remove_track_from_playlist(
         .spotify
         .remove_track_from_playlist(&playlist_id, &track_uri)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
 }
 
 #[tauri::command]
@@ -406,14 +471,9 @@ pub async fn create_playlist(
     let user_id = if let Some(sess) = state.audio.session().await {
         sess.username()
     } else {
-        state
-            .spotify
-            .get_current_user(false)
-            .await
-            .map_err(|e| e.to_string())?
-            .id
+        "me".to_string()
     };
-    state
+    let created = state
         .spotify
         .create_playlist(
             &user_id,
@@ -422,7 +482,10 @@ pub async fn create_playlist(
             is_public.unwrap_or(false),
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(created)
 }
 
 #[tauri::command]
@@ -440,7 +503,10 @@ pub async fn update_playlist_details(
         .spotify
         .update_playlist_details(&playlist_id, trimmed, description.as_deref().unwrap_or(""))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
 }
 
 #[tauri::command]
@@ -460,7 +526,19 @@ pub fn set_global_shortcuts(
     state: State<'_, AppState>,
     config: GlobalShortcutsConfig,
 ) -> Result<GlobalShortcutsConfig, String> {
-    apply_global_shortcuts(&app, &config)?;
+    let previous = state
+        .cache
+        .get_setting(SETTING_GLOBAL_SHORTCUTS)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<GlobalShortcutsConfig>(&raw).ok())
+        .unwrap_or_default();
+
+    if let Err(err) = apply_global_shortcuts(&app, &config) {
+        apply_global_shortcuts_best_effort(&app, &previous);
+        return Err(err);
+    }
+
     let raw = serde_json::to_string(&config).map_err(|e| e.to_string())?;
     state
         .cache
@@ -561,6 +639,10 @@ pub async fn login_spotify(
         .await
         .map_err(|e| e.to_string())?;
 
+    // Shut down any previous account's audio session & clear metadata cache before starting fresh.
+    state.audio.shutdown().await;
+    let _ = state.cache.clear_responses();
+
     // Start local librespot engine automatically (non-fatal if account is not Premium).
     let _ = state.audio.start(&tokens.access_token, Some(app)).await;
 
@@ -586,6 +668,9 @@ pub async fn login_spotify(
 #[tauri::command]
 pub async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.shutdown().await;
+    state.system.update_os_media(None, None, None, None, None, false);
+    let discord = Arc::clone(&state.discord);
+    let _ = tauri::async_runtime::spawn_blocking(move || discord.disconnect()).await;
     state.auth.logout().await.map_err(|e| e.to_string())?;
     state.cache.clear_responses().map_err(|e| e.to_string())?;
     Ok(())
@@ -642,10 +727,9 @@ pub async fn get_user_playlists(
             .fetch_spclient_playlists(lim as usize, off as usize)
             .await
         {
-            if !playlists.is_empty() {
-                let _ = state.cache.set_cached_json(&cache_key, &playlists, 300);
-                return Ok(playlists);
-            }
+            let ttl = if playlists.is_empty() { 60 } else { 300 };
+            let _ = state.cache.set_cached_json(&cache_key, &playlists, ttl);
+            return Ok(playlists);
         }
     }
 
@@ -670,9 +754,7 @@ pub async fn get_liked_tracks(
 
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
-            if !cached.items.is_empty() {
-                return Ok(cached);
-            }
+            return Ok(cached);
         }
     }
 
@@ -683,28 +765,20 @@ pub async fn get_liked_tracks(
             .fetch_spclient_liked_tracks(lim, off, force)
             .await
         {
-            if !page.items.is_empty() || off > 0 {
-                let expected = page.total.saturating_sub(off).min(lim);
-                if page.items.len() * 2 >= expected {
-                    let _ = state.cache.set_cached_json(&cache_key, &page, 300);
-                }
-                return Ok(page);
+            let expected = page.total.saturating_sub(off).min(lim);
+            if expected == 0 || page.items.len() * 2 >= expected {
+                let ttl = if page.items.is_empty() { 60 } else { 300 };
+                let _ = state.cache.set_cached_json(&cache_key, &page, ttl);
             }
+            return Ok(page);
         }
     }
 
-    let items = state
+    state
         .spotify
         .get_liked_tracks(lim.min(50) as u32, off as u32, force)
         .await
-        .map_err(|e| e.to_string())?;
-    let len = items.len();
-    Ok(PagedTracks {
-        items,
-        total: off + len,
-        offset: off,
-        has_more: len >= lim.min(50),
-    })
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -722,9 +796,7 @@ pub async fn get_playlist_tracks(
 
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
-            if !cached.items.is_empty() {
-                return Ok(cached);
-            }
+            return Ok(cached);
         }
     }
 
@@ -736,25 +808,19 @@ pub async fn get_playlist_tracks(
             .await
         {
             let expected = page.total.saturating_sub(off).min(lim);
-            if page.items.len() * 2 >= expected {
-                let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+            if expected == 0 || page.items.len() * 2 >= expected {
+                let ttl = if page.items.is_empty() { 60 } else { 300 };
+                let _ = state.cache.set_cached_json(&cache_key, &page, ttl);
             }
             return Ok(page);
         }
     }
 
-    let items = state
+    state
         .spotify
         .get_playlist_tracks(&playlist_id, lim as u32, off as u32, force)
         .await
-        .map_err(|e| e.to_string())?;
-    let len = items.len();
-    Ok(PagedTracks {
-        items,
-        total: off + len,
-        offset: off,
-        has_more: len >= lim,
-    })
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -775,16 +841,16 @@ pub async fn search_spotify(
     }
 
     // Prefer internal SpClient search (zero Web API 429 rate limits!).
+    // Trust legitimate empty results from SpClient instead of falling through to 429-prone Web API.
     if state.audio.is_running().await {
         if let Ok(res) = state.audio.search_spclient(trimmed, lim as usize).await {
-            if !res.tracks.is_empty()
-                || !res.artists.is_empty()
-                || !res.albums.is_empty()
-                || !res.playlists.is_empty()
-            {
-                let _ = state.cache.set_cached_json(&cache_key, &res, 180);
-                return Ok(res);
-            }
+            let is_empty = res.tracks.is_empty()
+                && res.artists.is_empty()
+                && res.albums.is_empty()
+                && res.playlists.is_empty();
+            let ttl = if is_empty { 60 } else { 180 };
+            let _ = state.cache.set_cached_json(&cache_key, &res, ttl);
+            return Ok(res);
         }
     }
 
@@ -804,22 +870,24 @@ pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice
 pub async fn get_playback_state(
     state: State<'_, AppState>,
 ) -> Result<Option<PlaybackState>, String> {
-    // When local librespot engine is actively holding playback, return it directly
-    // instead of polling the public Web API (prevents background 429 rate limits).
-    let local = state.audio.status().await;
-    if local.running && local.current_track.is_some() {
-        return Ok(Some(PlaybackState {
-            is_playing: local.is_playing,
-            progress_ms: u64::from(local.position_ms),
-            device: Some(SpotifyDevice {
-                id: Some("local-spox".to_string()),
-                name: local.device_name,
-                device_type: "Computer".to_string(),
-                is_active: true,
-                volume_percent: Some(local.volume_percent),
-            }),
-            track: local.current_track,
-        }));
+    // When local librespot engine is actively the playback device, return live extrapolated state
+    // directly without hitting the public Web API (prevents background 429 rate limits).
+    if state.audio.is_active_playback().await {
+        let local = state.audio.status().await;
+        if local.current_track.is_some() {
+            return Ok(Some(PlaybackState {
+                is_playing: local.is_playing,
+                progress_ms: u64::from(local.position_ms),
+                device: Some(SpotifyDevice {
+                    id: Some("local-spox".to_string()),
+                    name: local.device_name,
+                    device_type: "Computer".to_string(),
+                    is_active: true,
+                    volume_percent: Some(local.volume_percent),
+                }),
+                track: local.current_track,
+            }));
+        }
     }
 
     if let Ok(Some(remote)) = state.spotify.get_playback_state().await {
@@ -836,9 +904,12 @@ pub async fn play_spotify(
     track_uri: Option<String>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    // When targeting local playback and librespot is running, play directly via Spirc::load (zero 429!).
-    if device_id.is_none()
-        && state.audio.is_running().await
+    let starting_new_item = context_uri.is_some() || track_uri.is_some();
+    let route_local = device_id.is_none()
+        && ((starting_new_item && state.audio.is_running().await)
+            || state.audio.is_active_playback().await);
+
+    if route_local
         && state
             .audio
             .load_and_play(context_uri.as_deref(), track_uri.as_deref())
@@ -864,7 +935,10 @@ pub async fn pause_spotify(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    if device_id.is_none() && state.audio.is_running().await && state.audio.pause().await.is_ok() {
+    if device_id.is_none()
+        && state.audio.is_active_playback().await
+        && state.audio.pause().await.is_ok()
+    {
         return Ok(());
     }
     state
@@ -879,7 +953,10 @@ pub async fn next_track(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    if device_id.is_none() && state.audio.is_running().await && state.audio.next().await.is_ok() {
+    if device_id.is_none()
+        && state.audio.is_active_playback().await
+        && state.audio.next().await.is_ok()
+    {
         return Ok(());
     }
     state
@@ -894,7 +971,10 @@ pub async fn previous_track(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    if device_id.is_none() && state.audio.is_running().await && state.audio.prev().await.is_ok() {
+    if device_id.is_none()
+        && state.audio.is_active_playback().await
+        && state.audio.prev().await.is_ok()
+    {
         return Ok(());
     }
     state
@@ -911,7 +991,7 @@ pub async fn set_volume(
     device_id: Option<String>,
 ) -> Result<(), String> {
     if device_id.is_none()
-        && state.audio.is_running().await
+        && state.audio.is_active_playback().await
         && state.audio.set_volume(volume_percent).await.is_ok()
     {
         return Ok(());
@@ -933,7 +1013,11 @@ pub async fn transfer_playback(
         .spotify
         .transfer_playback(&device_id, play)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if device_id != "local-spox" {
+        state.audio.mark_remote_active().await;
+    }
+    Ok(())
 }
 
 #[tauri::command]

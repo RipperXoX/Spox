@@ -18,14 +18,16 @@
   let loadingEpisodes = $state(false);
   let errorText = $state<string | null>(null);
   let loadedWithEngine = $state(false);
+  let episodesReqSeq = 0;
 
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
   $effect(() => {
     const ready = engineRunning;
-    if (!ready) return;
+    const busy = loadingShows;
+    if (!ready || busy) return;
     untrack(() => {
-      if (!loadedWithEngine && !loadingShows) {
+      if (!loadedWithEngine) {
         void loadShows(shows.length === 0);
       }
     });
@@ -47,23 +49,32 @@
     }
   }
 
-  async function openShow(show: PodcastShow) {
+  async function openShow(show: PodcastShow, force = false) {
+    const seq = ++episodesReqSeq;
     selectedShow = show;
     loadingEpisodes = true;
     errorText = null;
     try {
-      episodes = await getShowEpisodes(show.id, 30, 0, false);
+      const res = await getShowEpisodes(show.id, 30, 0, force);
+      if (seq === episodesReqSeq && selectedShow?.id === show.id) {
+        episodes = res;
+      }
     } catch (err) {
-      errorText = String(err);
-      episodes = [];
+      if (seq === episodesReqSeq && selectedShow?.id === show.id) {
+        errorText = String(err);
+        episodes = [];
+      }
     } finally {
-      loadingEpisodes = false;
+      if (seq === episodesReqSeq && selectedShow?.id === show.id) {
+        loadingEpisodes = false;
+      }
     }
   }
 
   async function playEpisode(ep: PodcastEpisode) {
     try {
       await playSpotify({ trackUri: ep.uri });
+      await spotifyStore.refreshPlayback();
     } catch (err) {
       errorText = String(err);
     }
@@ -100,7 +111,7 @@
 
     <button
       type="button"
-      onclick={() => (selectedShow ? openShow(selectedShow) : loadShows(true))}
+      onclick={() => (selectedShow ? openShow(selectedShow, true) : loadShows(true))}
       class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
     >
       <Icon name="refresh" size={13} />

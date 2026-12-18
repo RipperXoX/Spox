@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { toggleMiniPlayer } from "../ipc/commands";
@@ -6,6 +7,7 @@
 
   let query = $state("");
   let selectedIndex = $state(0);
+  let inputEl = $state<HTMLInputElement | null>(null);
 
   const actions = [
     { id: "classic", label: "Yerleşim: Klasik", hint: "Görünüm", run: () => appState.setLayout("classic") },
@@ -14,17 +16,17 @@
     { id: "theme", label: "Tema Değiştir (Koyu / Açık)", hint: "Görünüm", run: () => appState.toggleTheme() },
     { id: "eco", label: "Eco / Güç Tasarrufu Modunu Değiştir", hint: "Güç", run: () => appState.toggleEcoMode() },
     { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
-    { id: "split", label: "Yan Yana Görünümü Aç / Kapat", hint: "Sekme", run: () => tabsStore.toggleSplit() },
+    { id: "split", label: "Yan Yana Görünümü Aç / Kapat", hint: "Panel", run: () => tabsStore.toggleSplit() },
     { id: "mini", label: "Mini Oynatıcıyı Aç / Kapat", hint: "Pencere", run: () => void toggleMiniPlayer() },
     {
       id: "search",
-      label: "Arama Sekmesine Git",
+      label: "Keşfet & Ara Sayfasına Git",
       hint: "Gezinme",
-      run: () => tabsStore.openTab({ id: "search", title: "Ara", kind: "search" }),
+      run: () => tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" }),
     },
     {
       id: "podcasts",
-      label: "Podcastler Sekmesini Aç",
+      label: "Podcastler Sayfasını Aç",
       hint: "Gezinme",
       run: () => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" }),
     },
@@ -44,6 +46,21 @@
     if (selectedIndex >= filtered.length) {
       selectedIndex = 0;
     }
+  });
+
+  // Autofocus input & bind window keyboard controls when opened; always reset query on close.
+  $effect(() => {
+    if (!appState.commandPaletteOpen) {
+      query = "";
+      selectedIndex = 0;
+      return;
+    }
+    void tick().then(() => {
+      inputEl?.focus();
+    });
+    const onKey = (e: KeyboardEvent) => handleKeyDown(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
 
   function close() {
@@ -80,20 +97,21 @@
     role="dialog"
     aria-modal="true"
     tabindex="-1"
-    onclick={close}
-    onkeydown={handleKeyDown}
+    onclick={(e) => {
+      if (e.target === e.currentTarget) close();
+    }}
+    onkeydown={(e) => e.key === "Escape" && close()}
   >
     <div
       class="w-full max-w-md overflow-hidden rounded-2xl bg-[#1d1f24] shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
-      role="presentation"
-      onclick={(e) => e.stopPropagation()}
     >
       <div class="flex items-center gap-2.5 border-b border-white/[0.06] px-4 py-3">
         <Icon name="search" size={15} class="text-[#787d89]" />
         <input
+          bind:this={inputEl}
           type="text"
           bind:value={query}
-          placeholder="Komut veya sekme ara..."
+          placeholder="Komut veya sayfa ara..."
           class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#686d78] outline-none"
         />
       </div>

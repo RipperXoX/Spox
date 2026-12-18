@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { cachedCoverUrl } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -18,10 +18,14 @@
   $effect(() => {
     const storeQ = spotifyStore.searchQuery;
     untrack(() => {
-      if (storeQ !== query) {
+      if (storeQ !== query.trim()) {
         query = storeQ;
       }
     });
+  });
+
+  onDestroy(() => {
+    if (debounceTimer) clearTimeout(debounceTimer);
   });
 
   const filters: { id: SearchFilter; label: string }[] = [
@@ -119,6 +123,7 @@
           <button
             type="button"
             onclick={() => {
+              if (debounceTimer) clearTimeout(debounceTimer);
               query = "";
               void spotifyStore.search("");
             }}
@@ -188,10 +193,23 @@
         </div>
       {/if}
     </div>
+  {:else if spotifyStore.searching && !hasResults}
+    <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+      Aranıyor...
+    </div>
+  {:else if !hasResults}
+    <div class="rounded-xl bg-white/[0.02] px-6 py-10 text-center text-xs text-[#727783]">
+      “{query.trim()}” için sonuç bulunamadı.
+    </div>
   {:else if filter === "tracks"}
     <TrackList tracks={results.tracks} emptyText="Parça bulunamadı." />
   {:else}
     <div class="min-h-0 flex-1 space-y-6 overflow-y-auto pr-1">
+      {#if (filter === "artists" && results.artists.length === 0) || (filter === "albums" && results.albums.length === 0) || (filter === "playlists" && results.playlists.length === 0)}
+        <div class="rounded-xl bg-white/[0.02] px-6 py-10 text-center text-xs text-[#727783]">
+          Bu kategoride sonuç bulunamadı.
+        </div>
+      {/if}
       {#if (filter === "all" || filter === "artists") && results.artists.length > 0}
         <div>
           <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Sanatçılar</h2>

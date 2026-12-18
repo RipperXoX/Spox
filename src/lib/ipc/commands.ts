@@ -274,6 +274,9 @@ export async function logoutSpotify(): Promise<void> {
 }
 
 export async function getCurrentUser(forceRefresh = false): Promise<SpotifyUser> {
+  if (!isTauriRuntime()) {
+    return { id: "preview", displayName: "Spox Önizleme", email: null, product: null, avatarUrl: null };
+  }
   return invoke<SpotifyUser>("get_current_user", { forceRefresh });
 }
 
@@ -543,10 +546,16 @@ export async function getArtistDetail(
   artistId: string,
   forceRefresh = false
 ): Promise<ArtistDetail> {
+  if (!isTauriRuntime()) {
+    throw new Error("Sanatçı detayı masaüstü uygulamasında kullanılabilir.");
+  }
   return invoke<ArtistDetail>("get_artist_detail", { artistId, forceRefresh });
 }
 
 export async function getAlbumDetail(albumId: string, forceRefresh = false): Promise<AlbumDetail> {
+  if (!isTauriRuntime()) {
+    throw new Error("Albüm detayı masaüstü uygulamasında kullanılabilir.");
+  }
   return invoke<AlbumDetail>("get_album_detail", { albumId, forceRefresh });
 }
 
@@ -610,6 +619,9 @@ export async function createPlaylist(
   description = "",
   isPublic = false
 ): Promise<PlaylistSummary> {
+  if (!isTauriRuntime()) {
+    throw new Error("Çalma listesi oluşturma masaüstü uygulamasında kullanılabilir.");
+  }
   return invoke<PlaylistSummary>("create_playlist", { name, description, isPublic });
 }
 

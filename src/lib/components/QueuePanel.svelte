@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { cachedCoverUrl, getQueue, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -7,6 +7,18 @@
 
   let loading = $state(false);
   let remoteQueue = $state<TrackItem[]>([]);
+  let queueReqSeq = 0;
+
+  const fallbackContextUri = $derived.by(() => {
+    const activeTab = tabsStore.activeTab;
+    if (activeTab?.kind === "playlist" && activeTab.playlistUri) {
+      return activeTab.playlistUri;
+    }
+    if (activeTab?.kind === "liked" && spotifyStore.user?.id) {
+      return `spotify:user:${spotifyStore.user.id}:collection`;
+    }
+    return undefined;
+  });
 
   // If Spotify Web API queue is rate-limited, gracefully derive upcoming tracks from the active playlist!
   const displayQueue = $derived.by(() => {
@@ -26,19 +38,39 @@
 
   async function refresh() {
     if (!spotifyStore.isAuthenticated) return;
+    const seq = ++queueReqSeq;
     loading = true;
     try {
       const res = await getQueue();
-      remoteQueue = res.queue;
+      if (seq === queueReqSeq) {
+        remoteQueue = res.queue;
+      }
     } catch {
-      remoteQueue = [];
+      if (seq === queueReqSeq) {
+        remoteQueue = [];
+      }
     } finally {
-      loading = false;
+      if (seq === queueReqSeq) {
+        loading = false;
+      }
     }
   }
 
   onMount(() => {
     void refresh();
+  });
+
+  // Auto-refresh queue when active track changes or user enqueues a track.
+  $effect(() => {
+    const _trackUri = spotifyStore.playback?.track?.uri ?? null;
+    const _ver = spotifyStore.queueVersion;
+    void _trackUri;
+    void _ver;
+    untrack(() => {
+      if (spotifyStore.isAuthenticated) {
+        void refresh();
+      }
+    });
   });
 </script>
 
@@ -84,7 +116,8 @@
       {#each displayQueue as track, idx (track.id + ":" + idx)}
         <button
           type="button"
-          onclick={() => spotifyStore.playTrack(track)}
+          onclick={() =>
+            spotifyStore.playTrack(track, remoteQueue.length === 0 ? fallbackContextUri : undefined)}
           class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
         >
           {#if track.albumImageUrl}

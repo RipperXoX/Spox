@@ -8,6 +8,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use thiserror::Error;
 
@@ -43,6 +44,8 @@ pub struct CacheStore {
     conn: Mutex<Connection>,
     db_path: PathBuf,
     covers_dir: PathBuf,
+    clear_epoch: AtomicU64,
+    tmp_seq: AtomicU64,
 }
 
 impl CacheStore {
@@ -82,10 +85,19 @@ impl CacheStore {
              );",
         )?;
 
+        // Prune expired metadata rows on startup so SQLite never grows unbounded.
+        let now = Utc::now().timestamp();
+        let _ = conn.execute(
+            "DELETE FROM cached_responses WHERE (?1 - updated_at) > ttl_secs",
+            params![now],
+        );
+
         Ok(Self {
             conn: Mutex::new(conn),
             db_path,
             covers_dir,
+            clear_epoch: AtomicU64::new(1),
+            tmp_seq: AtomicU64::new(1),
         })
     }
 
@@ -127,11 +139,25 @@ impl CacheStore {
 
         let now = Utc::now().timestamp();
         if now - updated_at > ttl_secs {
+            let _ = conn.execute(
+                "DELETE FROM cached_responses WHERE cache_key = ?1",
+                params![key],
+            );
             return Ok(None);
         }
 
         let parsed = serde_json::from_str(&payload)?;
         Ok(Some(parsed))
+    }
+
+    pub fn delete_by_prefix(&self, prefix: &str) -> Result<(), CacheError> {
+        let conn = self.conn.lock().map_err(|_| CacheError::LockPoisoned)?;
+        let pattern = format!("{prefix}%");
+        conn.execute(
+            "DELETE FROM cached_responses WHERE cache_key LIKE ?1",
+            params![pattern],
+        )?;
+        Ok(())
     }
 
     pub fn set_cached_json<T: Serialize>(
@@ -162,37 +188,45 @@ impl CacheStore {
         image_url: &str,
     ) -> Result<(Vec<u8>, &'static str), CacheError> {
         let url_hash = hash_url(image_url);
-        let now = Utc::now().timestamp();
+        let epoch_at_start = self.clear_epoch.load(Ordering::Acquire);
 
         // Fast path: check SQLite index + disk file.
         let cached_path = {
             let conn = self.conn.lock().map_err(|_| CacheError::LockPoisoned)?;
-            let found: Option<String> = conn
-                .query_row(
-                    "SELECT file_path FROM cover_cache_index WHERE url_hash = ?1",
-                    params![&url_hash],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if found.is_some() {
-                let _ = conn.execute(
-                    "UPDATE cover_cache_index SET last_accessed = ?1 WHERE url_hash = ?2",
-                    params![now, &url_hash],
-                );
-            }
-            found
+            conn.query_row(
+                "SELECT file_path FROM cover_cache_index WHERE url_hash = ?1",
+                params![&url_hash],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
         };
 
         if let Some(path_str) = cached_path {
-            if let Ok(bytes) = fs::read(&path_str) {
-                if !bytes.is_empty() {
+            match fs::read(&path_str) {
+                Ok(bytes) if !bytes.is_empty() => {
+                    let now = Utc::now().timestamp();
+                    if let Ok(conn) = self.conn.lock() {
+                        let _ = conn.execute(
+                            "UPDATE cover_cache_index SET last_accessed = ?1 WHERE url_hash = ?2",
+                            params![now, &url_hash],
+                        );
+                    }
                     let mime = detect_image_mime(&bytes);
                     return Ok((bytes, mime));
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if let Ok(conn) = self.conn.lock() {
+                        let _ = conn.execute(
+                            "DELETE FROM cover_cache_index WHERE url_hash = ?1",
+                            params![&url_hash],
+                        );
+                    }
+                }
+                _ => {}
             }
         }
 
-        // Cache miss: download once, save to disk, index in SQLite, and enforce LRU cap.
+        // Cache miss: download once, save atomically to disk, index in SQLite, and enforce LRU cap.
         let bytes = http
             .get(image_url)
             .send()
@@ -202,31 +236,58 @@ impl CacheStore {
             .await?
             .to_vec();
 
-        let file_path = self.covers_dir.join(format!("{url_hash}.img"));
-        fs::write(&file_path, &bytes)?;
-
-        let size_bytes = bytes.len() as i64;
-        let path_string = file_path.to_string_lossy().to_string();
-
-        {
-            let conn = self.conn.lock().map_err(|_| CacheError::LockPoisoned)?;
-            conn.execute(
-                "INSERT INTO cover_cache_index (url_hash, file_path, size_bytes, last_accessed)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(url_hash) DO UPDATE SET
-                     file_path = excluded.file_path,
-                     size_bytes = excluded.size_bytes,
-                     last_accessed = excluded.last_accessed",
-                params![&url_hash, &path_string, size_bytes, now],
-            )?;
-            evict_lru_covers_locked(&conn);
+        if bytes.is_empty() {
+            return Err(CacheError::Io(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "Boş kapak görüntüsü yanıtı",
+            )));
         }
 
         let mime = detect_image_mime(&bytes);
+
+        // If clear_responses() ran during download, return the bytes without re-inserting phantom cache rows.
+        if self.clear_epoch.load(Ordering::Acquire) != epoch_at_start {
+            return Ok((bytes, mime));
+        }
+
+        let file_path = self.covers_dir.join(format!("{url_hash}.img"));
+        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = self.covers_dir.join(format!("{url_hash}.{seq}.tmp"));
+
+        if fs::write(&tmp_path, &bytes).is_ok() {
+            // Atomic rename on same filesystem; on Windows ignore race if another task just wrote it.
+            let renamed = fs::rename(&tmp_path, &file_path);
+            if renamed.is_err() {
+                let _ = fs::remove_file(&tmp_path);
+            }
+
+            if file_path.exists() && self.clear_epoch.load(Ordering::Acquire) == epoch_at_start {
+                let now = Utc::now().timestamp();
+                let size_bytes = bytes.len() as i64;
+                let path_string = file_path.to_string_lossy().to_string();
+
+                if let Ok(conn) = self.conn.lock() {
+                    if self.clear_epoch.load(Ordering::Acquire) == epoch_at_start {
+                        let _ = conn.execute(
+                            "INSERT INTO cover_cache_index (url_hash, file_path, size_bytes, last_accessed)
+                             VALUES (?1, ?2, ?3, ?4)
+                             ON CONFLICT(url_hash) DO UPDATE SET
+                                 file_path = excluded.file_path,
+                                 size_bytes = excluded.size_bytes,
+                                 last_accessed = excluded.last_accessed",
+                            params![&url_hash, &path_string, size_bytes, now],
+                        );
+                        evict_lru_covers_locked(&conn, &url_hash);
+                    }
+                }
+            }
+        }
+
         Ok((bytes, mime))
     }
 
     pub fn clear_responses(&self) -> Result<(), CacheError> {
+        self.clear_epoch.fetch_add(1, Ordering::AcqRel);
         let conn = self.conn.lock().map_err(|_| CacheError::LockPoisoned)?;
         conn.execute("DELETE FROM cached_responses", [])?;
         conn.execute("DELETE FROM cover_cache_index", [])?;
@@ -240,8 +301,12 @@ impl CacheStore {
 
     pub fn stats(&self) -> Result<CacheStats, CacheError> {
         let conn = self.conn.lock().map_err(|_| CacheError::LockPoisoned)?;
-        let cached_entries: i64 =
-            conn.query_row("SELECT COUNT(*) FROM cached_responses", [], |r| r.get(0))?;
+        let now = Utc::now().timestamp();
+        let cached_entries: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM cached_responses WHERE (?1 - updated_at) <= ttl_secs",
+            params![now],
+            |r| r.get(0),
+        )?;
         let cover_count: i64 =
             conn.query_row("SELECT COUNT(*) FROM cover_cache_index", [], |r| r.get(0))?;
         let cover_size_i64: i64 = conn.query_row(
@@ -249,7 +314,14 @@ impl CacheStore {
             [],
             |r| r.get(0),
         )?;
-        let db_size_bytes = fs::metadata(&self.db_path).map(|m| m.len()).unwrap_or(0);
+        let base_size = fs::metadata(&self.db_path).map(|m| m.len()).unwrap_or(0);
+        let wal_size = fs::metadata(format!("{}-wal", self.db_path.to_string_lossy()))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let shm_size = fs::metadata(format!("{}-shm", self.db_path.to_string_lossy()))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let db_size_bytes = base_size + wal_size + shm_size;
 
         Ok(CacheStats {
             db_path: self.db_path.to_string_lossy().to_string(),
@@ -261,7 +333,7 @@ impl CacheStore {
     }
 }
 
-fn evict_lru_covers_locked(conn: &Connection) {
+fn evict_lru_covers_locked(conn: &Connection, protected_hash: &str) {
     let total_bytes: i64 = conn
         .query_row(
             "SELECT COALESCE(SUM(size_bytes), 0) FROM cover_cache_index",
@@ -291,12 +363,21 @@ fn evict_lru_covers_locked(conn: &Connection) {
         if remaining <= COVER_CACHE_TARGET_BYTES {
             break;
         }
-        let _ = fs::remove_file(&path);
-        let _ = conn.execute(
-            "DELETE FROM cover_cache_index WHERE url_hash = ?1",
-            params![hash],
-        );
-        remaining = remaining.saturating_sub(size.max(0) as u64);
+        if hash == protected_hash {
+            continue;
+        }
+        let removed = match fs::remove_file(&path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        };
+        if removed {
+            let _ = conn.execute(
+                "DELETE FROM cover_cache_index WHERE url_hash = ?1",
+                params![hash],
+            );
+            remaining = remaining.saturating_sub(size.max(0) as u64);
+        }
     }
 }
 

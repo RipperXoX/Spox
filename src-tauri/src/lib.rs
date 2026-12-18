@@ -9,7 +9,9 @@ pub mod system;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use commands::AppState;
 use std::sync::Arc;
-use system::shortcuts::{apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS};
+use system::shortcuts::{
+    apply_global_shortcuts_best_effort, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
+};
 use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -81,7 +83,7 @@ pub fn run() {
                 .flatten()
                 .and_then(|raw| serde_json::from_str::<GlobalShortcutsConfig>(&raw).ok())
                 .unwrap_or_default();
-            let _ = apply_global_shortcuts(handle, &shortcuts_cfg);
+            apply_global_shortcuts_best_effort(handle, &shortcuts_cfg);
 
             Ok(())
         })
@@ -142,14 +144,23 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
             let state = app_handle.state::<AppState>();
             // Eco Tray Mode: allow the WebView window to close (reclaiming ~50-80 MB RAM)
             // while keeping the Rust process & librespot engine running in the system tray.
-            if state.system.is_eco_tray_enabled() && !state.system.is_quitting() {
+            if code.is_none()
+                && state.system.is_eco_tray_enabled()
+                && !state.system.is_quitting()
+            {
                 api.prevent_exit();
             }
         }
+        RunEvent::Exit => {
+            let state = app_handle.state::<AppState>();
+            state.discord.disconnect();
+            tauri::async_runtime::block_on(state.audio.shutdown());
+        }
+        _ => {}
     });
 }

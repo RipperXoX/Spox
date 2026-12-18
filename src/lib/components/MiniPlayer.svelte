@@ -13,12 +13,31 @@
   });
 
   onMount(() => {
-    void spotifyStore.bootstrap();
-    const id = setInterval(() => {
+    void spotifyStore.bootstrapMini();
+    const pollId = setInterval(() => {
       if (!document.hidden && spotifyStore.isAuthenticated) {
         void spotifyStore.refreshPlayback();
       }
     }, 8000);
+    return () => clearInterval(pollId);
+  });
+
+  // Smooth local progress bar ticker while playing in MiniPlayer window.
+  $effect(() => {
+    if (!playing) return;
+    let lastTick = performance.now();
+    const id = setInterval(() => {
+      const now = performance.now();
+      const delta = Math.max(0, Math.min(2000, Math.round(now - lastTick)));
+      lastTick = now;
+      if (document.hidden || !spotifyStore.playback?.track || !spotifyStore.playback.isPlaying) {
+        return;
+      }
+      spotifyStore.playback.progressMs = Math.min(
+        spotifyStore.playback.progressMs + delta,
+        spotifyStore.playback.track.durationMs
+      );
+    }, 400);
     return () => clearInterval(id);
   });
 
@@ -62,8 +81,9 @@
     <div class="flex shrink-0 items-center gap-1">
       <button
         type="button"
+        disabled={!spotifyStore.isAuthenticated}
         onclick={() => spotifyStore.previous()}
-        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white"
+        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
         aria-label="Önceki"
       >
         <Icon name="prev" size={13} />
@@ -71,8 +91,9 @@
 
       <button
         type="button"
+        disabled={!spotifyStore.isAuthenticated}
         onclick={() => spotifyStore.togglePlayPause()}
-        class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] hover:bg-white"
+        class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] hover:bg-white disabled:opacity-40"
         aria-label="Oynat / Duraklat"
       >
         <Icon name={playing ? "pause" : "play"} size={13} />
@@ -80,8 +101,9 @@
 
       <button
         type="button"
+        disabled={!spotifyStore.isAuthenticated}
         onclick={() => spotifyStore.next()}
-        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white"
+        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
         aria-label="Sonraki"
       >
         <Icon name="next" size={13} />
