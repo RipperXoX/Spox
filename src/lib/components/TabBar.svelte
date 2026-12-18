@@ -211,17 +211,17 @@
 <header class="relative z-30 flex h-12 shrink-0 items-center bg-[#111214] pl-3">
   <!-- Left: Brand + Back/Forward history -->
   <div class="flex shrink-0 items-center gap-2">
-    <div
-      data-tauri-drag-region
-      ondblclick={toggleMaximizeWin}
-      role="presentation"
-      class="flex h-12 items-center gap-2 pl-0.5 pr-1 text-[13px] font-medium tracking-tight text-[#d8dce3]"
+    <button
+      type="button"
+      onclick={() => tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" })}
+      class="flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] font-medium tracking-tight text-[#d8dce3] transition-colors hover:bg-white/[0.05]"
+      title="Ana Sayfa"
     >
       <span class="pointer-events-none flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.07] text-[#eceef2]">
         <Icon name="music" size={13} />
       </span>
       <span class="pointer-events-none">Spox</span>
-    </div>
+    </button>
 
     {#if spotifyStore.isAuthenticated}
       <div class="flex items-center gap-0.5">
@@ -375,7 +375,7 @@
       class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.splitTabId
         ? 'bg-white/[0.09] text-[#eceef2]'
         : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
-      title="Sözler & Sıra paneli (Ctrl+\)"
+      title="Parça Bilgisi & Sıra paneli (Ctrl+\)"
     >
       <Icon name="split" size={14} />
       <span class="hidden lg:inline">Böl</span>
@@ -391,6 +391,26 @@
     >
       <Icon name="leaf" size={14} />
       <span class="hidden lg:inline">Eco</span>
+    </button>
+
+    <button
+      type="button"
+      onclick={() => {
+        if (tabsStore.activeTab?.kind === "settings") {
+          if (tabsStore.canGoBack) tabsStore.goBack();
+          else tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" });
+        } else {
+          tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" });
+        }
+      }}
+      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'settings'
+        ? 'bg-white/[0.1] text-[#eceef2]'
+        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+      title="Ayarlar"
+      aria-label="Ayarlar"
+    >
+      <Icon name="settings" size={14} />
+      <span class="hidden xl:inline">Ayarlar</span>
     </button>
 
     <button
