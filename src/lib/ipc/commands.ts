@@ -1,15 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+export type RepeatMode = "off" | "context" | "track";
+
 export interface LocalEngineStatus {
   running: boolean;
   deviceName: string;
   isPlaying: boolean;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
   volumePercent: number;
   positionMs: number;
   currentTrackUri: string | null;
   currentTrack: TrackItem | null;
   lastError: string | null;
+}
+
+export interface PagedTracks {
+  items: TrackItem[];
+  total: number;
+  offset: number;
+  hasMore: boolean;
 }
 
 export interface LocalPlayerPayload {
@@ -252,22 +263,22 @@ export async function getUserPlaylists(
 }
 
 export async function getLikedTracks(
-  limit = 50,
+  limit = 100,
   offset = 0,
   forceRefresh = false
-): Promise<TrackItem[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<TrackItem[]>("get_liked_tracks", { limit, offset, forceRefresh });
+): Promise<PagedTracks> {
+  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false };
+  return invoke<PagedTracks>("get_liked_tracks", { limit, offset, forceRefresh });
 }
 
 export async function getPlaylistTracks(
   playlistId: string,
-  limit = 50,
+  limit = 100,
   offset = 0,
   forceRefresh = false
-): Promise<TrackItem[]> {
-  if (!isTauriRuntime()) return [];
-  return invoke<TrackItem[]>("get_playlist_tracks", { playlistId, limit, offset, forceRefresh });
+): Promise<PagedTracks> {
+  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false };
+  return invoke<PagedTracks>("get_playlist_tracks", { playlistId, limit, offset, forceRefresh });
 }
 
 export async function searchSpotify(query: string, limit = 20): Promise<SearchResults> {
@@ -347,6 +358,8 @@ export async function getLocalEngineStatus(): Promise<LocalEngineStatus> {
       running: false,
       deviceName: "Spox",
       isPlaying: false,
+      shuffle: false,
+      repeatMode: "off",
       volumePercent: 70,
       positionMs: 0,
       currentTrackUri: null,
@@ -520,4 +533,34 @@ export async function setGlobalShortcuts(
 ): Promise<GlobalShortcutsConfig> {
   if (!isTauriRuntime()) return config;
   return invoke<GlobalShortcutsConfig>("set_global_shortcuts", { config });
+}
+
+export async function setShuffle(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_shuffle", { enabled });
+}
+
+export async function setRepeat(mode: RepeatMode): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_repeat", { mode });
+}
+
+export async function addToQueue(trackUri: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("add_to_queue", { trackUri });
+}
+
+export async function saveTrack(trackId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("save_track", { trackId });
+}
+
+export async function removeSavedTrack(trackId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_saved_track", { trackId });
+}
+
+export async function addTrackToPlaylist(playlistId: string, trackUri: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("add_track_to_playlist", { playlistId, trackUri });
 }

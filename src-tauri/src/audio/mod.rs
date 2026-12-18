@@ -4,7 +4,10 @@
 pub mod eq;
 
 use crate::audio::eq::{EqConfig, EqSink, SharedEqState};
-use crate::spotify::{AlbumSummary, ArtistSummary, PlaylistSummary, SearchResults, SpotifyUser, TrackItem};
+use crate::spotify::{
+    AlbumSummary, ArtistSummary, PagedTracks, PlaylistSummary, SearchResults, SpotifyUser,
+    TrackItem,
+};
 use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
@@ -50,6 +53,8 @@ pub struct LocalEngineStatus {
     pub running: bool,
     pub device_name: String,
     pub is_playing: bool,
+    pub shuffle: bool,
+    pub repeat_mode: String,
     pub volume_percent: u8,
     pub position_ms: u32,
     pub current_track_uri: Option<String>,
@@ -63,6 +68,8 @@ impl Default for LocalEngineStatus {
             running: false,
             device_name: LOCAL_DEVICE_NAME.to_string(),
             is_playing: false,
+            shuffle: false,
+            repeat_mode: "off".to_string(),
             volume_percent: 70,
             position_ms: 0,
             current_track_uri: None,
@@ -88,6 +95,7 @@ pub struct LocalAudioEngine {
     runtime: RwLock<Option<ActiveRuntime>>,
     status: Arc<RwLock<LocalEngineStatus>>,
     eq_state: Arc<SharedEqState>,
+    liked_uris_cache: RwLock<Vec<String>>,
 }
 
 impl Default for LocalAudioEngine {
@@ -102,6 +110,7 @@ impl LocalAudioEngine {
             runtime: RwLock::new(None),
             status: Arc::new(RwLock::new(LocalEngineStatus::default())),
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
+            liked_uris_cache: RwLock::new(Vec::new()),
         }
     }
 
@@ -354,6 +363,50 @@ impl LocalAudioEngine {
         Ok(())
     }
 
+    pub async fn set_shuffle(&self, enabled: bool) -> Result<(), AudioError> {
+        let guard = self.runtime.read().await;
+        let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+        rt.spirc
+            .shuffle(enabled)
+            .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+        self.status.write().await.shuffle = enabled;
+        Ok(())
+    }
+
+    pub async fn set_repeat(&self, mode: &str) -> Result<(), AudioError> {
+        let guard = self.runtime.read().await;
+        let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+        match mode {
+            "track" => {
+                let _ = rt.spirc.repeat(false);
+                rt.spirc
+                    .repeat_track(true)
+                    .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+            }
+            "context" => {
+                let _ = rt.spirc.repeat_track(false);
+                rt.spirc
+                    .repeat(true)
+                    .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+            }
+            _ => {
+                let _ = rt.spirc.repeat(false);
+                rt.spirc
+                    .repeat_track(false)
+                    .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
+            }
+        }
+        self.status.write().await.repeat_mode = match mode {
+            "track" | "context" => mode.to_string(),
+            _ => "off".to_string(),
+        };
+        Ok(())
+    }
+
+    pub async fn invalidate_liked_cache(&self) {
+        self.liked_uris_cache.write().await.clear();
+    }
+
     pub async fn shutdown(&self) {
         let taken = self.runtime.write().await.take();
         if let Some(rt) = taken {
@@ -502,13 +555,13 @@ impl LocalAudioEngine {
         Ok(playlists)
     }
 
-    /// Fetches tracks of a playlist via internal SpClient Playlist + Track metadata (zero 429).
+    /// Fetches tracks of a playlist with total count & pagination (zero 429).
     pub async fn fetch_spclient_playlist_tracks(
         &self,
         playlist_id: &str,
         limit: usize,
         offset: usize,
-    ) -> Result<Vec<TrackItem>, String> {
+    ) -> Result<PagedTracks, String> {
         let session = self
             .session()
             .await
@@ -524,67 +577,139 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| e.to_string())?;
 
-        let track_uris: Vec<SpotifyUri> = pl
+        let all_uris: Vec<SpotifyUri> = pl
             .tracks()
-            .skip(offset)
-            .take(limit.clamp(1, 100))
             .filter(|u| matches!(u, SpotifyUri::Track { .. }))
             .cloned()
             .collect();
+        let total = all_uris.len();
+        let clamped_limit = limit.clamp(1, 100);
+        let page_uris: Vec<SpotifyUri> = all_uris
+            .into_iter()
+            .skip(offset)
+            .take(clamped_limit)
+            .collect();
+        let fetched_len = page_uris.len();
+        let items = resolve_tracks_batch(&session, page_uris).await?;
 
-        let sem = Arc::new(Semaphore::new(8));
-        let mut handles = Vec::with_capacity(track_uris.len());
-
-        for uri in track_uris {
-            let sess = session.clone();
-            let permit_sem = Arc::clone(&sem);
-            handles.push(tokio::spawn(async move {
-                let _permit = permit_sem.acquire().await.ok()?;
-                let track = MetaTrack::get(&sess, &uri).await.ok()?;
-                Some(meta_track_to_item(track))
-            }));
-        }
-
-        let mut tracks = Vec::new();
-        for handle in handles {
-            if let Ok(Some(item)) = handle.await {
-                tracks.push(item);
-            }
-        }
-
-        Ok(tracks)
+        Ok(PagedTracks {
+            items,
+            total,
+            offset,
+            has_more: offset + fetched_len < total,
+        })
     }
 
-    /// Fetches the user's Liked Songs via internal SpClient context-resolve (zero 429!).
+    /// Fetches the user's Liked Songs with full multi-page pagination via SpClient (zero 429!).
     pub async fn fetch_spclient_liked_tracks(
         &self,
         limit: usize,
         offset: usize,
-    ) -> Result<Vec<TrackItem>, String> {
+        force_refresh: bool,
+    ) -> Result<PagedTracks, String> {
         let session = self
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
-        let username = session.username();
-        let uri = format!("spotify:user:{username}:collection");
 
-        let ctx = session
-            .spclient()
-            .get_context(&uri)
-            .await
-            .map_err(|e| e.to_string())?;
+        let all_uri_strings = {
+            let existing = self.liked_uris_cache.read().await.clone();
+            if !force_refresh && !existing.is_empty() {
+                existing
+            } else {
+                let username = session.username();
+                let uri = format!("spotify:user:{username}:collection");
+                let ctx = session
+                    .spclient()
+                    .get_context(&uri)
+                    .await
+                    .map_err(|e| e.to_string())?;
 
-        let track_uris: Vec<SpotifyUri> = ctx
-            .pages
-            .iter()
-            .flat_map(|p| p.tracks.iter())
-            .filter_map(|t| SpotifyUri::from_uri(t.uri()).ok())
-            .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+                let mut collected: Vec<String> = Vec::new();
+                for page in &ctx.pages {
+                    if !page.tracks.is_empty() {
+                        for t in &page.tracks {
+                            let s = t.uri();
+                            if s.starts_with("spotify:track:") {
+                                collected.push(s.to_string());
+                            }
+                        }
+                    } else if let Some(ref page_url) = page.page_url {
+                        if !page_url.is_empty() {
+                            if let Ok(bytes) = session.spclient().get_next_page(page_url).await {
+                                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                                    if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
+                                        for t in arr {
+                                            if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
+                                                if s.starts_with("spotify:track:") {
+                                                    collected.push(s.to_string());
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Follow next_page_url chain if present (up to 20 pages = thousands of liked tracks).
+                let mut next_url = ctx
+                    .pages
+                    .last()
+                    .and_then(|p| p.next_page_url.clone())
+                    .filter(|s| !s.is_empty());
+                let mut hops = 0usize;
+                while let Some(url) = next_url {
+                    if hops >= 20 {
+                        break;
+                    }
+                    hops += 1;
+                    let Ok(bytes) = session.spclient().get_next_page(&url).await else {
+                        break;
+                    };
+                    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+                        break;
+                    };
+                    if let Some(arr) = json.get("tracks").and_then(|v| v.as_array()) {
+                        for t in arr {
+                            if let Some(s) = t.get("uri").and_then(|u| u.as_str()) {
+                                if s.starts_with("spotify:track:") {
+                                    collected.push(s.to_string());
+                                }
+                            }
+                        }
+                    }
+                    next_url = json
+                        .get("next_page_url")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string);
+                }
+
+                *self.liked_uris_cache.write().await = collected.clone();
+                collected
+            }
+        };
+
+        let total = all_uri_strings.len();
+        let clamped_limit = limit.clamp(1, 100);
+        let page_uris: Vec<SpotifyUri> = all_uri_strings
+            .into_iter()
             .skip(offset)
-            .take(limit.clamp(1, 100))
+            .take(clamped_limit)
+            .filter_map(|s| SpotifyUri::from_uri(&s).ok())
+            .filter(|u| matches!(u, SpotifyUri::Track { .. }))
             .collect();
+        let fetched_len = page_uris.len();
+        let items = resolve_tracks_batch(&session, page_uris).await?;
 
-        resolve_tracks_batch(&session, track_uris).await
+        Ok(PagedTracks {
+            items,
+            total,
+            offset,
+            has_more: offset + fetched_len < total,
+        })
     }
 
     /// Zero-429 internal SpClient catalog search via context-resolve (`spotify:search:<q>`).

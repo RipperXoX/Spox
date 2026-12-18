@@ -405,7 +405,11 @@
           <div class="mb-5 flex items-center justify-between">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Beğenilen Şarkılar</h1>
-              <p class="mt-0.5 text-xs text-[#7d828e]">{spotifyStore.likedTracks.length} parça</p>
+              <p class="mt-0.5 text-xs text-[#7d828e]">
+                {spotifyStore.likedTotal > spotifyStore.likedTracks.length
+                  ? `${spotifyStore.likedTracks.length} / ${spotifyStore.likedTotal} parça`
+                  : `${spotifyStore.likedTracks.length} parça`}
+              </p>
             </div>
             <button
               type="button"
@@ -416,15 +420,23 @@
               <span>Yenile</span>
             </button>
           </div>
-          <TrackList tracks={spotifyStore.likedTracks} emptyText="Beğenilen şarkı bulunamadı." />
+          <TrackList
+            tracks={spotifyStore.likedTracks}
+            showFilter={true}
+            hasMore={spotifyStore.likedHasMore}
+            loadingMore={spotifyStore.likedLoadingMore}
+            onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
+            emptyText="Beğenilen şarkı bulunamadı."
+          />
         {:else if tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId}
           {@const pid = tabsStore.activeTab.playlistId}
           {@const plTracks = spotifyStore.playlistTracks[pid] ?? []}
+          {@const plMeta = spotifyStore.playlistMeta[pid]}
           <div class="mb-5 flex items-center justify-between">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">{tabsStore.activeTab.title}</h1>
               <p class="mt-0.5 text-xs text-[#7d828e]">
-                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plTracks.length)}
+                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plMeta?.total || plTracks.length)}
               </p>
             </div>
             <button
@@ -439,6 +451,10 @@
           <TrackList
             tracks={plTracks}
             contextUri={tabsStore.activeTab.playlistUri}
+            showFilter={true}
+            hasMore={Boolean(plMeta?.hasMore)}
+            loadingMore={Boolean(plMeta?.loadingMore)}
+            onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(pid)}
             emptyText="Parçalar yükleniyor..."
           />
         {:else if tabsStore.activeTab?.kind === "podcasts"}
@@ -772,6 +788,14 @@
 
 <CommandPalette />
 
+{#if spotifyStore.toastMessage}
+  <div
+    class="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#22242a] px-4 py-2 text-xs text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.08]"
+  >
+    {spotifyStore.toastMessage}
+  </div>
+{/if}
+
 {#if devicesPanelOpen}
   <div
     class="fixed inset-0 z-40"
@@ -863,10 +887,37 @@
           {currentTrack ? currentTrack.artists.join(", ") : "Dinlemek için bir parça seç"}
         </div>
       </div>
+
+      {#if currentTrack && spotifyStore.isAuthenticated}
+        {@const likedCurrent = spotifyStore.isTrackLiked(currentTrack.id)}
+        <button
+          type="button"
+          onclick={() => spotifyStore.toggleLikeTrack(currentTrack)}
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] {likedCurrent
+            ? 'text-[#2ec26b]'
+            : 'text-[#7d828e] hover:text-[#eceef2]'}"
+          title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
+          aria-label="Çalan parçayı beğen"
+        >
+          <Icon name={likedCurrent ? "heart-filled" : "heart"} size={14} />
+        </button>
+      {/if}
     </div>
 
     <div class="flex flex-col items-center gap-1.5">
       <div class="flex items-center gap-2">
+        <button
+          type="button"
+          onclick={() => spotifyStore.toggleShuffle()}
+          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] {spotifyStore.shuffle
+            ? 'text-[#2ec26b]'
+            : 'text-[#7d828e] hover:text-[#eceef2]'}"
+          title="Karıştır"
+          aria-label="Karıştır"
+        >
+          <Icon name="shuffle" size={13} />
+        </button>
+
         <button
           type="button"
           onclick={() => spotifyStore.previous()}
@@ -892,6 +943,23 @@
           aria-label="Sonraki parça"
         >
           <Icon name="next" size={14} />
+        </button>
+
+        <button
+          type="button"
+          onclick={() => spotifyStore.cycleRepeat()}
+          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] {spotifyStore.repeatMode !==
+          'off'
+            ? 'text-[#2ec26b]'
+            : 'text-[#7d828e] hover:text-[#eceef2]'}"
+          title={spotifyStore.repeatMode === "track"
+            ? "Tek parça tekrarı"
+            : spotifyStore.repeatMode === "context"
+              ? "Liste tekrarı"
+              : "Tekrarla"}
+          aria-label="Tekrarla"
+        >
+          <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={13} />
         </button>
       </div>
 
@@ -932,13 +1000,27 @@
           </span>
         </button>
 
-        <div class="hidden items-center gap-2 md:flex">
-          <Icon name="volume" size={14} class="text-[#7d828e]" />
+        <div
+          class="hidden items-center gap-1.5 md:flex"
+          onwheel={(e) => {
+            e.preventDefault();
+            void spotifyStore.nudgeVolume(e.deltaY < 0 ? 5 : -5);
+          }}
+        >
+          <button
+            type="button"
+            onclick={() => spotifyStore.toggleMute()}
+            class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] hover:bg-white/[0.05] hover:text-[#eceef2]"
+            title={spotifyStore.muted ? "Sesi aç" : "Sessize al"}
+            aria-label="Sessize al"
+          >
+            <Icon name={spotifyStore.muted ? "volume-mute" : "volume"} size={14} />
+          </button>
           <input
             type="range"
             min="0"
             max="100"
-            value={activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70}
+            value={spotifyStore.muted ? 0 : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
             onchange={(e) => spotifyStore.changeVolume(Number((e.currentTarget as HTMLInputElement).value))}
             class="spox-slider w-20"
             aria-label="Ses seviyesi"

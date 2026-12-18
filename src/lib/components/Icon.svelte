@@ -29,7 +29,15 @@
     | "queue"
     | "win-min"
     | "win-max"
-    | "win-restore";
+    | "win-restore"
+    | "shuffle"
+    | "repeat"
+    | "repeat-one"
+    | "volume-mute"
+    | "heart-filled"
+    | "more"
+    | "link"
+    | "list-plus";
 
   interface Props {
     name: IconName;
@@ -137,5 +145,32 @@
   {:else if name === "win-restore"}
     <rect x="4.5" y="7.5" width="11.5" height="11.5" rx="1.8" />
     <path d="M8 7.5V6a1.8 1.8 0 0 1 1.8-1.8H18A1.8 1.8 0 0 1 19.8 6v8.2A1.8 1.8 0 0 1 18 16h-2" />
+  {:else if name === "shuffle"}
+    <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+  {:else if name === "repeat"}
+    <path d="m17 2 4 4-4 4" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <path d="m7 22-4-4 4-4" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  {:else if name === "repeat-one"}
+    <path d="m17 2 4 4-4 4" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <path d="m7 22-4-4 4-4" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+    <path d="M11 10h1v4" />
+  {:else if name === "volume-mute"}
+    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+    <path d="m22 9-6 6M16 9l6 6" />
+  {:else if name === "heart-filled"}
+    <path d="M12 20.5s-7.5-4.8-9.2-9.1C1.7 8.4 3.5 5 6.9 5c1.9 0 3.4 1 5.1 2.8C13.7 6 15.2 5 17.1 5c3.4 0 5.2 3.4 4.1 6.4-1.7 4.3-9.2 9.1-9.2 9.1Z" fill="currentColor" stroke="none" />
+  {:else if name === "more"}
+    <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+  {:else if name === "link"}
+    <path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7.1-7.1l-1.4 1.4" />
+    <path d="M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7.1 7.1l1.4-1.4" />
+  {:else if name === "list-plus"}
+    <path d="M4 6h12M4 12h12M4 18h8M18 14v6M15 17h6" />
   {/if}
 </svg>

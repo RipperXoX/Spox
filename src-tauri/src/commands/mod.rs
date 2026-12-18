@@ -5,8 +5,8 @@ use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
-    PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState, SearchResults,
-    SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
+    PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState,
+    SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
@@ -228,6 +228,74 @@ pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String>
 }
 
 #[tauri::command]
+pub async fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    if state.audio.is_running().await && state.audio.set_shuffle(enabled).await.is_ok() {
+        return Ok(());
+    }
+    state
+        .spotify
+        .set_shuffle(enabled)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_repeat(state: State<'_, AppState>, mode: String) -> Result<(), String> {
+    if state.audio.is_running().await && state.audio.set_repeat(&mode).await.is_ok() {
+        return Ok(());
+    }
+    state
+        .spotify
+        .set_repeat(&mode)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn add_to_queue(state: State<'_, AppState>, track_uri: String) -> Result<(), String> {
+    state
+        .spotify
+        .add_to_queue(&track_uri)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    state
+        .spotify
+        .save_track(&track_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.audio.invalidate_liked_cache().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_saved_track(state: State<'_, AppState>, track_id: String) -> Result<(), String> {
+    state
+        .spotify
+        .remove_saved_track(&track_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.audio.invalidate_liked_cache().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn add_track_to_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_uri: String,
+) -> Result<(), String> {
+    state
+        .spotify
+        .add_track_to_playlist(&playlist_id, &track_uri)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_global_shortcuts(state: State<'_, AppState>) -> GlobalShortcutsConfig {
     state
         .cache
@@ -446,15 +514,15 @@ pub async fn get_liked_tracks(
     limit: Option<u32>,
     offset: Option<u32>,
     force_refresh: Option<bool>,
-) -> Result<Vec<TrackItem>, String> {
-    let lim = limit.unwrap_or(50).clamp(1, 100);
-    let off = offset.unwrap_or(0);
+) -> Result<PagedTracks, String> {
+    let lim = limit.unwrap_or(100).clamp(1, 100) as usize;
+    let off = offset.unwrap_or(0) as usize;
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("liked_v2:{lim}:{off}");
+    let cache_key = format!("liked_v3:{lim}:{off}");
 
     if !force {
-        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<TrackItem>>(&cache_key) {
-            if !cached.is_empty() {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
+            if !cached.items.is_empty() {
                 return Ok(cached);
             }
         }
@@ -462,23 +530,30 @@ pub async fn get_liked_tracks(
 
     // Prefer internal SpClient context-resolve (`spotify:user:<me>:collection`) — zero 429!
     if state.audio.is_running().await {
-        if let Ok(tracks) = state
+        if let Ok(page) = state
             .audio
-            .fetch_spclient_liked_tracks(lim as usize, off as usize)
+            .fetch_spclient_liked_tracks(lim, off, force)
             .await
         {
-            if !tracks.is_empty() {
-                let _ = state.cache.set_cached_json(&cache_key, &tracks, 300);
-                return Ok(tracks);
+            if !page.items.is_empty() || off > 0 {
+                let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+                return Ok(page);
             }
         }
     }
 
-    state
+    let items = state
         .spotify
-        .get_liked_tracks(lim, off, force)
+        .get_liked_tracks(lim.min(50) as u32, off as u32, force)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let len = items.len();
+    Ok(PagedTracks {
+        items,
+        total: off + len,
+        offset: off,
+        has_more: len >= lim.min(50),
+    })
 }
 
 #[tauri::command]
@@ -488,15 +563,15 @@ pub async fn get_playlist_tracks(
     limit: Option<u32>,
     offset: Option<u32>,
     force_refresh: Option<bool>,
-) -> Result<Vec<TrackItem>, String> {
-    let lim = limit.unwrap_or(50).clamp(1, 100);
-    let off = offset.unwrap_or(0);
+) -> Result<PagedTracks, String> {
+    let lim = limit.unwrap_or(100).clamp(1, 100) as usize;
+    let off = offset.unwrap_or(0) as usize;
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("playlist_tracks:{playlist_id}:{lim}:{off}");
+    let cache_key = format!("playlist_tracks_v3:{playlist_id}:{lim}:{off}");
 
     if !force {
-        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<TrackItem>>(&cache_key) {
-            if !cached.is_empty() {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
+            if !cached.items.is_empty() {
                 return Ok(cached);
             }
         }
@@ -504,21 +579,28 @@ pub async fn get_playlist_tracks(
 
     // Prefer internal SpClient playlist + track metadata (zero Web API 429 rate limits!).
     if state.audio.is_running().await {
-        if let Ok(tracks) = state
+        if let Ok(page) = state
             .audio
-            .fetch_spclient_playlist_tracks(&playlist_id, lim as usize, off as usize)
+            .fetch_spclient_playlist_tracks(&playlist_id, lim, off)
             .await
         {
-            let _ = state.cache.set_cached_json(&cache_key, &tracks, 300);
-            return Ok(tracks);
+            let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+            return Ok(page);
         }
     }
 
-    state
+    let items = state
         .spotify
-        .get_playlist_tracks(&playlist_id, lim, off, force)
+        .get_playlist_tracks(&playlist_id, lim as u32, off as u32, force)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let len = items.len();
+    Ok(PagedTracks {
+        items,
+        total: off + len,
+        offset: off,
+        has_more: len >= lim,
+    })
 }
 
 #[tauri::command]

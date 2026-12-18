@@ -139,6 +139,15 @@ pub struct PodcastEpisode {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PagedTracks {
+    pub items: Vec<TrackItem>,
+    pub total: usize,
+    pub offset: usize,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QueueState {
     pub currently_playing: Option<TrackItem>,
     pub queue: Vec<TrackItem>,
@@ -480,6 +489,46 @@ impl SpotifyClient {
                 .map(RawTrack::into_track_item)
                 .collect(),
         })
+    }
+
+    pub async fn add_to_queue(&self, track_uri: &str) -> Result<(), SpotifyError> {
+        let encoded = url::form_urlencoded::byte_serialize(track_uri.as_bytes()).collect::<String>();
+        let path = format!("/me/player/queue?uri={encoded}");
+        self.send_command(Method::POST, &path, None).await
+    }
+
+    pub async fn save_track(&self, track_id: &str) -> Result<(), SpotifyError> {
+        let path = format!("/me/tracks?ids={track_id}");
+        self.send_command(Method::PUT, &path, None).await
+    }
+
+    pub async fn remove_saved_track(&self, track_id: &str) -> Result<(), SpotifyError> {
+        let path = format!("/me/tracks?ids={track_id}");
+        self.send_command(Method::DELETE, &path, None).await
+    }
+
+    pub async fn add_track_to_playlist(
+        &self,
+        playlist_id: &str,
+        track_uri: &str,
+    ) -> Result<(), SpotifyError> {
+        let path = format!("/playlists/{playlist_id}/tracks");
+        let body = serde_json::json!({ "uris": [track_uri] });
+        self.send_command(Method::POST, &path, Some(body)).await
+    }
+
+    pub async fn set_shuffle(&self, state: bool) -> Result<(), SpotifyError> {
+        let path = format!("/me/player/shuffle?state={state}");
+        self.send_command(Method::PUT, &path, None).await
+    }
+
+    pub async fn set_repeat(&self, mode: &str) -> Result<(), SpotifyError> {
+        let normalized = match mode {
+            "track" | "context" => mode,
+            _ => "off",
+        };
+        let path = format!("/me/player/repeat?state={normalized}");
+        self.send_command(Method::PUT, &path, None).await
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T, SpotifyError> {

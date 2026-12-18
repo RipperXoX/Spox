@@ -124,6 +124,12 @@ pub fn run() {
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_queue,
+            commands::set_shuffle,
+            commands::set_repeat,
+            commands::add_to_queue,
+            commands::save_track,
+            commands::remove_saved_track,
+            commands::add_track_to_playlist,
             commands::get_global_shortcuts,
             commands::set_global_shortcuts,
         ])

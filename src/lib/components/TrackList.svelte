@@ -5,11 +5,17 @@
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
 
+  type SortKey = "index" | "name" | "album" | "duration";
+
   interface Props {
     tracks: TrackItem[];
     contextUri?: string;
     emptyText?: string;
     compactMode?: boolean;
+    showFilter?: boolean;
+    hasMore?: boolean;
+    loadingMore?: boolean;
+    onLoadMore?: () => void;
   }
 
   let {
@@ -17,6 +23,10 @@
     contextUri,
     emptyText = "Bu listede henüz parça yok.",
     compactMode = false,
+    showFilter = false,
+    hasMore = false,
+    loadingMore = false,
+    onLoadMore,
   }: Props = $props();
 
   const OVERSCAN = 6;
@@ -26,11 +36,44 @@
   let scrollTop = $state(0);
   let viewportHeight = $state(520);
 
-  const totalHeight = $derived(tracks.length * rowHeight);
+  let filterText = $state("");
+  let sortKey = $state<SortKey>("index");
+  let sortAsc = $state(true);
+
+  // Right-click / ••• context menu state
+  let menuTrack = $state<TrackItem | null>(null);
+  let menuX = $state(0);
+  let menuY = $state(0);
+  let showPlaylistSub = $state(false);
+
+  const displayedTracks = $derived.by(() => {
+    const q = filterText.trim().toLowerCase();
+    let list = q
+      ? tracks.filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.albumName.toLowerCase().includes(q) ||
+            t.artists.some((a) => a.toLowerCase().includes(q))
+        )
+      : tracks;
+
+    if (sortKey !== "index") {
+      list = [...list].sort((a, b) => {
+        let cmp = 0;
+        if (sortKey === "name") cmp = a.name.localeCompare(b.name, "tr");
+        else if (sortKey === "album") cmp = a.albumName.localeCompare(b.albumName, "tr");
+        else if (sortKey === "duration") cmp = a.durationMs - b.durationMs;
+        return sortAsc ? cmp : -cmp;
+      });
+    }
+    return list;
+  });
+
+  const totalHeight = $derived(displayedTracks.length * rowHeight);
   const startIndex = $derived(Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN));
   const visibleCount = $derived(Math.ceil(viewportHeight / rowHeight) + OVERSCAN * 2);
-  const endIndex = $derived(Math.min(tracks.length, startIndex + visibleCount));
-  const visibleTracks = $derived(tracks.slice(startIndex, endIndex));
+  const endIndex = $derived(Math.min(displayedTracks.length, startIndex + visibleCount));
+  const visibleTracks = $derived(displayedTracks.slice(startIndex, endIndex));
   const offsetY = $derived(startIndex * rowHeight);
 
   onMount(() => {
@@ -45,7 +88,54 @@
   });
 
   function handleScroll(e: Event) {
-    scrollTop = (e.currentTarget as HTMLDivElement).scrollTop;
+    const el = e.currentTarget as HTMLDivElement;
+    scrollTop = el.scrollTop;
+
+    // Infinite scroll: load next 100 tracks smoothly when nearing bottom.
+    if (
+      hasMore &&
+      !loadingMore &&
+      onLoadMore &&
+      !filterText.trim() &&
+      el.scrollTop + el.clientHeight >= el.scrollHeight - 320
+    ) {
+      onLoadMore();
+    }
+  }
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      if (key === "index") return;
+      sortAsc = !sortAsc;
+    } else {
+      sortKey = key;
+      sortAsc = true;
+    }
+  }
+
+  function openMenu(track: TrackItem, x: number, y: number) {
+    const maxW = typeof window !== "undefined" ? window.innerWidth - 230 : x;
+    const maxH = typeof window !== "undefined" ? window.innerHeight - 240 : y;
+    menuTrack = track;
+    menuX = Math.max(12, Math.min(x, maxW));
+    menuY = Math.max(12, Math.min(y, maxH));
+    showPlaylistSub = false;
+  }
+
+  function closeMenu() {
+    menuTrack = null;
+    showPlaylistSub = false;
+  }
+
+  async function copySpotifyLink(track: TrackItem) {
+    const url = `https://open.spotify.com/track/${track.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      spotifyStore.showToast("Spotify bağlantısı kopyalandı");
+    } catch {
+      // ignore
+    }
+    closeMenu();
   }
 
   function formatDuration(ms: number): string {
@@ -62,13 +152,49 @@
   </div>
 {:else}
   <div class="flex min-h-0 flex-1 flex-col">
+    {#if showFilter && !compactMode}
+      <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
+        <div class="flex w-64 items-center gap-2 rounded-xl bg-[#131418] px-3 py-1.5 ring-1 ring-white/[0.06] focus-within:ring-white/[0.16]">
+          <Icon name="search" size={13} class="text-[#727783]" />
+          <input
+            type="text"
+            bind:value={filterText}
+            placeholder="Liste içinde ara..."
+            class="w-full bg-transparent text-xs text-[#eceef2] placeholder-[#656a75] outline-none"
+          />
+          {#if filterText}
+            <button
+              type="button"
+              onclick={() => (filterText = "")}
+              class="text-[#727783] hover:text-white"
+              aria-label="Filtreyi temizle"
+            >
+              <Icon name="close" size={11} />
+            </button>
+          {/if}
+        </div>
+
+        {#if filterText.trim()}
+          <span class="text-[11px] text-[#787d89]">{displayedTracks.length} sonuç</span>
+        {/if}
+      </div>
+    {/if}
+
     <div
-      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_3.5rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
+      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_5.5rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
     >
-      <span class="text-center">#</span>
-      <span>Parça</span>
-      <span class="hidden sm:block">Albüm</span>
-      <span class="text-right">Süre</span>
+      <button type="button" onclick={() => toggleSort("index")} class="text-center hover:text-[#eceef2]">
+        #
+      </button>
+      <button type="button" onclick={() => toggleSort("name")} class="text-left hover:text-[#eceef2]">
+        Parça {sortKey === "name" ? (sortAsc ? "↑" : "↓") : ""}
+      </button>
+      <button type="button" onclick={() => toggleSort("album")} class="hidden text-left hover:text-[#eceef2] sm:block">
+        Albüm {sortKey === "album" ? (sortAsc ? "↑" : "↓") : ""}
+      </button>
+      <button type="button" onclick={() => toggleSort("duration")} class="text-right hover:text-[#eceef2]">
+        Süre {sortKey === "duration" ? (sortAsc ? "↑" : "↓") : ""}
+      </button>
     </div>
 
     <div
@@ -81,11 +207,18 @@
           {#each visibleTracks as track, idx (track.id + ":" + (startIndex + idx))}
             {@const absoluteIndex = startIndex + idx}
             {@const isCurrent = spotifyStore.playback?.track?.uri === track.uri}
-            <button
-              type="button"
+            {@const liked = spotifyStore.isTrackLiked(track.id)}
+            <div
+              role="row"
+              tabindex="0"
               onclick={() => spotifyStore.playTrack(track, contextUri)}
+              onkeydown={(e) => e.key === "Enter" && spotifyStore.playTrack(track, contextUri)}
+              oncontextmenu={(e) => {
+                e.preventDefault();
+                openMenu(track, e.clientX, e.clientY);
+              }}
               style="height: {rowHeight}px;"
-              class="group grid w-full grid-cols-[2.25rem_1fr_1fr_3.5rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
+              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_5.5rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
                 : ''}"
             >
@@ -129,13 +262,159 @@
                 {track.albumName}
               </span>
 
-              <span class="text-right text-[11.5px] tabular-nums text-[#727783]">
-                {formatDuration(track.durationMs)}
-              </span>
-            </button>
+              <div class="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void spotifyStore.toggleLikeTrack(track);
+                  }}
+                  class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity {liked
+                    ? 'text-[#2ec26b] opacity-100'
+                    : 'text-[#7c818d] opacity-0 hover:text-white group-hover:opacity-100'}"
+                  title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                  aria-label="Beğen"
+                >
+                  <Icon name={liked ? "heart-filled" : "heart"} size={13} />
+                </button>
+
+                <span class="w-9 text-right text-[11.5px] tabular-nums text-[#727783]">
+                  {formatDuration(track.durationMs)}
+                </span>
+
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    openMenu(track, e.clientX, e.clientY);
+                  }}
+                  class="flex h-6 w-6 items-center justify-center rounded-md text-[#7c818d] opacity-0 hover:bg-white/[0.08] hover:text-white group-hover:opacity-100"
+                  title="Seçenekler"
+                  aria-label="Parça seçenekleri"
+                >
+                  <Icon name="more" size={13} />
+                </button>
+              </div>
+            </div>
           {/each}
         </div>
       </div>
+
+      {#if hasMore && !filterText.trim()}
+        <div class="flex justify-center py-4">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onclick={() => onLoadMore?.()}
+            class="rounded-xl bg-white/[0.05] px-4 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
+          >
+            {loadingMore ? "Daha fazla yükleniyor..." : "Daha Fazla Yükle"}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if menuTrack}
+  {@const activeMenuTrack = menuTrack}
+  {@const liked = spotifyStore.isTrackLiked(activeMenuTrack.id)}
+  <div
+    class="fixed inset-0 z-50"
+    role="presentation"
+    onclick={closeMenu}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      closeMenu();
+    }}
+  >
+    <div
+      class="fixed w-56 rounded-2xl bg-[#202228] p-1.5 text-[12.5px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+      style="left: {menuX}px; top: {menuY}px;"
+      role="menu"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => e.key === "Escape" && closeMenu()}
+    >
+      <div class="truncate px-2.5 py-1.5 text-[11px] font-medium text-[#7c818d]">
+        {activeMenuTrack.name}
+      </div>
+
+      <button
+        type="button"
+        onclick={() => {
+          void spotifyStore.playTrack(activeMenuTrack, contextUri);
+          closeMenu();
+        }}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#eceef2] hover:bg-white/[0.07]"
+      >
+        <Icon name="play" size={13} />
+        <span>Oynat</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => {
+          void spotifyStore.enqueueTrack(activeMenuTrack);
+          closeMenu();
+        }}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+      >
+        <Icon name="queue" size={13} />
+        <span>Sıraya Ekle</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => {
+          void spotifyStore.toggleLikeTrack(activeMenuTrack);
+          closeMenu();
+        }}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+      >
+        <Icon name={liked ? "heart-filled" : "heart"} size={13} class={liked ? "text-[#2ec26b]" : ""} />
+        <span>{liked ? "Beğenilenlerden Çıkar" : "Beğenilenlere Ekle"}</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => (showPlaylistSub = !showPlaylistSub)}
+        class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+      >
+        <span class="flex items-center gap-2.5">
+          <Icon name="list-plus" size={13} />
+          <span>Çalma Listesine Ekle</span>
+        </span>
+        <Icon name="chevron-down" size={12} class={showPlaylistSub ? "rotate-180" : ""} />
+      </button>
+
+      {#if showPlaylistSub}
+        <div class="my-1 max-h-40 space-y-0.5 overflow-y-auto rounded-xl bg-black/20 p-1">
+          {#each spotifyStore.playlists as pl (pl.id)}
+            <button
+              type="button"
+              onclick={() => {
+                void spotifyStore.addToPlaylist(pl.id, pl.name, activeMenuTrack);
+                closeMenu();
+              }}
+              class="block w-full truncate rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#b7bcc6] hover:bg-white/[0.08] hover:text-white"
+            >
+              {pl.name}
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      <div class="my-1 h-px bg-white/[0.06]"></div>
+
+      <button
+        type="button"
+        onclick={() => void copySpotifyLink(activeMenuTrack)}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#b7bcc6] hover:bg-white/[0.07] hover:text-white"
+      >
+        <Icon name="link" size={13} />
+        <span>Spotify Bağlantısını Kopyala</span>
+      </button>
     </div>
   </div>
 {/if}
