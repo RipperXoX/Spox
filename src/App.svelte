@@ -22,15 +22,18 @@
 
   $effect(() => {
     const active = tabsStore.activeTab;
-    if (active?.kind === "playlist" && active.playlistId && spotifyStore.isAuthenticated) {
+    if (!spotifyStore.isAuthenticated) return;
+    if (active?.kind === "playlist" && active.playlistId) {
       void spotifyStore.loadPlaylistTracks(active.playlistId);
+    } else if (active?.kind === "liked") {
+      void spotifyStore.loadLikedTracks(false);
     }
   });
 
-  // Eco-aware playback polling: slower in Eco Mode and paused when hidden.
+  // Eco-aware playback polling: conservative intervals to avoid Spotify API rate limits.
   $effect(() => {
     if (!spotifyStore.isAuthenticated) return;
-    const intervalMs = appState.ecoMode ? 15000 : 5000;
+    const intervalMs = appState.ecoMode ? 30000 : 12000;
     const id = setInterval(() => {
       if (!document.hidden) {
         void spotifyStore.refreshPlayback();
@@ -107,7 +110,7 @@
           : 'w-56'}"
       >
         <nav class="flex w-full flex-col gap-0.5">
-          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "lyrics") as tab (tab.id)}
+          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "lyrics" && t.kind !== "settings") as tab (tab.id)}
             {@const active = tabsStore.activeTabId === tab.id}
             <button
               type="button"
@@ -202,6 +205,29 @@
 
     <main class="flex flex-1 gap-2 overflow-hidden">
       <section class="flex flex-1 flex-col overflow-y-auto rounded-2xl bg-[#191b1f] px-7 py-6">
+        {#if spotifyStore.isAuthenticated && spotifyStore.errorMessage}
+          <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
+            <span>{spotifyStore.errorMessage}</span>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onclick={() => spotifyStore.loadAuthenticatedData(true)}
+                class="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-white hover:bg-white/15"
+              >
+                Tekrar Dene
+              </button>
+              <button
+                type="button"
+                onclick={() => (spotifyStore.errorMessage = null)}
+                class="flex h-6 w-6 items-center justify-center rounded-lg text-amber-200/70 hover:bg-white/10 hover:text-white"
+                aria-label="Kapat"
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          </div>
+        {/if}
+
         {#if spotifyStore.bootstrapping}
           <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
             Yükleniyor...
@@ -216,7 +242,7 @@
             </div>
             <button
               type="button"
-              onclick={() => spotifyStore.loadAuthenticatedData(true)}
+              onclick={() => spotifyStore.loadLikedTracks(true)}
               class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
             >
               <Icon name="refresh" size={13} />

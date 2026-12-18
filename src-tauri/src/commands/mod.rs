@@ -155,11 +155,18 @@ pub async fn login_spotify(
     // Start local librespot engine automatically (non-fatal if account is not Premium).
     let _ = state.audio.start(&tokens.access_token, Some(app)).await;
 
-    state
-        .spotify
-        .get_current_user(true)
-        .await
-        .map_err(|e| e.to_string())
+    // Even if Web API /me is temporarily rate-limited, OAuth succeeded — keep user signed in.
+    let user = match state.spotify.get_current_user(true).await {
+        Ok(u) => u,
+        Err(_) => SpotifyUser {
+            id: "me".to_string(),
+            display_name: "Spotify Kullanıcısı".to_string(),
+            email: None,
+            product: None,
+            avatar_url: None,
+        },
+    };
+    Ok(user)
 }
 
 #[tauri::command]

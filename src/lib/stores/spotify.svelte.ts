@@ -50,11 +50,12 @@ class SpotifyStore {
   loginBusy = $state(false);
   localEngineBusy = $state(false);
   searching = $state(false);
+  likedLoaded = $state(false);
   errorMessage = $state<string | null>(null);
   private unlistenLocal: (() => void) | null = null;
 
   get isAuthenticated(): boolean {
-    return Boolean(this.authStatus?.authenticated && this.user);
+    return Boolean(this.authStatus?.authenticated);
   }
 
   async bootstrap() {
@@ -119,6 +120,7 @@ class SpotifyStore {
       this.user = null;
       this.playlists = [];
       this.likedTracks = [];
+      this.likedLoaded = false;
       this.playlistTracks = {};
       this.devices = [];
       this.playback = null;
@@ -131,21 +133,35 @@ class SpotifyStore {
   }
 
   async loadAuthenticatedData(forceRefresh = false) {
-    const [user, playlists, liked, devices, playback, stats] = await Promise.all([
-      getCurrentUser(forceRefresh),
-      getUserPlaylists(40, 0, forceRefresh),
-      getLikedTracks(50, 0, forceRefresh),
-      getDevices().catch(() => [] as SpotifyDevice[]),
-      getPlaybackState().catch(() => null),
-      getCacheStats().catch(() => null),
-    ]);
+    this.errorMessage = null;
+    try {
+      this.user = await getCurrentUser(forceRefresh);
+    } catch (err) {
+      this.errorMessage = String(err);
+      return;
+    }
 
-    this.user = user;
-    this.playlists = playlists;
-    this.likedTracks = liked;
-    this.devices = devices;
-    this.playback = playback;
-    if (stats) this.cacheStats = stats;
+    try {
+      this.playlists = await getUserPlaylists(35, 0, forceRefresh);
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+
+    this.playback = await getPlaybackState().catch(() => this.playback);
+    this.devices = await getDevices().catch(() => this.devices);
+    this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
+  }
+
+  async loadLikedTracks(forceRefresh = false) {
+    if (!forceRefresh && this.likedLoaded) return;
+    try {
+      this.likedTracks = await getLikedTracks(50, 0, forceRefresh);
+      this.likedLoaded = true;
+      this.errorMessage = null;
+      this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
   }
 
   async loadPlaylistTracks(playlistId: string, forceRefresh = false) {

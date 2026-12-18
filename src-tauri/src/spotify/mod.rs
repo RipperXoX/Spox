@@ -2,10 +2,13 @@
 
 use crate::auth::{AuthError, AuthManager};
 use crate::cache::CacheStore;
+use chrono::Utc;
 use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::Duration;
 use thiserror::Error;
+use tokio::sync::RwLock;
 
 const API_BASE: &str = "https://api.spotify.com/v1";
 
@@ -88,11 +91,32 @@ pub struct SpotifyClient {
     http: Client,
     auth: Arc<AuthManager>,
     cache: Arc<CacheStore>,
+    rate_limit_until: RwLock<Option<i64>>,
 }
 
 impl SpotifyClient {
     pub fn new(http: Client, auth: Arc<AuthManager>, cache: Arc<CacheStore>) -> Self {
-        Self { http, auth, cache }
+        Self {
+            http,
+            auth,
+            cache,
+            rate_limit_until: RwLock::new(None),
+        }
+    }
+
+    async fn check_cooldown(&self) -> Result<(), SpotifyError> {
+        if let Some(until) = *self.rate_limit_until.read().await {
+            let now = Utc::now().timestamp();
+            if until > now {
+                return Err(SpotifyError::RateLimited((until - now) as u64));
+            }
+        }
+        Ok(())
+    }
+
+    async fn record_rate_limit(&self, retry_after_secs: u64) {
+        let clamped = retry_after_secs.clamp(1, 300) as i64;
+        *self.rate_limit_until.write().await = Some(Utc::now().timestamp() + clamped);
     }
 
     fn get_cached_if_allowed<T: for<'de> Deserialize<'de>>(
@@ -245,6 +269,7 @@ impl SpotifyClient {
     }
 
     pub async fn get_playback_state(&self) -> Result<Option<PlaybackState>, SpotifyError> {
+        self.check_cooldown().await?;
         let token = self.auth.get_valid_access_token().await?;
         let resp = self
             .http
@@ -257,7 +282,14 @@ impl SpotifyClient {
             return Ok(None);
         }
 
-        let raw: RawPlaybackState = parse_response(resp).await?;
+        let raw: RawPlaybackState = match parse_response(resp).await {
+            Ok(v) => v,
+            Err(SpotifyError::RateLimited(secs)) => {
+                self.record_rate_limit(secs).await;
+                return Err(SpotifyError::RateLimited(secs));
+            }
+            Err(e) => return Err(e),
+        };
         Ok(Some(PlaybackState {
             is_playing: raw.is_playing,
             progress_ms: raw.progress_ms.unwrap_or(0),
@@ -323,14 +355,40 @@ impl SpotifyClient {
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T, SpotifyError> {
+        self.check_cooldown().await?;
         let token = self.auth.get_valid_access_token().await?;
         let resp = self
             .http
             .get(format!("{API_BASE}{path}"))
-            .bearer_auth(token)
+            .bearer_auth(&token)
             .send()
             .await?;
-        parse_response(resp).await
+
+        match parse_response(resp).await {
+            Ok(data) => Ok(data),
+            Err(SpotifyError::RateLimited(secs)) if secs <= 4 => {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                let retry_resp = self
+                    .http
+                    .get(format!("{API_BASE}{path}"))
+                    .bearer_auth(&token)
+                    .send()
+                    .await?;
+                match parse_response(retry_resp).await {
+                    Ok(data) => Ok(data),
+                    Err(SpotifyError::RateLimited(s)) => {
+                        self.record_rate_limit(s).await;
+                        Err(SpotifyError::RateLimited(s))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Err(SpotifyError::RateLimited(secs)) => {
+                self.record_rate_limit(secs).await;
+                Err(SpotifyError::RateLimited(secs))
+            }
+            Err(e) => Err(e),
+        }
     }
 
     async fn send_command(
@@ -339,6 +397,7 @@ impl SpotifyClient {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Result<(), SpotifyError> {
+        self.check_cooldown().await?;
         let token = self.auth.get_valid_access_token().await?;
         let mut req = self.http.request(method, format!("{API_BASE}{path}")).bearer_auth(token);
         if let Some(json_body) = body {
@@ -348,7 +407,14 @@ impl SpotifyClient {
         }
 
         let resp = req.send().await?;
-        check_status(resp).await
+        match check_status(resp).await {
+            Ok(()) => Ok(()),
+            Err(SpotifyError::RateLimited(secs)) => {
+                self.record_rate_limit(secs).await;
+                Err(SpotifyError::RateLimited(secs))
+            }
+            Err(e) => Err(e),
+        }
     }
 }
 
