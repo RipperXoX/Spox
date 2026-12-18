@@ -13,6 +13,23 @@
   } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
+  type RecentSearchEntry =
+    | { kind: "query"; key: string; query: string }
+    | { kind: "track"; key: string; track: TrackItem };
+
+  const RECENT_SEARCH_KEY = "spox:recent-searches:v1";
+
+  function loadRecentSearches(): RecentSearchEntry[] {
+    if (typeof localStorage === "undefined") return [];
+    try {
+      const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+      const parsed = raw ? (JSON.parse(raw) as RecentSearchEntry[]) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  }
+
   let isMaximized = $state(false);
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let searchBoxEl = $state<HTMLDivElement | null>(null);
@@ -22,6 +39,39 @@
   let quickLoading = $state(false);
   let dropdownOpen = $state(false);
   let activeIdx = $state(-1);
+  let recentSearches = $state<RecentSearchEntry[]>(loadRecentSearches());
+
+  function saveRecentSearches(next: RecentSearchEntry[]) {
+    recentSearches = next.slice(0, 8);
+    if (typeof localStorage === "undefined") return;
+    try {
+      localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(recentSearches));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function addRecentQuery(q: string) {
+    const clean = q.trim();
+    if (clean.length < 2) return;
+    const key = `q:${clean.toLowerCase()}`;
+    const filtered = recentSearches.filter((r) => r.key !== key);
+    saveRecentSearches([{ kind: "query", key, query: clean }, ...filtered]);
+  }
+
+  function addRecentTrack(track: TrackItem) {
+    const key = `t:${track.uri}`;
+    const filtered = recentSearches.filter((r) => r.key !== key);
+    saveRecentSearches([{ kind: "track", key, track }, ...filtered]);
+  }
+
+  function removeRecentSearch(key: string) {
+    saveRecentSearches(recentSearches.filter((r) => r.key !== key));
+  }
+
+  function clearRecentSearches() {
+    saveRecentSearches([]);
+  }
 
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let requestSeq = 0;
@@ -109,7 +159,7 @@
     if (!trimmed) {
       quickTracks = [];
       quickLoading = false;
-      dropdownOpen = false;
+      dropdownOpen = recentSearches.length > 0;
       return;
     }
 
@@ -146,6 +196,7 @@
     activeIdx = -1;
     tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
     if (trimmed) {
+      addRecentQuery(trimmed);
       void spotifyStore.search(trimmed);
     }
   }
@@ -153,6 +204,7 @@
   async function playQuickTrack(track: TrackItem) {
     dropdownOpen = false;
     activeIdx = -1;
+    addRecentTrack(track);
     try {
       await playSpotify({ trackUri: track.uri });
       await spotifyStore.refreshPlayback();
@@ -272,7 +324,9 @@
           value={quickQuery}
           oninput={(e) => handleQuickInput((e.currentTarget as HTMLInputElement).value)}
           onfocus={() => {
-            if (quickQuery.trim().length >= 2) dropdownOpen = true;
+            if (quickQuery.trim().length >= 2 || recentSearches.length > 0) {
+              dropdownOpen = true;
+            }
           }}
           onkeydown={handleSearchKeyDown}
           placeholder="Ne dinlemek istiyorsun? (/)"
@@ -290,7 +344,82 @@
         {/if}
       </div>
 
-      {#if dropdownOpen && quickQuery.trim().length > 0}
+      {#if dropdownOpen && quickQuery.trim().length === 0 && recentSearches.length > 0}
+        <div
+          class="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+        >
+          <div class="flex items-center justify-between px-3.5 pt-2.5 pb-1">
+            <span class="text-[10.5px] font-medium text-[#6f7480]">Son Aramalar</span>
+            <button
+              type="button"
+              onclick={clearRecentSearches}
+              class="text-[11px] text-[#7c818d] transition-colors hover:text-[#eceef2]"
+            >
+              Temizle
+            </button>
+          </div>
+
+          <div class="no-scrollbar max-h-80 overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
+            {#each recentSearches as item (item.key)}
+              <div class="group flex items-center gap-1 rounded-xl px-1 transition-colors hover:bg-white/[0.06]">
+                {#if item.kind === "track"}
+                  <button
+                    type="button"
+                    onclick={() => void playQuickTrack(item.track)}
+                    class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
+                  >
+                    <div class="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
+                      {#if item.track.albumImageUrl}
+                        <img
+                          src={cachedCoverUrl(item.track.albumImageUrl)}
+                          alt={item.track.albumName}
+                          class="h-full w-full object-cover"
+                        />
+                      {:else}
+                        <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                          <Icon name="music" size={13} />
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{item.track.name}</div>
+                      <div class="truncate text-[11px] text-[#838894]">
+                        {item.track.artists.join(", ")}
+                      </div>
+                    </div>
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    onclick={() => {
+                      quickQuery = item.query;
+                      openFullSearch();
+                    }}
+                    class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
+                  >
+                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#838894]">
+                      <Icon name="search" size={13} />
+                    </div>
+                    <div class="min-w-0 flex-1 truncate text-[13px] text-[#eceef2]">
+                      {item.query}
+                    </div>
+                  </button>
+                {/if}
+
+                <button
+                  type="button"
+                  onclick={() => removeRecentSearch(item.key)}
+                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#6d727e] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.08] hover:text-white"
+                  title="Geçmişten kaldır"
+                  aria-label="Geçmişten kaldır"
+                >
+                  <Icon name="close" size={11} />
+                </button>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {:else if dropdownOpen && quickQuery.trim().length > 0}
         <div
           class="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
