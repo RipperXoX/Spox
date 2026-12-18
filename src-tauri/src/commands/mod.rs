@@ -140,7 +140,7 @@ pub fn sync_os_media(
 
     if state.discord.is_enabled() {
         let discord = Arc::clone(&state.discord);
-        tokio::task::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             discord.update_presence(
                 title.as_deref(),
                 artist.as_deref(),
