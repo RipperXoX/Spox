@@ -19,6 +19,12 @@ pub fn run() {
     let app_state = AppState::initialize().expect("Spox çekirdek durumu başlatılamadı");
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                let _ = system::open_or_focus_main_window(&handle);
+            });
+        }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("spox-cover", |ctx, request, responder| {
