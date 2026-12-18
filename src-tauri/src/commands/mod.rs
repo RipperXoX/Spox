@@ -1,4 +1,4 @@
-use crate::audio::eq::EqConfig;
+use crate::audio::eq::{AudioLevels, EqConfig};
 use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
@@ -15,7 +15,7 @@ use crate::system::shortcuts::{
 use crate::system::{self, SystemManager, SETTING_ECO_TRAY};
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
 const SETTING_EQ_CONFIG: &str = "eq_config_v1";
@@ -1134,4 +1134,27 @@ pub async fn extract_cover_tint(
     image_url: String,
 ) -> Result<CoverTint, String> {
     extras::extract_cover_tint(&state.http, &state.cache, &image_url).await
+}
+
+#[tauri::command]
+pub fn set_visualizer_active(state: State<'_, AppState>, active: bool) {
+    state.audio.set_visualizer_active(active);
+}
+
+#[tauri::command]
+pub fn get_audio_levels(state: State<'_, AppState>) -> AudioLevels {
+    state.audio.audio_levels()
+}
+
+#[tauri::command]
+pub fn set_ui_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.85, 1.45)
+    } else {
+        1.10
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        win.set_zoom(clamped).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

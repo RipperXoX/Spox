@@ -3,7 +3,7 @@
 
 pub mod eq;
 
-use crate::audio::eq::{EqConfig, EqSink, SharedEqState};
+use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
     PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
@@ -128,6 +128,7 @@ pub struct LocalAudioEngine {
     status: Arc<RwLock<LocalEngineStatus>>,
     tracking: Arc<RwLock<PlaybackTracking>>,
     eq_state: Arc<SharedEqState>,
+    meter: Arc<AudioMeter>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
 }
 
@@ -146,8 +147,17 @@ impl LocalAudioEngine {
             status: Arc::new(RwLock::new(LocalEngineStatus::default())),
             tracking: Arc::new(RwLock::new(PlaybackTracking::default())),
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
+            meter: Arc::new(AudioMeter::default()),
             liked_uris_cache: RwLock::new(None),
         }
+    }
+
+    pub fn set_visualizer_active(&self, active: bool) {
+        self.meter.set_active(active);
+    }
+
+    pub fn audio_levels(&self) -> AudioLevels {
+        self.meter.snapshot()
     }
 
     pub fn get_eq_config(&self) -> EqConfig {
@@ -248,11 +258,18 @@ impl LocalAudioEngine {
         let mixer_handle: Arc<dyn Mixer> = Arc::clone(&mixer);
 
         let eq_for_sink = Arc::clone(&self.eq_state);
+        let meter_for_sink = Arc::clone(&self.meter);
         let player = Player::new(
             player_config,
             session.clone(),
             mixer.get_soft_volume(),
-            move || Box::new(EqSink::new(sink_builder(None, audio_format), Arc::clone(&eq_for_sink))),
+            move || {
+                Box::new(EqSink::new(
+                    sink_builder(None, audio_format),
+                    Arc::clone(&eq_for_sink),
+                    Arc::clone(&meter_for_sink),
+                ))
+            },
         );
 
         let mut event_channel = player.get_player_event_channel();

@@ -39,7 +39,11 @@
     | "heart-filled"
     | "more"
     | "link"
-    | "list-plus";
+    | "list-plus"
+    | "lyrics"
+    | "info"
+    | "waves"
+    | "disc";
 
   interface Props {
     name: IconName;
@@ -178,5 +182,19 @@
     <path d="M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7.1 7.1l1.4-1.4" />
   {:else if name === "list-plus"}
     <path d="M4 6h12M4 12h12M4 18h8M18 14v6M15 17h6" />
+  {:else if name === "lyrics"}
+    <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+    <path d="M19 10v1a7 7 0 0 1-14 0v-1" />
+    <path d="M12 18v3M8.5 21h7" />
+  {:else if name === "info"}
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 16v-4M12 8h.01" />
+  {:else if name === "waves"}
+    <path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0" />
+    <path d="M2 16.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+    <path d="M2 7.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+  {:else if name === "disc"}
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="2.5" />
   {/if}
 </svg>

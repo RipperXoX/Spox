@@ -664,3 +664,29 @@ export async function installUpdate(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("install_update");
 }
+
+export interface AudioLevels {
+  bass: number;
+  mid: number;
+  treble: number;
+  energy: number;
+}
+
+export async function setVisualizerActive(active: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_visualizer_active", { active }).catch(() => {});
+}
+
+export async function getAudioLevels(): Promise<AudioLevels> {
+  if (!isTauriRuntime()) return { bass: 0, mid: 0, treble: 0, energy: 0 };
+  try {
+    return await invoke<AudioLevels>("get_audio_levels");
+  } catch {
+    return { bass: 0, mid: 0, treble: 0, energy: 0 };
+  }
+}
+
+export async function setUiZoom(scale: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_ui_zoom", { scale }).catch(() => {});
+}

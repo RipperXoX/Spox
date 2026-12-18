@@ -7,6 +7,7 @@ export type TabKind =
   | "artist"
   | "album"
   | "lyrics"
+  | "now-playing"
   | "settings";
 
 export interface SpoxTab {
@@ -60,7 +61,9 @@ class TabsStore {
     const saved = loadTabsSession();
     if (saved) {
       this.tabs = saved.tabs.slice(-MAX_DYNAMIC_TABS - 5);
-      const validActive = saved.tabs.some((t) => t.id === saved.activeTabId && t.kind !== "lyrics")
+      const validActive = saved.tabs.some(
+        (t) => t.id === saved.activeTabId && t.kind !== "now-playing"
+      )
         ? saved.activeTabId
         : "home";
       this.activeTabId = validActive;
@@ -76,7 +79,7 @@ class TabsStore {
   }
 
   private isValidMainTab(id: string): boolean {
-    return this.tabs.some((t) => t.id === id && t.kind !== "lyrics");
+    return this.tabs.some((t) => t.id === id && t.kind !== "now-playing");
   }
 
   get canGoBack(): boolean {
@@ -126,7 +129,12 @@ class TabsStore {
 
   private evictOverflowTabs() {
     const dynamic = this.tabs.filter(
-      (t) => !t.pinned && t.id !== this.activeTabId && t.id !== this.splitTabId && t.kind !== "lyrics"
+      (t) =>
+        !t.pinned &&
+        t.id !== this.activeTabId &&
+        t.id !== this.splitTabId &&
+        t.kind !== "lyrics" &&
+        t.kind !== "now-playing"
     );
     if (dynamic.length <= MAX_DYNAMIC_TABS) return;
     const removeCount = dynamic.length - MAX_DYNAMIC_TABS;
@@ -208,7 +216,7 @@ class TabsStore {
       this.tabs.push(tab);
       this.evictOverflowTabs();
     }
-    if (tab.kind === "lyrics") {
+    if (tab.kind === "now-playing") {
       this.splitTabId = tab.id;
     } else {
       this.activeTabId = tab.id;
@@ -218,6 +226,18 @@ class TabsStore {
       this.pushHistory(tab.id);
     }
     this.persist();
+  }
+
+  toggleLyricsMain() {
+    if (this.activeTabId === "lyrics") {
+      if (this.canGoBack) {
+        this.goBack();
+      } else {
+        this.setActive("home");
+      }
+      return;
+    }
+    this.openTab({ id: "lyrics", title: "Şarkı Sözleri", kind: "lyrics" });
   }
 
   openPlaylistTab(
@@ -297,7 +317,7 @@ class TabsStore {
     }
     if (this.activeTabId === id) {
       const next = this.tabs[Math.max(0, idx - 1)];
-      this.activeTabId = next && next.kind !== "lyrics" ? next.id : "home";
+      this.activeTabId = next && next.kind !== "now-playing" ? next.id : "home";
     }
     this.pruneHistory();
     this.persist();
@@ -308,7 +328,7 @@ class TabsStore {
   }
 
   cycleTab(delta: 1 | -1) {
-    const navigable = this.tabs.filter((t) => t.kind !== "lyrics");
+    const navigable = this.tabs.filter((t) => t.kind !== "now-playing");
     if (navigable.length <= 1) return;
     const idx = navigable.findIndex((t) => t.id === this.activeTabId);
     const nextIdx = (idx + delta + navigable.length) % navigable.length;
@@ -342,6 +362,15 @@ class TabsStore {
     this.persist();
   }
 
+  openNowPlayingSplit() {
+    const nowPlayingId = "now-playing";
+    if (!this.tabs.some((t) => t.id === nowPlayingId)) {
+      this.tabs.push({ id: nowPlayingId, title: "Çalan Parça", kind: "now-playing" });
+    }
+    this.splitTabId = nowPlayingId;
+    this.persist();
+  }
+
   toggleSplit(tabId?: string) {
     if (this.splitTabId && (!tabId || this.splitTabId === tabId)) {
       this.splitTabId = null;
@@ -353,12 +382,7 @@ class TabsStore {
       this.persist();
       return;
     }
-    const lyricsId = "lyrics";
-    if (!this.tabs.some((t) => t.id === lyricsId)) {
-      this.tabs.push({ id: lyricsId, title: "Şarkı Sözleri", kind: "lyrics" });
-    }
-    this.splitTabId = lyricsId;
-    this.persist();
+    this.openNowPlayingSplit();
   }
 }
 

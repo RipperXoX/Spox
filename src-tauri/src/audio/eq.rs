@@ -6,7 +6,7 @@ use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 pub const EQ_BAND_FREQS: [f64; 10] = [
@@ -151,26 +151,100 @@ impl BiquadState {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioLevels {
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    pub energy: f32,
+}
+
+/// Lock-free, zero-allocation 3-band audio energy meter fed directly from `EqSink`.
+/// Completely bypassed (1 relaxed atomic check) when no visualizer is active.
+pub struct AudioMeter {
+    active: AtomicBool,
+    bass: AtomicU32,
+    mid: AtomicU32,
+    treble: AtomicU32,
+    energy: AtomicU32,
+}
+
+impl Default for AudioMeter {
+    fn default() -> Self {
+        Self {
+            active: AtomicBool::new(false),
+            bass: AtomicU32::new(0),
+            mid: AtomicU32::new(0),
+            treble: AtomicU32::new(0),
+            energy: AtomicU32::new(0),
+        }
+    }
+}
+
+impl AudioMeter {
+    pub fn set_active(&self, active: bool) {
+        self.active.store(active, Ordering::Release);
+        if !active {
+            self.reset();
+        }
+    }
+
+    #[inline(always)]
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+
+    pub fn reset(&self) {
+        self.bass.store(0, Ordering::Relaxed);
+        self.mid.store(0, Ordering::Relaxed);
+        self.treble.store(0, Ordering::Relaxed);
+        self.energy.store(0, Ordering::Relaxed);
+    }
+
+    pub fn store(&self, bass: f32, mid: f32, treble: f32, energy: f32) {
+        self.bass.store(bass.to_bits(), Ordering::Relaxed);
+        self.mid.store(mid.to_bits(), Ordering::Relaxed);
+        self.treble.store(treble.to_bits(), Ordering::Relaxed);
+        self.energy.store(energy.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn snapshot(&self) -> AudioLevels {
+        AudioLevels {
+            bass: f32::from_bits(self.bass.load(Ordering::Relaxed)),
+            mid: f32::from_bits(self.mid.load(Ordering::Relaxed)),
+            treble: f32::from_bits(self.treble.load(Ordering::Relaxed)),
+            energy: f32::from_bits(self.energy.load(Ordering::Relaxed)),
+        }
+    }
+}
+
 pub struct EqSink {
     inner: Box<dyn Sink>,
     shared: Arc<SharedEqState>,
+    meter: Arc<AudioMeter>,
     last_gen: u64,
     bypass: bool,
     coeffs: [BiquadCoeffs; 10],
     left: [BiquadState; 10],
     right: [BiquadState; 10],
+    lp_bass: f64,
+    lp_mid: f64,
 }
 
 impl EqSink {
-    pub fn new(inner: Box<dyn Sink>, shared: Arc<SharedEqState>) -> Self {
+    pub fn new(inner: Box<dyn Sink>, shared: Arc<SharedEqState>, meter: Arc<AudioMeter>) -> Self {
         let mut sink = Self {
             inner,
             shared,
+            meter,
             last_gen: 0,
             bypass: true,
             coeffs: [BiquadCoeffs::default(); 10],
             left: [BiquadState::default(); 10],
             right: [BiquadState::default(); 10],
+            lp_bass: 0.0,
+            lp_mid: 0.0,
         };
         sink.refresh_if_needed();
         sink
@@ -207,17 +281,20 @@ impl Sink for EqSink {
     fn start(&mut self) -> SinkResult<()> {
         self.left = [BiquadState::default(); 10];
         self.right = [BiquadState::default(); 10];
+        self.lp_bass = 0.0;
+        self.lp_mid = 0.0;
         self.inner.start()
     }
 
     fn stop(&mut self) -> SinkResult<()> {
+        self.meter.reset();
         self.inner.stop()
     }
 
     fn write(&mut self, mut packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
         self.refresh_if_needed();
-        if !self.bypass {
-            if let AudioPacket::Samples(ref mut samples) = packet {
+        if let AudioPacket::Samples(ref mut samples) = packet {
+            if !self.bypass {
                 for frame in samples.chunks_exact_mut(2) {
                     let mut l = frame[0];
                     let mut r = frame[1];
@@ -230,6 +307,39 @@ impl Sink for EqSink {
                     }
                     frame[0] = l.clamp(-1.0, 1.0);
                     frame[1] = r.clamp(-1.0, 1.0);
+                }
+            }
+
+            if self.meter.is_active() && samples.len() >= 8 {
+                let mut bass_sq = 0.0_f64;
+                let mut mid_sq = 0.0_f64;
+                let mut treble_sq = 0.0_f64;
+                let mut total_sq = 0.0_f64;
+                let mut count = 0usize;
+
+                // Subsample every 4th stereo frame (~11 kHz effective) for <0.05% CPU cost.
+                for chunk in samples.chunks_exact(8) {
+                    let mono = 0.5 * (chunk[0] + chunk[1]);
+                    self.lp_bass += 0.11 * (mono - self.lp_bass);
+                    self.lp_mid += 0.45 * (mono - self.lp_mid);
+                    let bass = self.lp_bass;
+                    let mid = self.lp_mid - self.lp_bass;
+                    let treble = mono - self.lp_mid;
+
+                    bass_sq += bass * bass;
+                    mid_sq += mid * mid;
+                    treble_sq += treble * treble;
+                    total_sq += mono * mono;
+                    count += 1;
+                }
+
+                if count > 0 {
+                    let inv = 1.0 / (count as f64);
+                    let bass_rms = ((bass_sq * inv).sqrt() * 2.6).clamp(0.0, 1.0) as f32;
+                    let mid_rms = ((mid_sq * inv).sqrt() * 3.1).clamp(0.0, 1.0) as f32;
+                    let treble_rms = ((treble_sq * inv).sqrt() * 4.0).clamp(0.0, 1.0) as f32;
+                    let energy_rms = ((total_sq * inv).sqrt() * 2.4).clamp(0.0, 1.0) as f32;
+                    self.meter.store(bass_rms, mid_rms, treble_rms, energy_rms);
                 }
             }
         }

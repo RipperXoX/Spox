@@ -4,7 +4,8 @@
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import LoginView from "./lib/components/LoginView.svelte";
   import TrackList from "./lib/components/TrackList.svelte";
-  import LyricsPanel from "./lib/components/LyricsPanel.svelte";
+  import LyricsView from "./lib/components/LyricsView.svelte";
+  import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import EqualizerPanel from "./lib/components/EqualizerPanel.svelte";
   import GlobalShortcutsPanel from "./lib/components/GlobalShortcutsPanel.svelte";
@@ -15,7 +16,7 @@
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
-  import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
+  import { appState, UI_SCALE_PRESETS, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
@@ -38,7 +39,6 @@
   let health = $state<SystemHealth | null>(null);
   let ecoTrayEnabled = $state(true);
   let discordRpcEnabled = $state(false);
-  let rightPaneMode = $state<"lyrics" | "queue">("lyrics");
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
   let playlistModalOpen = $state(false);
@@ -205,6 +205,7 @@
   });
 
   onMount(() => {
+    appState.applyUiScale();
     void getSystemHealth().then((res) => {
       health = res;
       ecoTrayEnabled = res.ecoTrayEnabled;
@@ -278,6 +279,18 @@
       } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
         e.preventDefault();
         tabsStore.toggleSplit();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        appState.nudgeUiScale(0.05);
+        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "-") {
+        e.preventDefault();
+        appState.nudgeUiScale(-0.05);
+        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
+        e.preventDefault();
+        appState.resetUiScale();
+        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
       } else if (e.code === "Space" && !isTyping && !modalOpen && !devicesPanelOpen) {
         e.preventDefault();
         if (spotifyStore.isAuthenticated) {
@@ -470,7 +483,7 @@
       <aside
         style={appState.layout === "compact" ? "" : `width: ${appState.sidebarWidth}px;`}
         class="flex shrink-0 flex-col rounded-2xl bg-[#16171b] p-2.5 {appState.layout === 'compact'
-          ? 'w-14 items-center'
+          ? 'w-[68px] items-center'
           : ''}"
       >
         <nav class="flex w-full flex-col gap-0.5">
@@ -500,7 +513,58 @@
           {/each}
         </nav>
 
-        {#if spotifyStore.isAuthenticated && appState.layout !== "compact"}
+        {#if spotifyStore.isAuthenticated && appState.layout === "compact"}
+          <div class="my-2.5 h-px w-8 shrink-0 bg-white/[0.07]"></div>
+          <button
+            type="button"
+            onclick={openCreatePlaylistModal}
+            class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-[#878c98] transition-colors hover:bg-white/[0.09] hover:text-white"
+            title="Yeni çalma listesi oluştur"
+            aria-label="Yeni çalma listesi oluştur"
+          >
+            <Icon name="plus" size={14} />
+          </button>
+
+          <div class="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto py-0.5">
+            {#each spotifyStore.playlists as pl (pl.id)}
+              {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
+              <button
+                type="button"
+                onclick={(e) =>
+                  tabsStore.openPlaylistTab(pl, { background: e.ctrlKey || e.metaKey })}
+                onauxclick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    tabsStore.openPlaylistTab(pl, { background: true });
+                  }
+                }}
+                class="relative shrink-0 rounded-xl p-0.5 transition-transform hover:scale-[1.04] {active
+                  ? 'ring-2 ring-[#38d9e8]'
+                  : 'ring-1 ring-white/[0.05] hover:ring-white/[0.15]'}"
+                title={`${pl.name} (${pl.trackCount} parça)`}
+              >
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-10 w-10"
+                  roundedClass="rounded-[10px]"
+                  iconSize={16}
+                />
+              </button>
+            {/each}
+          </div>
+
+          <button
+            type="button"
+            onclick={() => appState.setLayout("classic")}
+            class="mt-2 flex h-8 w-10 shrink-0 items-center justify-center rounded-xl bg-[#111214] text-[#8e939f] transition-colors hover:bg-[#22242a] hover:text-[#eceef2]"
+            title="Klasik kenar çubuğuna genişlet"
+            aria-label="Klasik kenar çubuğuna genişlet"
+          >
+            <Icon name="chevron-right" size={14} />
+          </button>
+        {:else if spotifyStore.isAuthenticated && appState.layout !== "compact"}
           <div class="mt-5 mb-2 flex items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
             <span>Çalma Listeleri ({spotifyStore.playlists.length})</span>
             <button
@@ -784,6 +848,8 @@
           {/key}
         {:else if tabsStore.activeTab?.kind === "podcasts"}
           <PodcastsView />
+        {:else if tabsStore.activeTab?.kind === "lyrics"}
+          <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}
           <SearchView />
         {:else if tabsStore.activeTab?.kind === "settings"}
@@ -840,6 +906,47 @@
                     Açık
                   </button>
                 </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
+                  <div class="text-[13px] text-[#eceef2]">Arayüz Ölçeği (Zoom)</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    Tüm yazı, simge ve panelleri ölçekler (Ctrl + / Ctrl - / Ctrl 0).
+                  </div>
+                </div>
+                <div class="flex flex-wrap justify-end gap-1 rounded-xl bg-[#111214] p-1">
+                  {#each UI_SCALE_PRESETS as scale (scale)}
+                    {@const activeScale = Math.abs(appState.uiScale - scale) < 0.02}
+                    <button
+                      type="button"
+                      onclick={() => appState.setUiScale(scale)}
+                      class="rounded-lg px-2 py-1 text-[11px] tabular-nums transition-colors {activeScale
+                        ? 'bg-[#25272e] text-[#eceef2]'
+                        : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                    >
+                      %{Math.round(scale * 100)}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div>
+                  <div class="text-[13px] text-[#eceef2]">Sözler Ses Akışı Arka Planı</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    Şarkı sözleri ekranında çalan müziğe duyarlı yumuşak dalga akışı gösterir (Eco'da kapalı).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => appState.toggleLyricsVisualizer()}
+                  class="rounded-xl px-3 py-1.5 text-xs transition-colors {appState.lyricsVisualizerEnabled
+                    ? 'bg-white/[0.1] text-[#eceef2]'
+                    : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.08]'}"
+                >
+                  {appState.lyricsVisualizerEnabled ? "Açık" : "Kapalı"}
+                </button>
               </div>
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
@@ -1098,21 +1205,21 @@
           class="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
         >
           <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
-            {#if split.kind === "lyrics"}
+            {#if split.kind === "now-playing" || split.kind === "lyrics"}
               <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5">
                 <button
                   type="button"
-                  onclick={() => (rightPaneMode = "lyrics")}
-                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {rightPaneMode === 'lyrics'
+                  onclick={() => (appState.rightPaneMode = "info")}
+                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.rightPaneMode === 'info'
                     ? 'bg-[#22242a] text-[#eceef2]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
-                  Sözler
+                  Parça Bilgisi
                 </button>
                 <button
                   type="button"
-                  onclick={() => (rightPaneMode = "queue")}
-                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {rightPaneMode === 'queue'
+                  onclick={() => (appState.rightPaneMode = "queue")}
+                  class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {appState.rightPaneMode === 'queue'
                     ? 'bg-[#22242a] text-[#eceef2]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
@@ -1132,11 +1239,11 @@
             </button>
           </div>
 
-          {#if split.kind === "lyrics"}
-            {#if rightPaneMode === "queue"}
+          {#if split.kind === "now-playing" || split.kind === "lyrics"}
+            {#if appState.rightPaneMode === "queue"}
               <QueuePanel />
             {:else}
-              <LyricsPanel />
+              <NowPlayingInfoPanel />
             {/if}
           {:else if split.kind === "liked"}
             {#key "liked-split"}
@@ -1172,7 +1279,7 @@
               />
             {/key}
           {:else}
-            <LyricsPanel />
+            <NowPlayingInfoPanel />
           {/if}
         </section>
       {/if}
@@ -1276,20 +1383,39 @@
   <footer class="flex h-[68px] shrink-0 items-center justify-between bg-[#151619] px-4">
     <div class="flex min-w-0 flex-1 items-center gap-3">
       {#if currentTrack?.albumImageUrl}
-        <img
-          src={cachedCoverUrl(currentTrack.albumImageUrl)}
-          alt={currentTrack.albumName}
-          class="h-10 w-10 shrink-0 rounded-lg object-cover bg-white/[0.05]"
-        />
+        <button
+          type="button"
+          onclick={() => {
+            appState.rightPaneMode = "info";
+            tabsStore.openNowPlayingSplit();
+          }}
+          class="shrink-0 overflow-hidden rounded-lg transition-transform hover:scale-[1.04]"
+          title="Parça ve albüm bilgisini aç"
+        >
+          <img
+            src={cachedCoverUrl(currentTrack.albumImageUrl)}
+            alt={currentTrack.albumName}
+            class="h-10 w-10 object-cover bg-white/[0.05]"
+          />
+        </button>
       {:else}
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#202228] text-[#6d727e]">
           <Icon name="music" size={16} />
         </div>
       {/if}
       <div class="min-w-0">
-        <div class="truncate text-[13px] font-medium text-[#eceef2]">
-          {currentTrack?.name ?? "Çalan parça yok"}
-        </div>
+        {#if currentTrack}
+          <button
+            type="button"
+            onclick={() => tabsStore.toggleLyricsMain()}
+            class="block max-w-full truncate text-left text-[13px] font-medium text-[#eceef2] hover:underline"
+            title="Şarkı sözlerini büyük ekranda aç"
+          >
+            {currentTrack.name}
+          </button>
+        {:else}
+          <div class="truncate text-[13px] font-medium text-[#eceef2]">Çalan parça yok</div>
+        {/if}
         <div class="truncate text-[11.5px] text-[#7e838f]">
           {#if currentTrack}
             {#if currentTrack.artistUris?.[0]}
@@ -1436,13 +1562,66 @@
       {/if}
     </div>
 
-    <div class="flex flex-1 items-center justify-end gap-2">
+    <div class="flex flex-1 items-center justify-end gap-1.5">
       {#if spotifyStore.isAuthenticated}
+        {@const lyricsOpen = tabsStore.activeTab?.kind === "lyrics"}
+        {@const splitIsNowPlaying =
+          tabsStore.splitTab?.kind === "now-playing" || tabsStore.splitTab?.kind === "lyrics"}
         {@const displayedVolume = isDraggingVolume
           ? volumeDraft
           : spotifyStore.muted
             ? 0
             : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
+
+        <button
+          type="button"
+          onclick={() => tabsStore.toggleLyricsMain()}
+          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {lyricsOpen
+            ? 'bg-white/[0.1] text-[#38d9e8]'
+            : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+          title="Şarkı Sözleri (Büyük Ekran)"
+          aria-label="Şarkı Sözleri"
+        >
+          <Icon name="lyrics" size={14} />
+        </button>
+
+        <button
+          type="button"
+          onclick={() => {
+            if (splitIsNowPlaying && appState.rightPaneMode === "queue") {
+              tabsStore.toggleSplit();
+            } else {
+              appState.rightPaneMode = "queue";
+              tabsStore.openNowPlayingSplit();
+            }
+          }}
+          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'queue'
+            ? 'bg-white/[0.1] text-[#38d9e8]'
+            : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+          title="Çalma Sırası"
+          aria-label="Çalma Sırası"
+        >
+          <Icon name="queue" size={14} />
+        </button>
+
+        <button
+          type="button"
+          onclick={() => {
+            if (splitIsNowPlaying && appState.rightPaneMode === "info") {
+              tabsStore.toggleSplit();
+            } else {
+              appState.rightPaneMode = "info";
+              tabsStore.openNowPlayingSplit();
+            }
+          }}
+          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'info'
+            ? 'bg-white/[0.1] text-[#38d9e8]'
+            : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+          title="Parça ve Albüm Bilgisi"
+          aria-label="Parça ve Albüm Bilgisi"
+        >
+          <Icon name="info" size={14} />
+        </button>
         <button
           type="button"
           onclick={() => (devicesPanelOpen = !devicesPanelOpen)}

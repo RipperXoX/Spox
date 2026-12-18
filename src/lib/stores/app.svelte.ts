@@ -1,8 +1,12 @@
-import type { CoverTint } from "../ipc/commands";
+import { setUiZoom, type CoverTint } from "../ipc/commands";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
 export type ThemeMode = "dark" | "light";
+export type RightPaneMode = "info" | "queue";
+
+export const UI_SCALE_PRESETS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
+const DEFAULT_UI_SCALE = 1.1;
 
 const SETTINGS_KEY = "spox:ui-settings:v1";
 
@@ -12,6 +16,8 @@ interface PersistedSettings {
   theme: ThemeMode;
   ecoMode: boolean;
   ambientTintEnabled: boolean;
+  lyricsVisualizerEnabled: boolean;
+  uiScale: number;
   sidebarWidth: number;
   splitWidth: number;
 }
@@ -38,8 +44,11 @@ class AppSettingsStore {
   theme = $state<ThemeMode>("dark");
   ecoMode = $state(false);
   ambientTintEnabled = $state(true);
+  lyricsVisualizerEnabled = $state(true);
+  uiScale = $state(DEFAULT_UI_SCALE);
   sidebarWidth = $state(228);
-  splitWidth = $state(320);
+  splitWidth = $state(336);
+  rightPaneMode = $state<RightPaneMode>("info");
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
   isPlaying = $state(false);
@@ -61,11 +70,17 @@ class AppSettingsStore {
     if (typeof saved.ambientTintEnabled === "boolean") {
       this.ambientTintEnabled = saved.ambientTintEnabled;
     }
+    if (typeof saved.lyricsVisualizerEnabled === "boolean") {
+      this.lyricsVisualizerEnabled = saved.lyricsVisualizerEnabled;
+    }
+    if (typeof saved.uiScale === "number" && Number.isFinite(saved.uiScale)) {
+      this.uiScale = Math.round(Math.max(0.85, Math.min(1.45, saved.uiScale)) * 100) / 100;
+    }
     if (typeof saved.sidebarWidth === "number") {
       this.sidebarWidth = Math.max(170, Math.min(360, saved.sidebarWidth));
     }
     if (typeof saved.splitWidth === "number") {
-      this.splitWidth = Math.max(250, Math.min(520, saved.splitWidth));
+      this.splitWidth = Math.max(260, Math.min(520, saved.splitWidth));
     }
     applyThemeClass(this.theme);
   }
@@ -79,6 +94,8 @@ class AppSettingsStore {
         theme: this.theme,
         ecoMode: this.ecoMode,
         ambientTintEnabled: this.ambientTintEnabled,
+        lyricsVisualizerEnabled: this.lyricsVisualizerEnabled,
+        uiScale: this.uiScale,
         sidebarWidth: this.sidebarWidth,
         splitWidth: this.splitWidth,
       };
@@ -86,6 +103,30 @@ class AppSettingsStore {
     } catch {
       // ignore storage quota errors
     }
+  }
+
+  applyUiScale() {
+    void setUiZoom(this.uiScale);
+  }
+
+  setUiScale(scale: number) {
+    const clamped = Math.round(Math.max(0.85, Math.min(1.45, scale)) * 100) / 100;
+    this.uiScale = clamped;
+    this.persist();
+    void setUiZoom(clamped);
+  }
+
+  nudgeUiScale(delta: number) {
+    this.setUiScale(this.uiScale + delta);
+  }
+
+  resetUiScale() {
+    this.setUiScale(DEFAULT_UI_SCALE);
+  }
+
+  toggleLyricsVisualizer() {
+    this.lyricsVisualizerEnabled = !this.lyricsVisualizerEnabled;
+    this.persist();
   }
 
   setSidebarWidth(px: number) {

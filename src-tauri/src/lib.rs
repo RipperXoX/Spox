@@ -150,6 +150,9 @@ pub fn run() {
             commands::set_global_shortcuts,
             commands::check_for_update,
             commands::install_update,
+            commands::set_visualizer_active,
+            commands::get_audio_levels,
+            commands::set_ui_zoom,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");
