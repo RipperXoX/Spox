@@ -10,6 +10,7 @@
   let queueReqSeq = 0;
 
   const fallbackContextUri = $derived.by(() => {
+    if (spotifyStore.lastContextUri) return spotifyStore.lastContextUri;
     const activeTab = tabsStore.activeTab;
     if (activeTab?.kind === "playlist" && activeTab.playlistUri) {
       return activeTab.playlistUri;
@@ -20,20 +21,34 @@
     return undefined;
   });
 
-  // If Spotify Web API queue is rate-limited, gracefully derive upcoming tracks from the active playlist!
+  // If Spotify Web API queue is rate-limited or lags behind librespot, gracefully derive upcoming
+  // tracks from the active playback context (playlist / liked songs) even when viewing Lyrics!
   const displayQueue = $derived.by(() => {
     if (remoteQueue.length > 0) return remoteQueue;
-    const activeTab = tabsStore.activeTab;
     const currentUri = spotifyStore.playback?.track?.uri;
-    const pool =
-      activeTab?.kind === "playlist" && activeTab.playlistId
-        ? (spotifyStore.playlistTracks[activeTab.playlistId] ?? [])
-        : activeTab?.kind === "liked"
-          ? spotifyStore.likedTracks
-          : [];
-    if (!currentUri) return pool.slice(0, 15);
+    const ctx = spotifyStore.lastContextUri;
+    let pool: TrackItem[] = [];
+
+    if (ctx?.startsWith("spotify:playlist:")) {
+      const pid = ctx.split(":").pop();
+      if (pid) pool = spotifyStore.playlistTracks[pid] ?? [];
+    } else if (ctx?.includes(":collection")) {
+      pool = spotifyStore.likedTracks;
+    }
+
+    if (pool.length === 0) {
+      const activeTab = tabsStore.activeTab;
+      pool =
+        activeTab?.kind === "playlist" && activeTab.playlistId
+          ? (spotifyStore.playlistTracks[activeTab.playlistId] ?? [])
+          : activeTab?.kind === "liked"
+            ? spotifyStore.likedTracks
+            : [];
+    }
+
+    if (!currentUri) return pool.slice(0, 20);
     const idx = pool.findIndex((t) => t.uri === currentUri);
-    return idx >= 0 ? pool.slice(idx + 1, idx + 20) : pool.slice(0, 15);
+    return idx >= 0 ? pool.slice(idx + 1, idx + 25) : pool.slice(0, 20);
   });
 
   async function refresh() {

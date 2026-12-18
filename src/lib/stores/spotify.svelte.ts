@@ -94,6 +94,7 @@ class SpotifyStore {
   repeatMode = $state<RepeatMode>("off");
   muted = $state(false);
   lastVolume = $state(70);
+  lastContextUri = $state<string | null>(null);
   queueVersion = $state(0);
 
   bootstrapping = $state(true);
@@ -554,12 +555,14 @@ class SpotifyStore {
 
   async playTrack(track: TrackItem, contextUri?: string) {
     this.errorMessage = null;
+    this.lastContextUri = contextUri ?? null;
     try {
       await playSpotify({
         contextUri,
         trackUri: track.uri,
       });
       await this.refreshPlayback();
+      this.queueVersion += 1;
     } catch (err) {
       this.errorMessage = String(err);
     }
@@ -568,10 +571,12 @@ class SpotifyStore {
   async playContext(contextUri: string | undefined, shuffled: boolean) {
     if (!contextUri) return;
     this.errorMessage = null;
+    this.lastContextUri = contextUri;
     try {
       this.shuffle = shuffled;
       await playSpotify({ contextUri, shuffle: shuffled });
       await this.refreshPlayback();
+      this.queueVersion += 1;
     } catch (err) {
       this.errorMessage = String(err);
     }

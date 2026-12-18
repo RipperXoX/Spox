@@ -335,10 +335,11 @@ impl Sink for EqSink {
 
                 if count > 0 {
                     let inv = 1.0 / (count as f64);
-                    let bass_rms = ((bass_sq * inv).sqrt() * 2.6).clamp(0.0, 1.0) as f32;
-                    let mid_rms = ((mid_sq * inv).sqrt() * 3.1).clamp(0.0, 1.0) as f32;
-                    let treble_rms = ((treble_sq * inv).sqrt() * 4.0).clamp(0.0, 1.0) as f32;
-                    let energy_rms = ((total_sq * inv).sqrt() * 2.4).clamp(0.0, 1.0) as f32;
+                    // Preserve wide dynamic range so quiet verses (~0.15) vs hype drops (~0.85) stand out clearly.
+                    let bass_rms = ((bass_sq * inv).sqrt() * 2.1).clamp(0.0, 1.0) as f32;
+                    let mid_rms = ((mid_sq * inv).sqrt() * 2.5).clamp(0.0, 1.0) as f32;
+                    let treble_rms = ((treble_sq * inv).sqrt() * 3.4).clamp(0.0, 1.0) as f32;
+                    let energy_rms = ((total_sq * inv).sqrt() * 2.0).clamp(0.0, 1.0) as f32;
                     self.meter.store(bass_rms, mid_rms, treble_rms, energy_rms);
                 }
             }
