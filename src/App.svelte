@@ -10,6 +10,8 @@
   import GlobalShortcutsPanel from "./lib/components/GlobalShortcutsPanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
   import SearchView from "./lib/components/SearchView.svelte";
+  import ArtistView from "./lib/components/ArtistView.svelte";
+  import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
@@ -22,8 +24,10 @@
     getSystemHealth,
     listenMediaKeys,
     listenPowerChanges,
+    playSpotify,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
+    setShuffle,
     syncOsMedia,
     toggleMiniPlayer,
     type SystemHealth,
@@ -53,16 +57,29 @@
   $effect(() => {
     const active = tabsStore.activeTab;
     const split = tabsStore.splitTab;
+    const engineReady = Boolean(spotifyStore.localEngine?.running);
     if (!spotifyStore.isAuthenticated) return;
+
     if (active?.kind === "playlist" && active.playlistId) {
-      void spotifyStore.loadPlaylistTracks(active.playlistId);
+      const existing = spotifyStore.playlistTracks[active.playlistId];
+      if (!existing || (engineReady && existing.length === 0)) {
+        void spotifyStore.loadPlaylistTracks(active.playlistId, engineReady && existing?.length === 0);
+      }
     } else if (active?.kind === "liked") {
-      void spotifyStore.loadLikedTracks(false);
+      if (!spotifyStore.likedLoaded || (engineReady && spotifyStore.likedTracks.length === 0)) {
+        void spotifyStore.loadLikedTracks(engineReady && spotifyStore.likedTracks.length === 0);
+      }
     }
+
     if (split?.kind === "playlist" && split.playlistId) {
-      void spotifyStore.loadPlaylistTracks(split.playlistId);
+      const existing = spotifyStore.playlistTracks[split.playlistId];
+      if (!existing || (engineReady && existing.length === 0)) {
+        void spotifyStore.loadPlaylistTracks(split.playlistId, engineReady && existing?.length === 0);
+      }
     } else if (split?.kind === "liked") {
-      void spotifyStore.loadLikedTracks(false);
+      if (!spotifyStore.likedLoaded || (engineReady && spotifyStore.likedTracks.length === 0)) {
+        void spotifyStore.loadLikedTracks(engineReady && spotifyStore.likedTracks.length === 0);
+      }
     }
   });
 
@@ -204,6 +221,23 @@
     await setDiscordRpcEnabled(next);
   }
 
+  function formatTotalDuration(tracks: { durationMs: number }[]): string {
+    const totalMins = Math.round(tracks.reduce((acc, t) => acc + t.durationMs, 0) / 60000);
+    if (totalMins <= 0) return "";
+    if (totalMins < 60) return `${totalMins} dk`;
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    return `${hrs} sa ${mins} dk`;
+  }
+
+  async function playContext(contextUri: string | undefined, shuffled: boolean) {
+    if (!contextUri) return;
+    await setShuffle(shuffled).catch(() => {});
+    spotifyStore.shuffle = shuffled;
+    await playSpotify({ contextUri });
+    await spotifyStore.refreshPlayback();
+  }
+
   function formatOwnerSubtitle(ownerName?: string, trackCount?: number): string {
     const resolvedOwner =
       ownerName && spotifyStore.user && ownerName === spotifyStore.user.id
@@ -262,7 +296,7 @@
           : 'w-56'}"
       >
         <nav class="flex w-full flex-col gap-0.5">
-          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "lyrics" && t.kind !== "settings" && t.kind !== "podcasts") as tab (tab.id)}
+          {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "artist" && t.kind !== "album" && t.kind !== "lyrics" && t.kind !== "settings" && t.kind !== "podcasts") as tab (tab.id)}
             {@const active = tabsStore.activeTabId === tab.id}
             <button
               type="button"
@@ -430,23 +464,61 @@
           />
         {:else if tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId}
           {@const pid = tabsStore.activeTab.playlistId}
+          {@const plSummary = spotifyStore.playlists.find((p) => p.id === pid)}
           {@const plTracks = spotifyStore.playlistTracks[pid] ?? []}
           {@const plMeta = spotifyStore.playlistMeta[pid]}
-          <div class="mb-5 flex items-center justify-between">
-            <div>
-              <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">{tabsStore.activeTab.title}</h1>
-              <p class="mt-0.5 text-xs text-[#7d828e]">
-                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plMeta?.total || plTracks.length)}
+          {@const durationLabel = formatTotalDuration(plTracks)}
+          <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
+            <PlaylistCover
+              imageUrl={plSummary?.imageUrl}
+              mosaicUrls={plSummary?.mosaicUrls}
+              alt={tabsStore.activeTab.title}
+              sizeClass="h-28 w-28"
+              roundedClass="rounded-2xl"
+              iconSize={28}
+            />
+
+            <div class="min-w-0 flex-1">
+              <div class="text-[11px] font-medium text-[#7d828e]">Çalma Listesi</div>
+              <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
+                {tabsStore.activeTab.title}
+              </h1>
+              {#if plSummary?.description}
+                <p class="mt-1 line-clamp-1 text-xs text-[#878c98]">{plSummary.description}</p>
+              {/if}
+              <p class="mt-1 text-xs text-[#7d828e]">
+                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plMeta?.total || plTracks.length)}{durationLabel
+                  ? ` • ${durationLabel}`
+                  : ""}
               </p>
+
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
+                  class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-1.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+                >
+                  <Icon name="play" size={13} />
+                  <span>Oynat</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => void playContext(tabsStore.activeTab?.playlistUri, true)}
+                  class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-1.5 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+                >
+                  <Icon name="shuffle" size={13} />
+                  <span>Karıştır</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Icon name="refresh" size={13} />
+                  <span>Yenile</span>
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
-              class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
-            >
-              <Icon name="refresh" size={13} />
-              <span>Yenile</span>
-            </button>
           </div>
           <TrackList
             tracks={plTracks}
@@ -457,6 +529,10 @@
             onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(pid)}
             emptyText="Parçalar yükleniyor..."
           />
+        {:else if tabsStore.activeTab?.kind === "artist" && tabsStore.activeTab.entityId}
+          <ArtistView artistId={tabsStore.activeTab.entityId} />
+        {:else if tabsStore.activeTab?.kind === "album" && tabsStore.activeTab.entityId}
+          <AlbumView albumId={tabsStore.activeTab.entityId} />
         {:else if tabsStore.activeTab?.kind === "podcasts"}
           <PodcastsView />
         {:else if tabsStore.activeTab?.kind === "search"}
@@ -884,7 +960,24 @@
           {currentTrack?.name ?? "Çalan parça yok"}
         </div>
         <div class="truncate text-[11.5px] text-[#7e838f]">
-          {currentTrack ? currentTrack.artists.join(", ") : "Dinlemek için bir parça seç"}
+          {#if currentTrack}
+            {#if currentTrack.artistUris?.[0]}
+              <button
+                type="button"
+                onclick={() => {
+                  const uri = currentTrack.artistUris?.[0];
+                  if (uri) tabsStore.openArtistTab({ uri, name: currentTrack.artists[0] ?? "Sanatçı" });
+                }}
+                class="hover:text-[#eceef2] hover:underline"
+              >
+                {currentTrack.artists.join(", ")}
+              </button>
+            {:else}
+              {currentTrack.artists.join(", ")}
+            {/if}
+          {:else}
+            Dinlemek için bir parça seç
+          {/if}
         </div>
       </div>
 

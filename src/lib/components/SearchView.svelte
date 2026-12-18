@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cachedCoverUrl, playSpotify } from "../ipc/commands";
+  import { cachedCoverUrl } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import TrackList from "./TrackList.svelte";
@@ -189,9 +189,9 @@
             {#each (filter === "all" ? results.artists.slice(0, 4) : results.artists) as artist (artist.id)}
               <button
                 type="button"
-                onclick={() => void playSpotify({ contextUri: artist.uri })}
+                onclick={() => tabsStore.openArtistTab(artist)}
                 class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
-                title="Sanatçıyı çal"
+                title="Sanatçı sayfasını aç"
               >
                 {#if artist.imageUrl}
                   <img
@@ -223,9 +223,9 @@
             {#each (filter === "all" ? results.albums.slice(0, 4) : results.albums) as album (album.id)}
               <button
                 type="button"
-                onclick={() => void playSpotify({ contextUri: album.uri })}
+                onclick={() => tabsStore.openAlbumTab(album)}
                 class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
-                title="Albümü çal"
+                title="Albüm sayfasını aç"
               >
                 <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="h-10 w-10" />
                 <div class="min-w-0">

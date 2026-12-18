@@ -1,0 +1,142 @@
+<script lang="ts">
+  import {
+    getAlbumDetail,
+    playSpotify,
+    setShuffle,
+    type AlbumDetail,
+  } from "../ipc/commands";
+  import { spotifyStore } from "../stores/spotify.svelte";
+  import { tabsStore } from "../stores/tabs.svelte";
+  import TrackList from "./TrackList.svelte";
+  import PlaylistCover from "./PlaylistCover.svelte";
+  import Icon from "./Icon.svelte";
+
+  interface Props {
+    albumId: string;
+  }
+
+  let { albumId }: Props = $props();
+
+  let album = $state<AlbumDetail | null>(null);
+  let loading = $state(true);
+  let errorText = $state<string | null>(null);
+  let loadedId = $state<string | null>(null);
+
+  const totalDurationLabel = $derived.by(() => {
+    if (!album) return "";
+    const totalMins = Math.round(
+      album.tracks.reduce((sum, t) => sum + t.durationMs, 0) / 60000
+    );
+    if (totalMins < 60) return `${totalMins} dk`;
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    return `${hrs} sa ${mins} dk`;
+  });
+
+  async function load(id: string, force = false) {
+    loading = true;
+    errorText = null;
+    try {
+      const res = await getAlbumDetail(id, force);
+      if (albumId === id) {
+        album = res;
+        loadedId = id;
+      }
+    } catch (err) {
+      if (albumId === id) {
+        errorText = String(err);
+      }
+    } finally {
+      if (albumId === id) {
+        loading = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    const id = albumId;
+    const ready = Boolean(spotifyStore.localEngine?.running);
+    if (!id) return;
+    if (loadedId !== id || (!album && ready)) {
+      void load(id, false);
+    }
+  });
+
+  async function playAlbum(shuffled: boolean) {
+    if (!album) return;
+    await setShuffle(shuffled).catch(() => {});
+    spotifyStore.shuffle = shuffled;
+    await playSpotify({ contextUri: album.uri });
+  }
+</script>
+
+{#if loading && !album}
+  <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+    Albüm yükleniyor...
+  </div>
+{:else if errorText && !album}
+  <div class="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-200 ring-1 ring-amber-400/20">
+    {errorText}
+  </div>
+{:else if album}
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
+      <PlaylistCover
+        imageUrl={album.imageUrl}
+        alt={album.name}
+        sizeClass="h-28 w-28"
+        roundedClass="rounded-2xl"
+        iconSize={28}
+      />
+
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] font-medium text-[#7d828e]">Albüm</div>
+        <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
+          {album.name}
+        </h1>
+        <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[#8e939f]">
+          {#each album.artists as a, idx (a.id)}
+            <button
+              type="button"
+              onclick={() => tabsStore.openArtistTab(a)}
+              class="font-medium text-[#d5d8e0] hover:underline"
+            >
+              {a.name}
+            </button>
+            {#if idx < album.artists.length - 1}
+              <span>,</span>
+            {/if}
+          {/each}
+          {#if album.releaseDate}
+            <span>• {album.releaseDate}</span>
+          {/if}
+          <span>• {album.tracks.length} parça</span>
+          {#if totalDurationLabel}
+            <span>• {totalDurationLabel}</span>
+          {/if}
+        </div>
+
+        <div class="mt-3.5 flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => void playAlbum(false)}
+            class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+          >
+            <Icon name="play" size={13} />
+            <span>Oynat</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => void playAlbum(true)}
+            class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+          >
+            <Icon name="shuffle" size={13} />
+            <span>Karıştır</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <TrackList tracks={album.tracks} contextUri={album.uri} showFilter={true} />
+  </div>
+{/if}

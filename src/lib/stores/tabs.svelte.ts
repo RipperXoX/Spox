@@ -1,4 +1,13 @@
-export type TabKind = "home" | "liked" | "search" | "podcasts" | "playlist" | "lyrics" | "settings";
+export type TabKind =
+  | "home"
+  | "liked"
+  | "search"
+  | "podcasts"
+  | "playlist"
+  | "artist"
+  | "album"
+  | "lyrics"
+  | "settings";
 
 export interface SpoxTab {
   id: string;
@@ -8,6 +17,8 @@ export interface SpoxTab {
   subtitle?: string;
   playlistId?: string;
   playlistUri?: string;
+  entityId?: string;
+  entityUri?: string;
 }
 
 const TABS_STORAGE_KEY = "spox:tabs-session:v1";
@@ -111,6 +122,34 @@ class TabsStore {
       this.activeTabId = id;
     }
     this.persist();
+  }
+
+  openArtistTab(artist: { id?: string; uri: string; name: string }) {
+    const cleanId = artist.id || artist.uri.split(":").pop() || artist.uri;
+    const id = `artist:${cleanId}`;
+    this.openTab({
+      id,
+      title: artist.name,
+      kind: "artist",
+      entityId: cleanId,
+      entityUri: artist.uri.startsWith("spotify:artist:")
+        ? artist.uri
+        : `spotify:artist:${cleanId}`,
+    });
+  }
+
+  openAlbumTab(album: { id?: string; uri: string; name: string }) {
+    const cleanId = album.id || album.uri.split(":").pop() || album.uri;
+    const id = `album:${cleanId}`;
+    this.openTab({
+      id,
+      title: album.name,
+      kind: "album",
+      entityId: cleanId,
+      entityUri: album.uri.startsWith("spotify:album:")
+        ? album.uri
+        : `spotify:album:${cleanId}`,
+    });
   }
 
   closeTab(id: string) {

@@ -1,0 +1,194 @@
+<script lang="ts">
+  import {
+    cachedCoverUrl,
+    getArtistDetail,
+    playSpotify,
+    setShuffle,
+    type ArtistDetail,
+  } from "../ipc/commands";
+  import { spotifyStore } from "../stores/spotify.svelte";
+  import { tabsStore } from "../stores/tabs.svelte";
+  import TrackList from "./TrackList.svelte";
+  import PlaylistCover from "./PlaylistCover.svelte";
+  import Icon from "./Icon.svelte";
+
+  interface Props {
+    artistId: string;
+  }
+
+  let { artistId }: Props = $props();
+
+  let artist = $state<ArtistDetail | null>(null);
+  let loading = $state(true);
+  let errorText = $state<string | null>(null);
+  let loadedId = $state<string | null>(null);
+
+  async function load(id: string, force = false) {
+    loading = true;
+    errorText = null;
+    try {
+      const res = await getArtistDetail(id, force);
+      if (artistId === id) {
+        artist = res;
+        loadedId = id;
+      }
+    } catch (err) {
+      if (artistId === id) {
+        errorText = String(err);
+      }
+    } finally {
+      if (artistId === id) {
+        loading = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    const id = artistId;
+    const ready = Boolean(spotifyStore.localEngine?.running);
+    if (!id) return;
+    if (loadedId !== id || (!artist && ready)) {
+      void load(id, false);
+    }
+  });
+
+  async function playArtist(shuffled: boolean) {
+    if (!artist) return;
+    await setShuffle(shuffled).catch(() => {});
+    spotifyStore.shuffle = shuffled;
+    await playSpotify({ contextUri: artist.uri });
+  }
+</script>
+
+{#if loading && !artist}
+  <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+    Sanatçı yükleniyor...
+  </div>
+{:else if errorText && !artist}
+  <div class="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-200 ring-1 ring-amber-400/20">
+    {errorText}
+  </div>
+{:else if artist}
+  <div class="min-h-0 flex-1 space-y-7 overflow-y-auto pr-1">
+    <div class="flex flex-wrap items-end gap-5">
+      {#if artist.imageUrl}
+        <img
+          src={cachedCoverUrl(artist.imageUrl)}
+          alt={artist.name}
+          class="h-28 w-28 shrink-0 rounded-full bg-white/[0.04] object-cover ring-1 ring-white/[0.08]"
+        />
+      {:else}
+        <div class="flex h-28 w-28 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#6d727e]">
+          <Icon name="music" size={32} />
+        </div>
+      {/if}
+
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] font-medium text-[#7d828e]">Sanatçı</div>
+        <h1 class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-[#eceef2]">
+          {artist.name}
+        </h1>
+
+        <div class="mt-3.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick={() => void playArtist(false)}
+            class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+          >
+            <Icon name="play" size={13} />
+            <span>Oynat</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => void playArtist(true)}
+            class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+          >
+            <Icon name="shuffle" size={13} />
+            <span>Karıştır</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    {#if artist.topTracks.length > 0}
+      <div>
+        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Popüler Parçalar</h2>
+        <div class="flex flex-col" style="height: {Math.min(artist.topTracks.length * 52 + 44, 420)}px;">
+          <TrackList tracks={artist.topTracks} contextUri={artist.uri} />
+        </div>
+      </div>
+    {/if}
+
+    {#if artist.albums.length > 0}
+      <div>
+        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Albümler</h2>
+        <div class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+          {#each artist.albums as album (album.id)}
+            <button
+              type="button"
+              onclick={() => tabsStore.openAlbumTab(album)}
+              class="flex flex-col gap-2 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
+            >
+              <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="aspect-square w-full" />
+              <div class="min-w-0">
+                <div class="truncate text-xs font-medium text-[#eceef2]">{album.name}</div>
+                <div class="text-[11px] text-[#7d828e]">{album.releaseDate || "Albüm"}</div>
+              </div>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if artist.singles.length > 0}
+      <div>
+        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Tekliler &amp; EP'ler</h2>
+        <div class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+          {#each artist.singles as single (single.id)}
+            <button
+              type="button"
+              onclick={() => tabsStore.openAlbumTab(single)}
+              class="flex flex-col gap-2 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
+            >
+              <PlaylistCover imageUrl={single.imageUrl} alt={single.name} sizeClass="aspect-square w-full" />
+              <div class="min-w-0">
+                <div class="truncate text-xs font-medium text-[#eceef2]">{single.name}</div>
+                <div class="text-[11px] text-[#7d828e]">{single.releaseDate || "Tekli"}</div>
+              </div>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if artist.relatedArtists.length > 0}
+      <div>
+        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Benzer Sanatçılar</h2>
+        <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {#each artist.relatedArtists as rel (rel.id)}
+            <button
+              type="button"
+              onclick={() => tabsStore.openArtistTab(rel)}
+              class="flex items-center gap-2.5 rounded-xl bg-white/[0.03] p-2 text-left transition-colors hover:bg-white/[0.065]"
+            >
+              {#if rel.imageUrl}
+                <img
+                  src={cachedCoverUrl(rel.imageUrl)}
+                  alt={rel.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-9 w-9 shrink-0 rounded-full object-cover"
+                />
+              {:else}
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[#6d727e]">
+                  <Icon name="music" size={13} />
+                </div>
+              {/if}
+              <span class="truncate text-xs font-medium text-[#eceef2]">{rel.name}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </div>
+{/if}

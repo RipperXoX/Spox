@@ -5,8 +5,8 @@ pub mod eq;
 
 use crate::audio::eq::{EqConfig, EqSink, SharedEqState};
 use crate::spotify::{
-    AlbumSummary, ArtistSummary, PagedTracks, PlaylistSummary, SearchResults, SpotifyUser,
-    TrackItem,
+    AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
+    SearchResults, SpotifyUser, TrackItem,
 };
 use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot_core::authentication::Credentials;
@@ -15,14 +15,17 @@ use librespot_core::config::DeviceType;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_core::{Session, SessionConfig, SpotifyUri};
 use librespot_metadata::audio::{AudioItem, UniqueFields};
-use librespot_metadata::{Metadata, Playlist as MetaPlaylist, Track as MetaTrack};
+use librespot_metadata::{
+    Album as MetaAlbum, Artist as MetaArtist, Metadata, Playlist as MetaPlaylist,
+    Track as MetaTrack,
+};
 use librespot_playback::audio_backend;
 use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
 use librespot_playback::mixer::{self, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
 use librespot_protocol::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
 use librespot_protocol::extension_kind::ExtensionKind;
-use librespot_protocol::metadata::Track as ProtoTrack;
+use librespot_protocol::metadata::{Album as ProtoAlbum, Track as ProtoTrack};
 use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::{EnumOrUnknown, Message};
 use serde::{Deserialize, Serialize};
@@ -776,6 +779,250 @@ impl LocalAudioEngine {
 
         Ok(parse_spclient_search(&json))
     }
+
+    /// Fetches a full Artist page (top tracks, albums, singles, related artists) with zero 429!
+    pub async fn fetch_spclient_artist(&self, artist_id: &str) -> Result<ArtistDetail, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let uri = if artist_id.starts_with("spotify:artist:") {
+            SpotifyUri::from_uri(artist_id).map_err(|e| e.to_string())?
+        } else {
+            let sid = SpotifyId::from_base62(artist_id).map_err(|e| e.to_string())?;
+            SpotifyUri::Artist { id: sid }
+        };
+
+        let artist = MetaArtist::get(&session, &uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let uri_str = artist.id.to_uri().unwrap_or_else(|_| artist_id.to_string());
+        let id_str = uri_str.rsplit(':').next().unwrap_or(artist_id).to_string();
+
+        let image_url = artist
+            .portraits
+            .iter()
+            .max_by_key(|img| img.width)
+            .or_else(|| artist.portrait_group.iter().max_by_key(|img| img.width))
+            .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+
+        let top_uris: Vec<SpotifyUri> = artist
+            .top_tracks
+            .iter()
+            .flat_map(|ct| ct.tracks.iter())
+            .take(10)
+            .cloned()
+            .collect();
+
+        let album_uris: Vec<SpotifyUri> = artist
+            .albums
+            .iter()
+            .filter_map(|g| g.first())
+            .take(12)
+            .cloned()
+            .collect();
+
+        let single_uris: Vec<SpotifyUri> = artist
+            .singles
+            .iter()
+            .filter_map(|g| g.first())
+            .take(12)
+            .cloned()
+            .collect();
+
+        let (top_tracks, albums, singles) = tokio::join!(
+            resolve_tracks_batch(&session, top_uris),
+            fetch_album_summaries_batch(&session, album_uris),
+            fetch_album_summaries_batch(&session, single_uris),
+        );
+
+        let related_artists: Vec<ArtistSummary> = artist
+            .related
+            .iter()
+            .take(8)
+            .filter_map(|rel| {
+                let r_uri = rel.id.to_uri().ok()?;
+                let r_id = r_uri.rsplit(':').next().unwrap_or(&r_uri).to_string();
+                let r_img = rel
+                    .portraits
+                    .iter()
+                    .min_by_key(|img| img.width)
+                    .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+                Some(ArtistSummary {
+                    id: r_id,
+                    uri: r_uri,
+                    name: rel.name.clone(),
+                    image_url: r_img,
+                })
+            })
+            .collect();
+
+        Ok(ArtistDetail {
+            id: id_str,
+            uri: uri_str,
+            name: artist.name,
+            image_url,
+            top_tracks: top_tracks.unwrap_or_default(),
+            albums,
+            singles,
+            related_artists,
+        })
+    }
+
+    /// Fetches a full Album page (cover, metadata, all disc tracks) with zero 429!
+    pub async fn fetch_spclient_album(&self, album_id: &str) -> Result<AlbumDetail, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let uri = if album_id.starts_with("spotify:album:") {
+            SpotifyUri::from_uri(album_id).map_err(|e| e.to_string())?
+        } else {
+            let sid = SpotifyId::from_base62(album_id).map_err(|e| e.to_string())?;
+            SpotifyUri::Album { id: sid }
+        };
+
+        let album = MetaAlbum::get(&session, &uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let uri_str = album.id.to_uri().unwrap_or_else(|_| album_id.to_string());
+        let id_str = uri_str.rsplit(':').next().unwrap_or(album_id).to_string();
+
+        let image_url = album
+            .covers
+            .iter()
+            .max_by_key(|img| img.width)
+            .or_else(|| album.cover_group.iter().max_by_key(|img| img.width))
+            .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+
+        let artists: Vec<ArtistSummary> = album
+            .artists
+            .iter()
+            .filter_map(|a| {
+                let a_uri = a.id.to_uri().ok()?;
+                let a_id = a_uri.rsplit(':').next().unwrap_or(&a_uri).to_string();
+                Some(ArtistSummary {
+                    id: a_id,
+                    uri: a_uri,
+                    name: a.name.clone(),
+                    image_url: None,
+                })
+            })
+            .collect();
+
+        let track_uris: Vec<SpotifyUri> = album
+            .discs
+            .iter()
+            .flat_map(|d| d.tracks.iter())
+            .cloned()
+            .collect();
+
+        let tracks = resolve_tracks_batch(&session, track_uris).await?;
+        let release_date = album.date.as_utc().year().to_string();
+
+        Ok(AlbumDetail {
+            id: id_str,
+            uri: uri_str,
+            name: album.name,
+            artists,
+            release_date,
+            label: album.label,
+            image_url,
+            tracks,
+        })
+    }
+}
+
+async fn fetch_album_summaries_batch(
+    session: &Session,
+    uris: Vec<SpotifyUri>,
+) -> Vec<AlbumSummary> {
+    if uris.is_empty() {
+        return Vec::new();
+    }
+
+    let mut resolved = std::collections::HashMap::with_capacity(uris.len());
+    for chunk in uris.chunks(30) {
+        let entity_request: Vec<EntityRequest> = chunk
+            .iter()
+            .filter_map(|u| {
+                Some(EntityRequest {
+                    entity_uri: u.to_uri().ok()?,
+                    query: vec![ExtensionQuery {
+                        extension_kind: EnumOrUnknown::new(ExtensionKind::ALBUM_V4),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            })
+            .collect();
+
+        if entity_request.is_empty() {
+            continue;
+        }
+
+        let req = BatchedEntityRequest {
+            entity_request,
+            ..Default::default()
+        };
+
+        if let Ok(res) = session.spclient().get_extended_metadata(req).await {
+            for ext in res.extended_metadata {
+                for data in ext.extension_data {
+                    let entity_uri = data.entity_uri;
+                    if let Some(any) = data.extension_data.into_option() {
+                        if let Ok(proto) = ProtoAlbum::parse_from_bytes(&any.value) {
+                            if let Ok(album) = MetaAlbum::try_from(&proto) {
+                                let uri_str = if !entity_uri.is_empty() {
+                                    entity_uri
+                                } else {
+                                    album.id.to_uri().unwrap_or_default()
+                                };
+                                let id_str =
+                                    uri_str.rsplit(':').next().unwrap_or(&uri_str).to_string();
+                                let image_url = album
+                                    .covers
+                                    .iter()
+                                    .min_by_key(|img| img.width)
+                                    .or_else(|| album.cover_group.iter().min_by_key(|img| img.width))
+                                    .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+                                let artists =
+                                    album.artists.iter().map(|a| a.name.clone()).collect();
+                                let release_date = album.date.as_utc().year().to_string();
+                                if !uri_str.is_empty() {
+                                    resolved.insert(
+                                        uri_str.clone(),
+                                        AlbumSummary {
+                                            id: id_str,
+                                            uri: uri_str,
+                                            name: album.name,
+                                            artists,
+                                            release_date,
+                                            image_url,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut ordered = Vec::with_capacity(uris.len());
+    for uri in uris {
+        if let Ok(key) = uri.to_uri() {
+            if let Some(a) = resolved.remove(&key) {
+                ordered.push(a);
+            }
+        }
+    }
+    ordered
 }
 
 /// Ultra-fast batched track metadata fetcher using Spotify's `extended-metadata` endpoint.
@@ -958,11 +1205,24 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                                 .collect()
                         })
                         .unwrap_or_default();
+                    let artist_uris = item
+                        .get("artists")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.get("uri").and_then(|n| n.as_str()).map(ToString::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     let album_name = item
                         .pointer("/album/name")
                         .and_then(|v| v.as_str())
                         .unwrap_or_default()
                         .to_string();
+                    let album_uri = item
+                        .pointer("/album/uri")
+                        .and_then(|v| v.as_str())
+                        .map(ToString::to_string);
                     let album_image_url = item
                         .get("image")
                         .and_then(|v| v.as_str())
@@ -986,7 +1246,9 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                         uri,
                         name,
                         artists,
+                        artist_uris,
                         album_name,
+                        album_uri,
                         album_image_url,
                         duration_ms,
                         explicit,
@@ -1157,16 +1419,32 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         .unwrap_or(&uri)
         .to_string();
 
-    let artists: Vec<String> = if !track.artists_with_role.is_empty() {
-        track
-            .artists_with_role
-            .iter()
-            .map(|a| a.name.clone())
-            .collect()
+    let (artists, artist_uris): (Vec<String>, Vec<String>) = if !track.artists_with_role.is_empty()
+    {
+        (
+            track
+                .artists_with_role
+                .iter()
+                .map(|a| a.name.clone())
+                .collect(),
+            track
+                .artists_with_role
+                .iter()
+                .filter_map(|a| a.id.to_uri().ok())
+                .collect(),
+        )
     } else {
-        track.artists.iter().map(|a| a.name.clone()).collect()
+        (
+            track.artists.iter().map(|a| a.name.clone()).collect(),
+            track
+                .artists
+                .iter()
+                .filter_map(|a| a.id.to_uri().ok())
+                .collect(),
+        )
     };
 
+    let album_uri = track.album.id.to_uri().ok();
     let album_image_url = track
         .album
         .covers
@@ -1180,7 +1458,9 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         uri,
         name: track.name,
         artists,
+        artist_uris,
         album_name: track.album.name,
+        album_uri,
         album_image_url,
         duration_ms: track.duration.max(0) as u64,
         explicit: track.is_explicit,
@@ -1195,7 +1475,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
         .unwrap_or(&item.uri)
         .to_string();
 
-    let (artists, album_name) = match &item.unique_fields {
+    let (artists, artist_uris, album_name) = match &item.unique_fields {
         UniqueFields::Track {
             artists,
             album,
@@ -1207,11 +1487,15 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
             } else {
                 album_artists.clone()
             };
-            (names, album.clone())
+            let uris: Vec<String> = artists.iter().filter_map(|a| a.id.to_uri().ok()).collect();
+            (names, uris, album.clone())
         }
-        UniqueFields::Episode { show_name, .. } => (vec![show_name.clone()], show_name.clone()),
+        UniqueFields::Episode { show_name, .. } => {
+            (vec![show_name.clone()], Vec::new(), show_name.clone())
+        }
         UniqueFields::Local { artists, album, .. } => (
             artists.clone().into_iter().collect(),
+            Vec::new(),
             album.clone().unwrap_or_default(),
         ),
     };
@@ -1227,7 +1511,9 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
         uri: item.uri.clone(),
         name: item.name.clone(),
         artists,
+        artist_uris,
         album_name,
+        album_uri: None,
         album_image_url,
         duration_ms: u64::from(item.duration_ms),
         explicit: item.is_explicit,

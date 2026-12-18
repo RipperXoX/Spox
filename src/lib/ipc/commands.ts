@@ -141,10 +141,34 @@ export interface TrackItem {
   uri: string;
   name: string;
   artists: string[];
+  artistUris?: string[];
   albumName: string;
+  albumUri?: string | null;
   albumImageUrl: string | null;
   durationMs: number;
   explicit: boolean;
+}
+
+export interface ArtistDetail {
+  id: string;
+  uri: string;
+  name: string;
+  imageUrl: string | null;
+  topTracks: TrackItem[];
+  albums: AlbumSummary[];
+  singles: AlbumSummary[];
+  relatedArtists: ArtistSummary[];
+}
+
+export interface AlbumDetail {
+  id: string;
+  uri: string;
+  name: string;
+  artists: ArtistSummary[];
+  releaseDate: string;
+  label: string;
+  imageUrl: string | null;
+  tracks: TrackItem[];
 }
 
 export interface SearchResults {
@@ -513,6 +537,17 @@ export async function getShowEpisodes(
 export async function getQueue(): Promise<QueueState> {
   if (!isTauriRuntime()) return { currentlyPlaying: null, queue: [] };
   return invoke<QueueState>("get_queue");
+}
+
+export async function getArtistDetail(
+  artistId: string,
+  forceRefresh = false
+): Promise<ArtistDetail> {
+  return invoke<ArtistDetail>("get_artist_detail", { artistId, forceRefresh });
+}
+
+export async function getAlbumDetail(albumId: string, forceRefresh = false): Promise<AlbumDetail> {
+  return invoke<AlbumDetail>("get_album_detail", { albumId, forceRefresh });
 }
 
 export async function getGlobalShortcuts(): Promise<GlobalShortcutsConfig> {

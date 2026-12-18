@@ -1,6 +1,7 @@
 <script lang="ts">
   import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
 
@@ -253,14 +254,52 @@
                     {track.name}
                   </div>
                   <div class="truncate text-[11.5px] text-[#878c98]">
-                    {track.artists.join(", ")}
+                    {#if track.artistUris && track.artistUris.length > 0}
+                      {#each track.artists as artistName, aIdx (artistName + aIdx)}
+                        {@const aUri = track.artistUris[aIdx]}
+                        {#if aUri}
+                          <button
+                            type="button"
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              tabsStore.openArtistTab({ uri: aUri, name: artistName });
+                            }}
+                            class="hover:text-[#eceef2] hover:underline"
+                          >
+                            {artistName}
+                          </button>
+                        {:else}
+                          <span>{artistName}</span>
+                        {/if}
+                        {#if aIdx < track.artists.length - 1}
+                          <span>, </span>
+                        {/if}
+                      {/each}
+                    {:else}
+                      {track.artists.join(", ")}
+                    {/if}
                   </div>
                 </div>
               </div>
 
-              <span class="hidden truncate text-[12px] text-[#7c818d] sm:block">
-                {track.albumName}
-              </span>
+              {#if track.albumUri}
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    if (track.albumUri) {
+                      tabsStore.openAlbumTab({ uri: track.albumUri, name: track.albumName });
+                    }
+                  }}
+                  class="hidden truncate text-left text-[12px] text-[#7c818d] hover:text-[#eceef2] hover:underline sm:block"
+                >
+                  {track.albumName}
+                </button>
+              {:else}
+                <span class="hidden truncate text-[12px] text-[#7c818d] sm:block">
+                  {track.albumName}
+                </span>
+              {/if}
 
               <div class="flex items-center justify-end gap-1.5">
                 <button
@@ -403,6 +442,39 @@
             </button>
           {/each}
         </div>
+      {/if}
+
+      {#if activeMenuTrack.artistUris?.[0]}
+        <button
+          type="button"
+          onclick={() => {
+            const uri = activeMenuTrack.artistUris?.[0];
+            if (uri) {
+              tabsStore.openArtistTab({ uri, name: activeMenuTrack.artists[0] ?? "Sanatçı" });
+            }
+            closeMenu();
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+        >
+          <Icon name="music" size={13} />
+          <span>Sanatçıya Git</span>
+        </button>
+      {/if}
+
+      {#if activeMenuTrack.albumUri}
+        <button
+          type="button"
+          onclick={() => {
+            if (activeMenuTrack.albumUri) {
+              tabsStore.openAlbumTab({ uri: activeMenuTrack.albumUri, name: activeMenuTrack.albumName });
+            }
+            closeMenu();
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+        >
+          <Icon name="music" size={13} />
+          <span>Albüme Git</span>
+        </button>
       {/if}
 
       <div class="my-1 h-px bg-white/[0.06]"></div>

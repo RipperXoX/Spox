@@ -5,8 +5,8 @@ use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
-    PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow, QueueState,
-    SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
+    AlbumDetail, ArtistDetail, PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode,
+    PodcastShow, QueueState, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
@@ -220,6 +220,42 @@ pub async fn get_show_episodes(
         )
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_artist_detail(
+    state: State<'_, AppState>,
+    artist_id: String,
+    force_refresh: Option<bool>,
+) -> Result<ArtistDetail, String> {
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("artist_v1:{artist_id}");
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<ArtistDetail>(&cache_key) {
+            return Ok(cached);
+        }
+    }
+    let detail = state.audio.fetch_spclient_artist(&artist_id).await?;
+    let _ = state.cache.set_cached_json(&cache_key, &detail, 1800);
+    Ok(detail)
+}
+
+#[tauri::command]
+pub async fn get_album_detail(
+    state: State<'_, AppState>,
+    album_id: String,
+    force_refresh: Option<bool>,
+) -> Result<AlbumDetail, String> {
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("album_v1:{album_id}");
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<AlbumDetail>(&cache_key) {
+            return Ok(cached);
+        }
+    }
+    let detail = state.audio.fetch_spclient_album(&album_id).await?;
+    let _ = state.cache.set_cached_json(&cache_key, &detail, 1800);
+    Ok(detail)
 }
 
 #[tauri::command]

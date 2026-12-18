@@ -77,10 +77,40 @@ pub struct TrackItem {
     pub uri: String,
     pub name: String,
     pub artists: Vec<String>,
+    #[serde(default)]
+    pub artist_uris: Vec<String>,
     pub album_name: String,
+    #[serde(default)]
+    pub album_uri: Option<String>,
     pub album_image_url: Option<String>,
     pub duration_ms: u64,
     pub explicit: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistDetail {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+    pub top_tracks: Vec<TrackItem>,
+    pub albums: Vec<AlbumSummary>,
+    pub singles: Vec<AlbumSummary>,
+    pub related_artists: Vec<ArtistSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDetail {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub artists: Vec<ArtistSummary>,
+    pub release_date: String,
+    pub label: String,
+    pub image_url: Option<String>,
+    pub tracks: Vec<TrackItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -719,11 +749,15 @@ impl RawPlaylist {
 #[derive(Debug, Deserialize)]
 struct RawArtist {
     name: String,
+    #[serde(default)]
+    uri: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct RawAlbum {
     name: String,
+    #[serde(default)]
+    uri: Option<String>,
     images: Option<Vec<RawImage>>,
 }
 
@@ -741,16 +775,23 @@ struct RawTrack {
 
 impl RawTrack {
     fn into_track_item(self) -> TrackItem {
-        let (album_name, album_image_url) = match self.album {
-            Some(album) => (album.name, pick_smallest_image(album.images.as_deref())),
-            None => (String::new(), None),
+        let (album_name, album_uri, album_image_url) = match self.album {
+            Some(album) => (album.name, album.uri, pick_smallest_image(album.images.as_deref())),
+            None => (String::new(), None, None),
         };
+        let artist_uris = self
+            .artists
+            .iter()
+            .filter_map(|a| a.uri.clone())
+            .collect();
         TrackItem {
             id: self.id.unwrap_or_else(|| self.uri.clone()),
             uri: self.uri,
             name: self.name,
             artists: self.artists.into_iter().map(|a| a.name).collect(),
+            artist_uris,
             album_name,
+            album_uri,
             album_image_url,
             duration_ms: self.duration_ms,
             explicit: self.explicit,
