@@ -46,7 +46,20 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "Spox v__VERSION__"
-          releaseBody: "Spox sürüm notları ve kurulum dosyaları."
-          releaseDraft: true
+          releaseBody: |
+            ## Spox v__VERSION__ — İlk Masaüstü Sürümü
+
+            Ultra-hafif, düşük güç tüketimli, açık kaynaklı **Spotify masaüstü istemcisi** (Tauri v2 + Rust `librespot` + Svelte 5).
+
+            ### Öne Çıkan Özellikler
+            - **Ultra Düşük RAM & CPU:** Rust çekirdeği ~11 MB Private RAM; **Eco Tray Mode** ile pencere kapalıyken arka planda ~15–25 MB RAM ile çalmaya devam eder.
+            - **Yerel Ses Motoru (`librespot`):** Resmi Spotify uygulaması kapalıyken bile doğrudan çalma (Spotify Premium gerektirir).
+            - **Zero-429 SpClient Entegrasyonu:** Çalma listeleri, Beğenilen Şarkılar (sonsuz kaydırma), Sanatçı & Albüm sayfaları, Podcastler ve üst bar hızlı arama dropdown'ı.
+            - **Modern & Sade Arayüz:** Çerçevesiz entegre üst bar, Klasik/Kompakt/Zen yerleşimler, Koyu & Açık tema, 10-band Rust EQ, senkronize şarkı sözleri (LRCLIB), Mini Oynatıcı, Windows SMTC, Global Kısayollar ve Discord Rich Presence.
+
+            ### Windows Kurulumu
+            - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).
+            - **Alternatif:** `Spox___VERSION___x64_en-US.msi`
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
