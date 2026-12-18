@@ -94,20 +94,21 @@
       }
     };
 
-    const onOutsideMouseDown = (e: MouseEvent) => {
+    const onOutsidePointerDown = (e: PointerEvent) => {
       if (dropdownOpen && searchBoxEl && !searchBoxEl.contains(e.target as Node)) {
         dropdownOpen = false;
         activeIdx = -1;
+        searchInputEl?.blur();
       }
     };
 
     window.addEventListener("keydown", onGlobalKey);
-    window.addEventListener("mousedown", onOutsideMouseDown);
+    window.addEventListener("pointerdown", onOutsidePointerDown, true);
 
     if (!isTauriRuntime()) {
       return () => {
         window.removeEventListener("keydown", onGlobalKey);
-        window.removeEventListener("mousedown", onOutsideMouseDown);
+        window.removeEventListener("pointerdown", onOutsidePointerDown, true);
       };
     }
 
@@ -132,7 +133,7 @@
       disposed = true;
       if (searchTimer) clearTimeout(searchTimer);
       window.removeEventListener("keydown", onGlobalKey);
-      window.removeEventListener("mousedown", onOutsideMouseDown);
+      window.removeEventListener("pointerdown", onOutsidePointerDown, true);
       unlisten?.();
     };
   });
@@ -194,6 +195,7 @@
     const trimmed = quickQuery.trim();
     dropdownOpen = false;
     activeIdx = -1;
+    searchInputEl?.blur();
     tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
     if (trimmed) {
       addRecentQuery(trimmed);
@@ -201,9 +203,21 @@
     }
   }
 
+  function clearAndCloseSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    requestSeq += 1;
+    quickQuery = "";
+    quickTracks = [];
+    quickLoading = false;
+    dropdownOpen = false;
+    activeIdx = -1;
+    searchInputEl?.blur();
+  }
+
   async function playQuickTrack(track: TrackItem) {
     dropdownOpen = false;
     activeIdx = -1;
+    searchInputEl?.blur();
     addRecentTrack(track);
     try {
       await playSpotify({ trackUri: track.uri });
@@ -335,7 +349,7 @@
         {#if quickQuery}
           <button
             type="button"
-            onclick={() => handleQuickInput("")}
+            onclick={clearAndCloseSearch}
             class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#7d828e] hover:bg-white/[0.08] hover:text-white"
             aria-label="Aramayı temizle"
           >

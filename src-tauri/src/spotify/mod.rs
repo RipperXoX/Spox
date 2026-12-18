@@ -1190,6 +1190,27 @@ impl RawEpisode {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProfilePerson {
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+    pub is_artist: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserProfileView {
+    pub name: String,
+    pub image_url: Option<String>,
+    pub followers_count: u64,
+    pub following_count: u64,
+    pub public_playlists: Vec<PlaylistSummary>,
+    pub followers: Vec<ProfilePerson>,
+    pub following: Vec<ProfilePerson>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FriendActivityItem {
     pub timestamp_ms: i64,
     pub user_name: String,

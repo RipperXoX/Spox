@@ -161,6 +161,7 @@ pub fn run() {
             commands::get_top_tracks_month,
             commands::get_followed_artists,
             commands::get_friend_activity,
+            commands::get_user_profile_view,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

@@ -7,7 +7,8 @@ use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState}
 use crate::cache::CacheStore;
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, PagedTracks,
-    PlaylistSummary, PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
+    PlaylistSummary, PodcastEpisode, PodcastShow, ProfilePerson, SearchResults, SpotifyUser,
+    TrackItem, UserProfileView,
 };
 use librespot_connect::{
     ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions,
@@ -1635,6 +1636,157 @@ impl LocalAudioEngine {
 
         items.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
         Ok(items)
+    }
+
+    /// Fetches Spotify Desktop's rich User Profile (followers count, following count, followers list,
+    /// following list, and public playlists) via zero-rate-limit internal SpClient `user-profile-view/v3`.
+    pub async fn fetch_spclient_user_profile(&self) -> Result<UserProfileView, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        if username.is_empty() {
+            return Err("Kullanıcı adı alınamadı".to_string());
+        }
+        let encoded_user = encode_path_segment(&username);
+
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::ACCEPT,
+            http::HeaderValue::from_static("application/json"),
+        );
+
+        let main_path = format!(
+            "/user-profile-view/v3/profile/{encoded_user}?playlist_limit=30&artist_limit=15&episode_limit=0&market=from_token"
+        );
+        let main_bytes = session
+            .spclient()
+            .request(&http::Method::GET, &main_path, Some(headers.clone()), None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let main_json: serde_json::Value =
+            serde_json::from_slice(&main_bytes).map_err(|e| e.to_string())?;
+
+        let name = main_json
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&username)
+            .to_string();
+        let image_url = main_json
+            .get("image_url")
+            .and_then(|v| v.as_str())
+            .and_then(normalize_spotify_image_url);
+        let followers_count = main_json
+            .get("followers_count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let following_count = main_json
+            .get("following_count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+
+        let public_playlists: Vec<PlaylistSummary> = main_json
+            .get("public_playlists")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|p| {
+                        let uri = p.get("uri")?.as_str()?.to_string();
+                        let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
+                        let pl_name = p.get("name")?.as_str()?.to_string();
+                        let owner_name = p
+                            .get("owner_name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&name)
+                            .to_string();
+                        let img = p
+                            .get("image_url")
+                            .and_then(|v| v.as_str())
+                            .and_then(normalize_spotify_image_url);
+                        let followers = p
+                            .get("followers_count")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                        Some(PlaylistSummary {
+                            id,
+                            uri,
+                            name: pl_name,
+                            description: if followers > 0 {
+                                format!("{followers} takipçi")
+                            } else {
+                                String::new()
+                            },
+                            owner_name,
+                            track_count: 0,
+                            image_url: img,
+                            mosaic_urls: Vec::new(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let parse_people = |bytes: &[u8]| -> Vec<ProfilePerson> {
+            let Ok(val) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+                return Vec::new();
+            };
+            val.get("profiles")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|p| {
+                            let uri = p.get("uri")?.as_str()?.to_string();
+                            let pname = p.get("name")?.as_str()?.to_string();
+                            let pimg = p
+                                .get("image_url")
+                                .and_then(|v| v.as_str())
+                                .and_then(normalize_spotify_image_url);
+                            let is_artist = uri.starts_with("spotify:artist:");
+                            Some(ProfilePerson {
+                                uri,
+                                name: pname,
+                                image_url: pimg,
+                                is_artist,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+
+        let following_path = format!(
+            "/user-profile-view/v3/profile/{encoded_user}/following?market=from_token"
+        );
+        let followers_path = format!(
+            "/user-profile-view/v3/profile/{encoded_user}/followers?market=from_token"
+        );
+
+        let (following_res, followers_res) = tokio::join!(
+            session
+                .spclient()
+                .request(&http::Method::GET, &following_path, Some(headers.clone()), None),
+            session
+                .spclient()
+                .request(&http::Method::GET, &followers_path, Some(headers), None),
+        );
+
+        let following = following_res
+            .map(|b| parse_people(&b))
+            .unwrap_or_default();
+        let followers = followers_res
+            .map(|b| parse_people(&b))
+            .unwrap_or_default();
+
+        Ok(UserProfileView {
+            name,
+            image_url,
+            followers_count: followers_count.max(followers.len() as u64),
+            following_count: following_count.max(following.len() as u64),
+            public_playlists,
+            followers,
+            following,
+        })
     }
 }
 

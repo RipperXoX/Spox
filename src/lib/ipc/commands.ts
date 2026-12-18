@@ -803,3 +803,29 @@ export async function getFriendActivity(): Promise<FriendActivityResponse> {
   if (!isTauriRuntime()) return { items: [], note: null };
   return invoke<FriendActivityResponse>("get_friend_activity");
 }
+
+export interface ProfilePerson {
+  uri: string;
+  name: string;
+  imageUrl: string | null;
+  isArtist: boolean;
+}
+
+export interface UserProfileView {
+  name: string;
+  imageUrl: string | null;
+  followersCount: number;
+  followingCount: number;
+  publicPlaylists: PlaylistSummary[];
+  followers: ProfilePerson[];
+  following: ProfilePerson[];
+}
+
+export async function getUserProfileView(): Promise<UserProfileView | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<UserProfileView>("get_user_profile_view");
+  } catch {
+    return null;
+  }
+}

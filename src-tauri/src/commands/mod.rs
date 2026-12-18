@@ -8,6 +8,7 @@ use crate::spotify::{
     AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
     ListeningActivity, PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow,
     QueueState, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
+    UserProfileView,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, apply_global_shortcuts_best_effort, GlobalShortcutsConfig,
@@ -1459,4 +1460,11 @@ pub async fn get_friend_activity(
             )),
         }),
     }
+}
+
+#[tauri::command]
+pub async fn get_user_profile_view(
+    state: State<'_, AppState>,
+) -> Result<UserProfileView, String> {
+    state.audio.fetch_spclient_user_profile().await
 }
