@@ -8,7 +8,10 @@ use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
     PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
 };
-use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
+use librespot_connect::{
+    ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions,
+    Options as ConnectLoadOptions, PlayingTrack, Spirc,
+};
 use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
 use librespot_core::config::DeviceType;
@@ -235,7 +238,12 @@ impl LocalAudioEngine {
             position_update_interval: Some(Duration::from_millis(1000)),
             ..PlayerConfig::default()
         };
-        let audio_format = AudioFormat::default();
+        // Native 32-bit float matches Rodio's f32 SamplesBuffer and Windows WASAPI shared mode
+        // (avoids silent output on USB/Bluetooth headsets, Sonar, Voicemeeter, etc.).
+        let audio_format = AudioFormat::F32;
+
+        let initial_volume_pct = self.status.read().await.volume_percent.max(1);
+        mixer.set_volume(percent_to_u16(initial_volume_pct));
 
         let eq_for_sink = Arc::clone(&self.eq_state);
         let player = Player::new(
@@ -247,7 +255,6 @@ impl LocalAudioEngine {
 
         let mut event_channel = player.get_player_event_channel();
 
-        let initial_volume_pct = self.status.read().await.volume_percent;
         let connect_config = ConnectConfig {
             name: LOCAL_DEVICE_NAME.to_string(),
             device_type: DeviceType::Computer,
@@ -373,19 +380,29 @@ impl LocalAudioEngine {
     }
 
     /// Loads and starts playing a track or playlist directly via librespot (zero Web API rate limits).
+    /// When `shuffle` is `Some(true)` and `track_uri` is `None`, librespot picks a random starting track.
     pub async fn load_and_play(
         &self,
         context_uri: Option<&str>,
         track_uri: Option<&str>,
+        shuffle: Option<bool>,
     ) -> Result<(), AudioError> {
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+
+        let context_options = shuffle.map(|sh| {
+            LoadContextOptions::Options(ConnectLoadOptions {
+                shuffle: sh,
+                ..ConnectLoadOptions::default()
+            })
+        });
 
         let request = match (context_uri, track_uri) {
             (Some(ctx), Some(track)) => LoadRequest::from_context_uri(
                 ctx.to_string(),
                 LoadRequestOptions {
                     start_playing: true,
+                    context_options,
                     playing_track: Some(PlayingTrack::Uri(track.to_string())),
                     ..LoadRequestOptions::default()
                 },
@@ -394,6 +411,7 @@ impl LocalAudioEngine {
                 ctx.to_string(),
                 LoadRequestOptions {
                     start_playing: true,
+                    context_options,
                     ..LoadRequestOptions::default()
                 },
             ),
@@ -413,6 +431,10 @@ impl LocalAudioEngine {
         };
 
         let _ = rt.spirc.activate();
+        if let Some(sh) = shuffle {
+            let _ = rt.spirc.shuffle(sh);
+            self.status.write().await.shuffle = sh;
+        }
         rt.spirc
             .load(request)
             .map_err(|e| AudioError::ControlFailed(e.to_string()))
@@ -2134,7 +2156,13 @@ async fn apply_player_event(
             st.current_track_uri = Some(track.uri.clone());
             st.current_track = Some(track);
             st.position_ms = 0;
+            st.last_error = None;
             Some("track_changed")
+        }
+        PlayerEvent::Unavailable { .. } => {
+            let mut st = status.write().await;
+            st.last_error = Some("Bu parça bölgenizde veya mevcut hesapta çalınamıyor.".to_string());
+            Some("unavailable")
         }
         _ => None,
     }

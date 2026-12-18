@@ -959,6 +959,7 @@ pub async fn play_spotify(
     context_uri: Option<String>,
     track_uri: Option<String>,
     device_id: Option<String>,
+    shuffle: Option<bool>,
 ) -> Result<(), String> {
     let starting_new_item = context_uri.is_some() || track_uri.is_some();
     let route_local = device_id.is_none()
@@ -968,11 +969,15 @@ pub async fn play_spotify(
     if route_local
         && state
             .audio
-            .load_and_play(context_uri.as_deref(), track_uri.as_deref())
+            .load_and_play(context_uri.as_deref(), track_uri.as_deref(), shuffle)
             .await
             .is_ok()
     {
         return Ok(());
+    }
+
+    if let Some(sh) = shuffle {
+        let _ = state.spotify.set_shuffle(sh).await;
     }
 
     state
@@ -983,7 +988,16 @@ pub async fn play_spotify(
             device_id.as_deref(),
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("404") || msg.contains("NO_ACTIVE_DEVICE") {
+                "Aktif çalma cihazı bulunamadı. Yerel ses motoru için Spotify Premium gerekir veya başka bir cihazda Spotify açık olmalıdır.".to_string()
+            } else if msg.contains("403") || msg.contains("PREMIUM_REQUIRED") {
+                "Doğrudan çalma kontrolü için Spotify Premium hesabı gereklidir.".to_string()
+            } else {
+                msg
+            }
+        })
 }
 
 #[tauri::command]

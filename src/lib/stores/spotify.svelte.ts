@@ -557,13 +557,8 @@ class SpotifyStore {
     if (!contextUri) return;
     this.errorMessage = null;
     try {
-      await setShuffle(shuffled);
       this.shuffle = shuffled;
-    } catch {
-      // continue playing even if shuffle toggle isn't accepted while idle
-    }
-    try {
-      await playSpotify({ contextUri });
+      await playSpotify({ contextUri, shuffle: shuffled });
       await this.refreshPlayback();
     } catch (err) {
       this.errorMessage = String(err);
@@ -857,6 +852,23 @@ class SpotifyStore {
       }
     } catch (err) {
       this.errorMessage = String(err);
+    } finally {
+      this.localEngineBusy = false;
+    }
+  }
+
+  async restartLocalAudio() {
+    this.localEngineBusy = true;
+    this.errorMessage = null;
+    try {
+      await stopLocalEngine();
+      this.localEngine = await startLocalEngine();
+      this.showToast("Ses motoru yeniden başlatıldı");
+    } catch (err) {
+      this.errorMessage = String(err);
+      if (this.localEngine) {
+        this.localEngine.lastError = String(err);
+      }
     } finally {
       this.localEngineBusy = false;
     }

@@ -327,12 +327,14 @@ export async function playSpotify(options?: {
   contextUri?: string;
   trackUri?: string;
   deviceId?: string;
+  shuffle?: boolean;
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_spotify", {
     contextUri: options?.contextUri ?? null,
     trackUri: options?.trackUri ?? null,
     deviceId: options?.deviceId ?? null,
+    shuffle: options?.shuffle ?? null,
   });
 }
 

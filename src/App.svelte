@@ -1046,8 +1046,17 @@
                       <button
                         type="button"
                         disabled={spotifyStore.localEngineBusy}
+                        onclick={() => spotifyStore.restartLocalAudio()}
+                        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1] disabled:opacity-50"
+                        title="Kulaklık/hoparlör değiştirdiysen ses çıkışını yenile"
+                      >
+                        Yeniden Başlat
+                      </button>
+                      <button
+                        type="button"
+                        disabled={spotifyStore.localEngineBusy}
                         onclick={() => spotifyStore.stopLocalAudio()}
-                        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1]"
+                        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] hover:bg-white/[0.1] disabled:opacity-50"
                       >
                         Durdur
                       </button>
