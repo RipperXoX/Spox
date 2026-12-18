@@ -518,7 +518,7 @@ pub async fn get_liked_tracks(
     let lim = limit.unwrap_or(100).clamp(1, 100) as usize;
     let off = offset.unwrap_or(0) as usize;
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("liked_v3:{lim}:{off}");
+    let cache_key = format!("liked_v4:{lim}:{off}");
 
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
@@ -536,7 +536,10 @@ pub async fn get_liked_tracks(
             .await
         {
             if !page.items.is_empty() || off > 0 {
-                let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+                let expected = page.total.saturating_sub(off).min(lim);
+                if page.items.len() * 2 >= expected {
+                    let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+                }
                 return Ok(page);
             }
         }
@@ -567,7 +570,7 @@ pub async fn get_playlist_tracks(
     let lim = limit.unwrap_or(100).clamp(1, 100) as usize;
     let off = offset.unwrap_or(0) as usize;
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("playlist_tracks_v3:{playlist_id}:{lim}:{off}");
+    let cache_key = format!("playlist_tracks_v4:{playlist_id}:{lim}:{off}");
 
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<PagedTracks>(&cache_key) {
@@ -577,14 +580,17 @@ pub async fn get_playlist_tracks(
         }
     }
 
-    // Prefer internal SpClient playlist + track metadata (zero Web API 429 rate limits!).
+    // Prefer internal SpClient playlist + batched extended-metadata (zero Web API 429!).
     if state.audio.is_running().await {
         if let Ok(page) = state
             .audio
             .fetch_spclient_playlist_tracks(&playlist_id, lim, off)
             .await
         {
-            let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+            let expected = page.total.saturating_sub(off).min(lim);
+            if page.items.len() * 2 >= expected {
+                let _ = state.cache.set_cached_json(&cache_key, &page, 300);
+            }
             return Ok(page);
         }
     }

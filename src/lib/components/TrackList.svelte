@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
@@ -76,14 +75,15 @@
   const visibleTracks = $derived(displayedTracks.slice(startIndex, endIndex));
   const offsetY = $derived(startIndex * rowHeight);
 
-  onMount(() => {
-    if (!viewportEl) return;
-    viewportHeight = viewportEl.clientHeight || 520;
+  $effect(() => {
+    const el = viewportEl;
+    if (!el) return;
+    viewportHeight = el.clientHeight || 520;
     const ro = new ResizeObserver((entries) => {
       const h = entries[0]?.contentRect.height;
       if (h && h > 0) viewportHeight = h;
     });
-    ro.observe(viewportEl);
+    ro.observe(el);
     return () => ro.disconnect();
   });
 
@@ -91,13 +91,13 @@
     const el = e.currentTarget as HTMLDivElement;
     scrollTop = el.scrollTop;
 
-    // Infinite scroll: load next 100 tracks smoothly when nearing bottom.
+    // Infinite scroll: proactively prefetch next batch 1400px before reaching the bottom!
     if (
       hasMore &&
       !loadingMore &&
       onLoadMore &&
       !filterText.trim() &&
-      el.scrollTop + el.clientHeight >= el.scrollHeight - 320
+      el.scrollTop + el.clientHeight >= el.scrollHeight - 1400
     ) {
       onLoadMore();
     }

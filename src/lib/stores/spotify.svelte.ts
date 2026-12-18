@@ -245,6 +245,15 @@ class SpotifyStore {
       this.likedIds = nextMap;
       this.errorMessage = null;
       this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
+
+      // Quietly prefetch the 2nd batch right away so scrolling past 100 tracks feels instant.
+      if (page.hasMore) {
+        setTimeout(() => {
+          if (this.likedHasMore && !this.likedLoadingMore && this.likedTracks.length === page.items.length) {
+            void this.loadMoreLikedTracks();
+          }
+        }, 120);
+      }
     } catch (err) {
       this.errorMessage = String(err);
     } finally {
