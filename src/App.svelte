@@ -14,6 +14,7 @@
   import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import ClientIdGuide from "./lib/components/ClientIdGuide.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -47,11 +48,15 @@
   let editingInitialName = $state("");
   let editingInitialDesc = $state("");
   let settingsClientId = $state("");
+  let showSettingsClientGuide = $state(false);
 
   $effect(() => {
-    if (!settingsClientId && spotifyStore.authStatus?.customClientId) {
-      settingsClientId = spotifyStore.authStatus.customClientId;
-    }
+    const saved = spotifyStore.authStatus?.customClientId;
+    untrack(() => {
+      if (!settingsClientId && saved) {
+        settingsClientId = saved;
+      }
+    });
   });
 
   const mainAmbientStyle = $derived.by(() => {
@@ -772,18 +777,45 @@
                 </button>
               </div>
 
-              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-                <div class="min-w-0 flex-1">
-                  <div class="text-[13px] text-[#eceef2]">Özel Spotify Client ID (İsteğe Bağlı)</div>
-                  <div class="text-[11.5px] text-[#787d89]">
-                    Liste düzenleme ve Web API işlemleri için kendi ücretsiz Spotify App ID'ni girebilirsin.
+              <div class="px-4 py-3.5">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-[13px] text-[#eceef2]">Kişisel Spotify Client ID (Önerilen)</div>
+                    <div class="text-[11.5px] text-[#787d89]">
+                      Liste düzenleme ve beğenme işlemlerinde 429 hız limitine hiç takılmamak için kendi ücretsiz Spotify App ID'ni ekleyebilirsin.
+                    </div>
                   </div>
-                  <div class="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onclick={() => (showSettingsClientGuide = !showSettingsClientGuide)}
+                    class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+                  >
+                    <span>Nasıl alınır?</span>
+                    <Icon
+                      name="chevron-down"
+                      size={12}
+                      class="transition-transform duration-150 {showSettingsClientGuide ? 'rotate-180' : ''}"
+                    />
+                  </button>
+                </div>
+
+                {#if showSettingsClientGuide}
+                  <div class="mt-3">
+                    <ClientIdGuide
+                      value={settingsClientId}
+                      redirectUri={spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login"}
+                      onChange={(v) => (settingsClientId = v)}
+                      actionLabel="Kaydet"
+                      onAction={handleSaveCustomClientId}
+                    />
+                  </div>
+                {:else}
+                  <div class="mt-2.5 flex gap-2">
                     <input
                       type="text"
                       bind:value={settingsClientId}
                       placeholder="Boş bırakırsan yerleşik ID kullanılır"
-                      class="w-full rounded-lg bg-[#111214] px-2.5 py-1.5 text-xs text-[#eceef2] placeholder-[#585d68] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
+                      class="w-full rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-xs text-[#eceef2] placeholder-[#585d68] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
                     />
                     <button
                       type="button"
@@ -793,7 +825,7 @@
                       Kaydet
                     </button>
                   </div>
-                </div>
+                {/if}
               </div>
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">

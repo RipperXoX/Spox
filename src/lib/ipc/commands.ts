@@ -621,3 +621,11 @@ export async function updatePlaylistDetails(
   if (!isTauriRuntime()) return;
   return invoke("update_playlist_details", { playlistId, name, description });
 }
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  return invoke("open_external_url", { url });
+}

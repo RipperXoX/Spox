@@ -123,6 +123,15 @@ pub fn open_main_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("Yalnızca güvenli HTTPS bağlantıları açılabilir.".to_string());
+    }
+    open::that(trimmed).map_err(|e| format!("Tarayıcı açılamadı: {e}"))
+}
+
+#[tauri::command]
 pub fn sync_os_media(
     state: State<'_, AppState>,
     title: Option<String>,

@@ -90,6 +90,7 @@ pub fn run() {
             commands::set_eco_tray_enabled,
             commands::toggle_mini_player,
             commands::open_main_window,
+            commands::open_external_url,
             commands::sync_os_media,
             commands::get_local_engine_status,
             commands::start_local_engine,
