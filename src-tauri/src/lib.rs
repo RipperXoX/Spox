@@ -16,6 +16,11 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             commands::get_system_health,
+            commands::get_local_engine_status,
+            commands::start_local_engine,
+            commands::stop_local_engine,
+            commands::activate_local_engine,
+            commands::seek_local,
             commands::get_auth_status,
             commands::save_spotify_client_id,
             commands::login_spotify,

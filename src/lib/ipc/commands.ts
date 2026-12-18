@@ -1,4 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export interface LocalEngineStatus {
+  running: boolean;
+  deviceName: string;
+  isPlaying: boolean;
+  volumePercent: number;
+  positionMs: number;
+  currentTrackUri: string | null;
+  lastError: string | null;
+}
+
+export interface LocalPlayerPayload {
+  eventType: string;
+  status: LocalEngineStatus;
+}
 
 export interface SystemHealth {
   appName: string;
@@ -213,4 +229,52 @@ export async function getCacheStats(): Promise<CacheStats> {
 export async function clearCache(): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("clear_cache");
+}
+
+export async function getLocalEngineStatus(): Promise<LocalEngineStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      running: false,
+      deviceName: "Spox",
+      isPlaying: false,
+      volumePercent: 70,
+      positionMs: 0,
+      currentTrackUri: null,
+      lastError: null,
+    };
+  }
+  return invoke<LocalEngineStatus>("get_local_engine_status");
+}
+
+export async function startLocalEngine(): Promise<LocalEngineStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error("Yerel librespot ses motoru masaüstü uygulamasında çalışır.");
+  }
+  return invoke<LocalEngineStatus>("start_local_engine");
+}
+
+export async function stopLocalEngine(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("stop_local_engine");
+}
+
+export async function activateLocalEngine(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("activate_local_engine");
+}
+
+export async function seekLocal(positionMs: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("seek_local", { positionMs: Math.max(0, Math.round(positionMs)) });
+}
+
+export async function listenLocalPlayerEvents(
+  handler: (payload: LocalPlayerPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return listen<LocalPlayerPayload>("spox://local-player", (event) => {
+    handler(event.payload);
+  });
 }

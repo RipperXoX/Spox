@@ -1,3 +1,4 @@
+use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::spotify::{
@@ -6,12 +7,13 @@ use crate::spotify::{
 };
 use serde::Serialize;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 pub struct AppState {
     pub auth: Arc<AuthManager>,
     pub cache: Arc<CacheStore>,
     pub spotify: Arc<SpotifyClient>,
+    pub audio: Arc<LocalAudioEngine>,
 }
 
 impl AppState {
@@ -25,11 +27,13 @@ impl AppState {
         let cache = Arc::new(CacheStore::open_default().map_err(|e| e.to_string())?);
         let auth = Arc::new(AuthManager::new(http.clone()));
         let spotify = Arc::new(SpotifyClient::new(http, Arc::clone(&auth), Arc::clone(&cache)));
+        let audio = Arc::new(LocalAudioEngine::new());
 
         Ok(Self {
             auth,
             cache,
             spotify,
+            audio,
         })
     }
 }
@@ -45,14 +49,60 @@ pub struct SystemHealth {
 }
 
 #[tauri::command]
-pub fn get_system_health() -> SystemHealth {
-    SystemHealth {
+pub async fn get_system_health(state: State<'_, AppState>) -> Result<SystemHealth, String> {
+    let local_running = state.audio.is_running().await;
+    Ok(SystemHealth {
         app_name: "Spox".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        audio_engine: "Spotify Connect + librespot (Faz 1.2)".to_string(),
+        audio_engine: if local_running {
+            "librespot 0.8 (Yerel Aktif)".to_string()
+        } else {
+            "librespot 0.8 + Spotify Connect".to_string()
+        },
         eco_tray_enabled: true,
         on_battery: crate::system::is_on_battery(),
-    }
+    })
+}
+
+#[tauri::command]
+pub async fn get_local_engine_status(
+    state: State<'_, AppState>,
+) -> Result<LocalEngineStatus, String> {
+    Ok(state.audio.status().await)
+}
+
+#[tauri::command]
+pub async fn start_local_engine(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LocalEngineStatus, String> {
+    let token = state
+        .auth
+        .get_valid_access_token()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    state
+        .audio
+        .start(&token, Some(app))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn stop_local_engine(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.shutdown().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn activate_local_engine(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.activate().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn seek_local(state: State<'_, AppState>, position_ms: u32) -> Result<(), String> {
+    state.audio.seek(position_ms).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -81,6 +131,7 @@ pub fn save_spotify_client_id(
 
 #[tauri::command]
 pub async fn login_spotify(
+    app: AppHandle,
     state: State<'_, AppState>,
     client_id: Option<String>,
 ) -> Result<SpotifyUser, String> {
@@ -100,11 +151,14 @@ pub async fn login_spotify(
             .ok_or_else(|| "Lütfen önce Spotify Developer Client ID'nizi girin".to_string())?,
     };
 
-    state
+    let tokens = state
         .auth
         .start_pkce_login(&resolved_id)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Start local librespot engine automatically (non-fatal if account is not Premium).
+    let _ = state.audio.start(&tokens.access_token, Some(app)).await;
 
     state
         .spotify
@@ -115,6 +169,7 @@ pub async fn login_spotify(
 
 #[tauri::command]
 pub async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.shutdown().await;
     state.auth.logout().await.map_err(|e| e.to_string())?;
     state.cache.clear_responses().map_err(|e| e.to_string())?;
     Ok(())
@@ -224,6 +279,15 @@ pub async fn play_spotify(
     track_uri: Option<String>,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    // If no remote device is specified and local Spox engine is running, ensure it's active on resume.
+    if device_id.is_none()
+        && context_uri.is_none()
+        && track_uri.is_none()
+        && state.audio.is_running().await
+    {
+        let _ = state.audio.play().await;
+    }
+
     state
         .spotify
         .play(
@@ -240,6 +304,9 @@ pub async fn pause_spotify(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    if device_id.is_none() && state.audio.is_running().await {
+        let _ = state.audio.pause().await;
+    }
     state
         .spotify
         .pause(device_id.as_deref())
@@ -252,6 +319,9 @@ pub async fn next_track(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    if device_id.is_none() && state.audio.is_running().await && state.audio.next().await.is_ok() {
+        return Ok(());
+    }
     state
         .spotify
         .next_track(device_id.as_deref())
@@ -264,6 +334,9 @@ pub async fn previous_track(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    if device_id.is_none() && state.audio.is_running().await && state.audio.prev().await.is_ok() {
+        return Ok(());
+    }
     state
         .spotify
         .previous_track(device_id.as_deref())
@@ -277,6 +350,9 @@ pub async fn set_volume(
     volume_percent: u8,
     device_id: Option<String>,
 ) -> Result<(), String> {
+    if device_id.is_none() && state.audio.is_running().await {
+        let _ = state.audio.set_volume(volume_percent).await;
+    }
     state
         .spotify
         .set_volume(volume_percent, device_id.as_deref())

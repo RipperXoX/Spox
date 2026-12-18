@@ -1,13 +1,16 @@
 import {
+  activateLocalEngine,
   clearCache,
   getAuthStatus,
   getCacheStats,
   getCurrentUser,
   getDevices,
   getLikedTracks,
+  getLocalEngineStatus,
   getPlaybackState,
   getPlaylistTracks,
   getUserPlaylists,
+  listenLocalPlayerEvents,
   loginSpotify,
   logoutSpotify,
   nextTrack,
@@ -15,10 +18,14 @@ import {
   playSpotify,
   previousTrack,
   searchSpotify,
+  seekLocal,
   setVolume,
+  startLocalEngine,
+  stopLocalEngine,
   transferPlayback,
   type AuthStatus,
   type CacheStats,
+  type LocalEngineStatus,
   type PlaybackState,
   type PlaylistSummary,
   type SearchResults,
@@ -37,11 +44,14 @@ class SpotifyStore {
   devices = $state<SpotifyDevice[]>([]);
   playback = $state<PlaybackState | null>(null);
   cacheStats = $state<CacheStats | null>(null);
+  localEngine = $state<LocalEngineStatus | null>(null);
 
   bootstrapping = $state(true);
   loginBusy = $state(false);
+  localEngineBusy = $state(false);
   searching = $state(false);
   errorMessage = $state<string | null>(null);
+  private unlistenLocal: (() => void) | null = null;
 
   get isAuthenticated(): boolean {
     return Boolean(this.authStatus?.authenticated && this.user);
@@ -51,12 +61,33 @@ class SpotifyStore {
     this.bootstrapping = true;
     this.errorMessage = null;
     try {
-      const [status, stats] = await Promise.all([getAuthStatus(), getCacheStats()]);
+      const [status, stats, engine] = await Promise.all([
+        getAuthStatus(),
+        getCacheStats(),
+        getLocalEngineStatus(),
+      ]);
       this.authStatus = status;
       this.cacheStats = stats;
+      this.localEngine = engine;
+
+      if (!this.unlistenLocal) {
+        this.unlistenLocal = await listenLocalPlayerEvents((payload) => {
+          this.localEngine = payload.status;
+          if (this.playback) {
+            this.playback.isPlaying = payload.status.isPlaying;
+            this.playback.progressMs = payload.status.positionMs;
+          }
+          if (payload.eventType === "track_changed" || payload.eventType === "started") {
+            void this.refreshPlayback();
+          }
+        });
+      }
 
       if (status.authenticated) {
         await this.loadAuthenticatedData(false);
+        if (!engine.running) {
+          void this.startLocalAudio();
+        }
       }
     } catch (err) {
       this.errorMessage = String(err);
@@ -72,6 +103,7 @@ class SpotifyStore {
       const user = await loginSpotify(clientId);
       this.user = user;
       this.authStatus = await getAuthStatus();
+      this.localEngine = await getLocalEngineStatus();
       await this.loadAuthenticatedData(true);
     } catch (err) {
       this.errorMessage = String(err);
@@ -92,6 +124,7 @@ class SpotifyStore {
       this.playback = null;
       this.authStatus = await getAuthStatus();
       this.cacheStats = await getCacheStats();
+      this.localEngine = await getLocalEngineStatus();
     } catch (err) {
       this.errorMessage = String(err);
     }
@@ -227,6 +260,55 @@ class SpotifyStore {
       await clearCache();
       this.playlistTracks = {};
       this.cacheStats = await getCacheStats();
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+  }
+
+  async startLocalAudio() {
+    this.localEngineBusy = true;
+    try {
+      this.localEngine = await startLocalEngine();
+      await this.refreshPlayback();
+    } catch (err) {
+      if (this.localEngine) {
+        this.localEngine.lastError = String(err);
+      }
+    } finally {
+      this.localEngineBusy = false;
+    }
+  }
+
+  async stopLocalAudio() {
+    this.localEngineBusy = true;
+    try {
+      await stopLocalEngine();
+      this.localEngine = await getLocalEngineStatus();
+    } catch (err) {
+      this.errorMessage = String(err);
+    } finally {
+      this.localEngineBusy = false;
+    }
+  }
+
+  async activateLocalAudio() {
+    try {
+      if (!this.localEngine?.running) {
+        await this.startLocalAudio();
+      }
+      await activateLocalEngine();
+      await this.refreshPlayback();
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+  }
+
+  async seekTo(positionMs: number) {
+    try {
+      await seekLocal(positionMs);
+      if (this.playback) {
+        this.playback.progressMs = positionMs;
+      }
     } catch (err) {
       this.errorMessage = String(err);
     }
