@@ -8,7 +8,70 @@ export interface SystemHealth {
   onBattery: boolean;
 }
 
-function isTauriRuntime(): boolean {
+export interface AuthStatus {
+  authenticated: boolean;
+  hasClientId: boolean;
+  clientId: string | null;
+  redirectUri: string;
+  expiresAt: number | null;
+}
+
+export interface SpotifyUser {
+  id: string;
+  displayName: string;
+  email: string | null;
+  product: string | null;
+  avatarUrl: string | null;
+}
+
+export interface PlaylistSummary {
+  id: string;
+  uri: string;
+  name: string;
+  description: string;
+  ownerName: string;
+  trackCount: number;
+  imageUrl: string | null;
+}
+
+export interface TrackItem {
+  id: string;
+  uri: string;
+  name: string;
+  artists: string[];
+  albumName: string;
+  albumImageUrl: string | null;
+  durationMs: number;
+  explicit: boolean;
+}
+
+export interface SearchResults {
+  tracks: TrackItem[];
+  playlists: PlaylistSummary[];
+}
+
+export interface SpotifyDevice {
+  id: string | null;
+  name: string;
+  deviceType: string;
+  isActive: boolean;
+  volumePercent: number | null;
+}
+
+export interface PlaybackState {
+  isPlaying: boolean;
+  progressMs: number;
+  device: SpotifyDevice | null;
+  track: TrackItem | null;
+}
+
+export interface CacheStats {
+  dbPath: string;
+  cachedEntries: number;
+  dbSizeBytes: number;
+}
+
+export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
@@ -17,10 +80,137 @@ export async function getSystemHealth(): Promise<SystemHealth> {
     return {
       appName: "Spox",
       version: "0.1.0-dev",
-      audioEngine: "librespot (preview)",
+      audioEngine: "Spotify Connect + librespot (preview)",
       ecoTrayEnabled: true,
       onBattery: false,
     };
   }
   return invoke<SystemHealth>("get_system_health");
+}
+
+export async function getAuthStatus(): Promise<AuthStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      authenticated: false,
+      hasClientId: false,
+      clientId: null,
+      redirectUri: "http://127.0.0.1:8888/callback",
+      expiresAt: null,
+    };
+  }
+  return invoke<AuthStatus>("get_auth_status");
+}
+
+export async function saveSpotifyClientId(clientId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("save_spotify_client_id", { clientId });
+}
+
+export async function loginSpotify(clientId?: string): Promise<SpotifyUser> {
+  if (!isTauriRuntime()) {
+    throw new Error("Spotify OAuth girişi için Spox masaüstü uygulamasını (`pnpm tauri dev`) çalıştırın.");
+  }
+  return invoke<SpotifyUser>("login_spotify", { clientId: clientId ?? null });
+}
+
+export async function logoutSpotify(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("logout_spotify");
+}
+
+export async function getCurrentUser(forceRefresh = false): Promise<SpotifyUser> {
+  return invoke<SpotifyUser>("get_current_user", { forceRefresh });
+}
+
+export async function getUserPlaylists(
+  limit = 30,
+  offset = 0,
+  forceRefresh = false
+): Promise<PlaylistSummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PlaylistSummary[]>("get_user_playlists", { limit, offset, forceRefresh });
+}
+
+export async function getLikedTracks(
+  limit = 50,
+  offset = 0,
+  forceRefresh = false
+): Promise<TrackItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TrackItem[]>("get_liked_tracks", { limit, offset, forceRefresh });
+}
+
+export async function getPlaylistTracks(
+  playlistId: string,
+  limit = 50,
+  offset = 0,
+  forceRefresh = false
+): Promise<TrackItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TrackItem[]>("get_playlist_tracks", { playlistId, limit, offset, forceRefresh });
+}
+
+export async function searchSpotify(query: string, limit = 20): Promise<SearchResults> {
+  if (!isTauriRuntime()) return { tracks: [], playlists: [] };
+  return invoke<SearchResults>("search_spotify", { query, limit });
+}
+
+export async function getDevices(): Promise<SpotifyDevice[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<SpotifyDevice[]>("get_devices");
+}
+
+export async function getPlaybackState(): Promise<PlaybackState | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<PlaybackState | null>("get_playback_state");
+}
+
+export async function playSpotify(options?: {
+  contextUri?: string;
+  trackUri?: string;
+  deviceId?: string;
+}): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("play_spotify", {
+    contextUri: options?.contextUri ?? null,
+    trackUri: options?.trackUri ?? null,
+    deviceId: options?.deviceId ?? null,
+  });
+}
+
+export async function pauseSpotify(deviceId?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("pause_spotify", { deviceId: deviceId ?? null });
+}
+
+export async function nextTrack(deviceId?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("next_track", { deviceId: deviceId ?? null });
+}
+
+export async function previousTrack(deviceId?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("previous_track", { deviceId: deviceId ?? null });
+}
+
+export async function setVolume(volumePercent: number, deviceId?: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_volume", { volumePercent, deviceId: deviceId ?? null });
+}
+
+export async function transferPlayback(deviceId: string, play = true): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("transfer_playback", { deviceId, play });
+}
+
+export async function getCacheStats(): Promise<CacheStats> {
+  if (!isTauriRuntime()) {
+    return { dbPath: "(tarayıcı önizleme)", cachedEntries: 0, dbSizeBytes: 0 };
+  }
+  return invoke<CacheStats>("get_cache_stats");
+}
+
+export async function clearCache(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("clear_cache");
 }

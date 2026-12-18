@@ -1,1 +1,566 @@
-//! Spotify Web API & Spotify Connect client with rate-limit handling (Phase 1).
+//! Spotify Web API & Spotify Connect client with SQLite TTL caching and rate-limit handling.
+
+use crate::auth::{AuthError, AuthManager};
+use crate::cache::CacheStore;
+use reqwest::{Client, Method, StatusCode};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use thiserror::Error;
+
+const API_BASE: &str = "https://api.spotify.com/v1";
+
+#[derive(Debug, Error)]
+pub enum SpotifyError {
+    #[error("{0}")]
+    Auth(#[from] AuthError),
+    #[error("Ağ hatası: {0}")]
+    Network(#[from] reqwest::Error),
+    #[error("Spotify hız limiti aşıldı ({0} sn sonra tekrar deneyin)")]
+    RateLimited(u64),
+    #[error("Spotify API hatası ({status}): {message}")]
+    Api { status: u16, message: String },
+    #[error("JSON ayrıştırma hatası: {0}")]
+    Parse(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyUser {
+    pub id: String,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub product: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistSummary {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub owner_name: String,
+    pub track_count: u32,
+    pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackItem {
+    pub id: String,
+    pub uri: String,
+    pub name: String,
+    pub artists: Vec<String>,
+    pub album_name: String,
+    pub album_image_url: Option<String>,
+    pub duration_ms: u64,
+    pub explicit: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub tracks: Vec<TrackItem>,
+    pub playlists: Vec<PlaylistSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyDevice {
+    pub id: Option<String>,
+    pub name: String,
+    pub device_type: String,
+    pub is_active: bool,
+    pub volume_percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaybackState {
+    pub is_playing: bool,
+    pub progress_ms: u64,
+    pub device: Option<SpotifyDevice>,
+    pub track: Option<TrackItem>,
+}
+
+pub struct SpotifyClient {
+    http: Client,
+    auth: Arc<AuthManager>,
+    cache: Arc<CacheStore>,
+}
+
+impl SpotifyClient {
+    pub fn new(http: Client, auth: Arc<AuthManager>, cache: Arc<CacheStore>) -> Self {
+        Self { http, auth, cache }
+    }
+
+    fn get_cached_if_allowed<T: for<'de> Deserialize<'de>>(
+        &self,
+        cache_key: &str,
+        force_refresh: bool,
+    ) -> Option<T> {
+        if force_refresh {
+            return None;
+        }
+        self.cache.get_cached_json::<T>(cache_key).ok().flatten()
+    }
+
+    pub async fn get_current_user(&self, force_refresh: bool) -> Result<SpotifyUser, SpotifyError> {
+        let cache_key = "user:me";
+        if let Some(cached) = self.get_cached_if_allowed::<SpotifyUser>(cache_key, force_refresh) {
+            return Ok(cached);
+        }
+
+        let raw: RawUser = self.get_json("/me").await?;
+        let user = SpotifyUser {
+            id: raw.id,
+            display_name: raw.display_name.unwrap_or_else(|| "Spotify Kullanıcısı".to_string()),
+            email: raw.email,
+            product: raw.product,
+            avatar_url: pick_smallest_image(raw.images.as_deref()),
+        };
+
+        let _ = self.cache.set_cached_json(cache_key, &user, 1800);
+        Ok(user)
+    }
+
+    pub async fn get_user_playlists(
+        &self,
+        limit: u32,
+        offset: u32,
+        force_refresh: bool,
+    ) -> Result<Vec<PlaylistSummary>, SpotifyError> {
+        let limit = limit.clamp(1, 50);
+        let cache_key = format!("playlists:{limit}:{offset}");
+        if let Some(cached) =
+            self.get_cached_if_allowed::<Vec<PlaylistSummary>>(&cache_key, force_refresh)
+        {
+            return Ok(cached);
+        }
+
+        let path = format!("/me/playlists?limit={limit}&offset={offset}");
+        let raw: RawPaging<Option<RawPlaylist>> = self.get_json(&path).await?;
+        let playlists: Vec<PlaylistSummary> = raw
+            .items
+            .into_iter()
+            .flatten()
+            .map(RawPlaylist::into_summary)
+            .collect();
+
+        let _ = self.cache.set_cached_json(&cache_key, &playlists, 300);
+        Ok(playlists)
+    }
+
+    pub async fn get_liked_tracks(
+        &self,
+        limit: u32,
+        offset: u32,
+        force_refresh: bool,
+    ) -> Result<Vec<TrackItem>, SpotifyError> {
+        let limit = limit.clamp(1, 50);
+        let cache_key = format!("liked:{limit}:{offset}");
+        if let Some(cached) =
+            self.get_cached_if_allowed::<Vec<TrackItem>>(&cache_key, force_refresh)
+        {
+            return Ok(cached);
+        }
+
+        let path = format!("/me/tracks?limit={limit}&offset={offset}");
+        let raw: RawPaging<RawSavedTrack> = self.get_json(&path).await?;
+        let tracks: Vec<TrackItem> = raw
+            .items
+            .into_iter()
+            .map(|item| item.track.into_track_item())
+            .collect();
+
+        let _ = self.cache.set_cached_json(&cache_key, &tracks, 180);
+        Ok(tracks)
+    }
+
+    pub async fn get_playlist_tracks(
+        &self,
+        playlist_id: &str,
+        limit: u32,
+        offset: u32,
+        force_refresh: bool,
+    ) -> Result<Vec<TrackItem>, SpotifyError> {
+        let limit = limit.clamp(1, 100);
+        let cache_key = format!("playlist_tracks:{playlist_id}:{limit}:{offset}");
+        if let Some(cached) =
+            self.get_cached_if_allowed::<Vec<TrackItem>>(&cache_key, force_refresh)
+        {
+            return Ok(cached);
+        }
+
+        let path = format!("/playlists/{playlist_id}/tracks?limit={limit}&offset={offset}");
+        let raw: RawPaging<RawPlaylistTrack> = self.get_json(&path).await?;
+        let tracks: Vec<TrackItem> = raw
+            .items
+            .into_iter()
+            .filter_map(|item| item.track.map(RawTrack::into_track_item))
+            .collect();
+
+        let _ = self.cache.set_cached_json(&cache_key, &tracks, 180);
+        Ok(tracks)
+    }
+
+    pub async fn search(&self, query: &str, limit: u32) -> Result<SearchResults, SpotifyError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(SearchResults {
+                tracks: Vec::new(),
+                playlists: Vec::new(),
+            });
+        }
+
+        let limit = limit.clamp(1, 30);
+        let cache_key = format!("search:{trimmed}:{limit}");
+        if let Ok(Some(cached)) = self.cache.get_cached_json::<SearchResults>(&cache_key) {
+            return Ok(cached);
+        }
+
+        let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
+        let path = format!("/search?q={encoded}&type=track,playlist&limit={limit}");
+        let raw: RawSearchResponse = self.get_json(&path).await?;
+
+        let results = SearchResults {
+            tracks: raw
+                .tracks
+                .map(|p| p.items.into_iter().map(RawTrack::into_track_item).collect())
+                .unwrap_or_default(),
+            playlists: raw
+                .playlists
+                .map(|p| p.items.into_iter().flatten().map(RawPlaylist::into_summary).collect())
+                .unwrap_or_default(),
+        };
+
+        let _ = self.cache.set_cached_json(&cache_key, &results, 120);
+        Ok(results)
+    }
+
+    pub async fn get_devices(&self) -> Result<Vec<SpotifyDevice>, SpotifyError> {
+        let raw: RawDevicesResponse = self.get_json("/me/player/devices").await?;
+        Ok(raw.devices.into_iter().map(RawDevice::into_device).collect())
+    }
+
+    pub async fn get_playback_state(&self) -> Result<Option<PlaybackState>, SpotifyError> {
+        let token = self.auth.get_valid_access_token().await?;
+        let resp = self
+            .http
+            .get(format!("{API_BASE}/me/player"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+
+        if resp.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+
+        let raw: RawPlaybackState = parse_response(resp).await?;
+        Ok(Some(PlaybackState {
+            is_playing: raw.is_playing,
+            progress_ms: raw.progress_ms.unwrap_or(0),
+            device: raw.device.map(RawDevice::into_device),
+            track: raw.item.map(RawTrack::into_track_item),
+        }))
+    }
+
+    pub async fn play(
+        &self,
+        context_uri: Option<&str>,
+        track_uri: Option<&str>,
+        device_id: Option<&str>,
+    ) -> Result<(), SpotifyError> {
+        let mut path = "/me/player/play".to_string();
+        if let Some(id) = device_id {
+            path.push_str(&format!("?device_id={id}"));
+        }
+
+        let body = match (context_uri, track_uri) {
+            (Some(ctx), Some(track)) => Some(serde_json::json!({
+                "context_uri": ctx,
+                "offset": { "uri": track }
+            })),
+            (Some(ctx), None) => Some(serde_json::json!({ "context_uri": ctx })),
+            (None, Some(track)) => Some(serde_json::json!({ "uris": [track] })),
+            (None, None) => None,
+        };
+
+        self.send_command(Method::PUT, &path, body).await
+    }
+
+    pub async fn pause(&self, device_id: Option<&str>) -> Result<(), SpotifyError> {
+        let path = with_device("/me/player/pause", device_id);
+        self.send_command(Method::PUT, &path, None).await
+    }
+
+    pub async fn next_track(&self, device_id: Option<&str>) -> Result<(), SpotifyError> {
+        let path = with_device("/me/player/next", device_id);
+        self.send_command(Method::POST, &path, None).await
+    }
+
+    pub async fn previous_track(&self, device_id: Option<&str>) -> Result<(), SpotifyError> {
+        let path = with_device("/me/player/previous", device_id);
+        self.send_command(Method::POST, &path, None).await
+    }
+
+    pub async fn set_volume(&self, volume_percent: u8, device_id: Option<&str>) -> Result<(), SpotifyError> {
+        let clamped = volume_percent.min(100);
+        let mut path = format!("/me/player/volume?volume_percent={clamped}");
+        if let Some(id) = device_id {
+            path.push_str(&format!("&device_id={id}"));
+        }
+        self.send_command(Method::PUT, &path, None).await
+    }
+
+    pub async fn transfer_playback(&self, device_id: &str, play: bool) -> Result<(), SpotifyError> {
+        let body = serde_json::json!({
+            "device_ids": [device_id],
+            "play": play
+        });
+        self.send_command(Method::PUT, "/me/player", Some(body)).await
+    }
+
+    async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T, SpotifyError> {
+        let token = self.auth.get_valid_access_token().await?;
+        let resp = self
+            .http
+            .get(format!("{API_BASE}{path}"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        parse_response(resp).await
+    }
+
+    async fn send_command(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<(), SpotifyError> {
+        let token = self.auth.get_valid_access_token().await?;
+        let mut req = self.http.request(method, format!("{API_BASE}{path}")).bearer_auth(token);
+        if let Some(json_body) = body {
+            req = req.json(&json_body);
+        } else {
+            req = req.header("Content-Length", "0");
+        }
+
+        let resp = req.send().await?;
+        check_status(resp).await
+    }
+}
+
+fn with_device(base: &str, device_id: Option<&str>) -> String {
+    match device_id {
+        Some(id) => format!("{base}?device_id={id}"),
+        None => base.to_string(),
+    }
+}
+
+async fn check_status(resp: reqwest::Response) -> Result<(), SpotifyError> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(5);
+        return Err(SpotifyError::RateLimited(retry_after));
+    }
+    let message = resp.text().await.unwrap_or_default();
+    Err(SpotifyError::Api {
+        status: status.as_u16(),
+        message,
+    })
+}
+
+async fn parse_response<T: for<'de> Deserialize<'de>>(
+    resp: reqwest::Response,
+) -> Result<T, SpotifyError> {
+    let status = resp.status();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(5);
+        return Err(SpotifyError::RateLimited(retry_after));
+    }
+    if !status.is_success() {
+        let message = resp.text().await.unwrap_or_default();
+        return Err(SpotifyError::Api {
+            status: status.as_u16(),
+            message,
+        });
+    }
+    resp.json::<T>()
+        .await
+        .map_err(|e| SpotifyError::Parse(e.to_string()))
+}
+
+fn pick_smallest_image(images: Option<&[RawImage]>) -> Option<String> {
+    let list = images?;
+    // Prefer a compact ~300px or smallest image to minimize RAM and bandwidth.
+    list.iter()
+        .min_by_key(|img| img.width.unwrap_or(u32::MAX))
+        .map(|img| img.url.clone())
+        .or_else(|| list.first().map(|img| img.url.clone()))
+}
+
+#[derive(Debug, Deserialize)]
+struct RawImage {
+    url: String,
+    width: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawUser {
+    id: String,
+    display_name: Option<String>,
+    email: Option<String>,
+    product: Option<String>,
+    images: Option<Vec<RawImage>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPaging<T> {
+    items: Vec<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOwner {
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawTracksRef {
+    total: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlaylist {
+    id: String,
+    uri: String,
+    name: String,
+    description: Option<String>,
+    owner: Option<RawOwner>,
+    tracks: Option<RawTracksRef>,
+    images: Option<Vec<RawImage>>,
+}
+
+impl RawPlaylist {
+    fn into_summary(self) -> PlaylistSummary {
+        PlaylistSummary {
+            id: self.id,
+            uri: self.uri,
+            name: self.name,
+            description: self.description.unwrap_or_default(),
+            owner_name: self
+                .owner
+                .and_then(|o| o.display_name)
+                .unwrap_or_else(|| "Spotify".to_string()),
+            track_count: self.tracks.map(|t| t.total).unwrap_or(0),
+            image_url: pick_smallest_image(self.images.as_deref()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawArtist {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAlbum {
+    name: String,
+    images: Option<Vec<RawImage>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawTrack {
+    id: Option<String>,
+    uri: String,
+    name: String,
+    artists: Vec<RawArtist>,
+    album: Option<RawAlbum>,
+    duration_ms: u64,
+    #[serde(default)]
+    explicit: bool,
+}
+
+impl RawTrack {
+    fn into_track_item(self) -> TrackItem {
+        let (album_name, album_image_url) = match self.album {
+            Some(album) => (album.name, pick_smallest_image(album.images.as_deref())),
+            None => (String::new(), None),
+        };
+        TrackItem {
+            id: self.id.unwrap_or_else(|| self.uri.clone()),
+            uri: self.uri,
+            name: self.name,
+            artists: self.artists.into_iter().map(|a| a.name).collect(),
+            album_name,
+            album_image_url,
+            duration_ms: self.duration_ms,
+            explicit: self.explicit,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawSavedTrack {
+    track: RawTrack,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlaylistTrack {
+    track: Option<RawTrack>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawSearchResponse {
+    tracks: Option<RawPaging<RawTrack>>,
+    playlists: Option<RawPaging<Option<RawPlaylist>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDevicesResponse {
+    devices: Vec<RawDevice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDevice {
+    id: Option<String>,
+    name: String,
+    #[serde(rename = "type")]
+    device_type: String,
+    is_active: bool,
+    volume_percent: Option<u8>,
+}
+
+impl RawDevice {
+    fn into_device(self) -> SpotifyDevice {
+        SpotifyDevice {
+            id: self.id,
+            name: self.name,
+            device_type: self.device_type,
+            is_active: self.is_active,
+            volume_percent: self.volume_percent,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawPlaybackState {
+    is_playing: bool,
+    progress_ms: Option<u64>,
+    device: Option<RawDevice>,
+    item: Option<RawTrack>,
+}

@@ -1,4 +1,4 @@
-export type TabKind = "home" | "search" | "playlist" | "lyrics" | "settings";
+export type TabKind = "home" | "liked" | "search" | "playlist" | "lyrics" | "settings";
 
 export interface SpoxTab {
   id: string;
@@ -6,12 +6,14 @@ export interface SpoxTab {
   kind: TabKind;
   pinned?: boolean;
   subtitle?: string;
+  playlistId?: string;
+  playlistUri?: string;
 }
 
 class TabsStore {
   tabs = $state<SpoxTab[]>([
     { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
-    { id: "liked", title: "Beğenilenler", kind: "playlist", pinned: true, subtitle: "Sabitlenmiş Liste" },
+    { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
     { id: "search", title: "Keşfet & Ara", kind: "search" },
   ]);
 
@@ -32,6 +34,17 @@ class TabsStore {
       this.tabs.push(tab);
     }
     this.activeTabId = tab.id;
+  }
+
+  openPlaylistTab(playlist: { id: string; uri: string; name: string; ownerName?: string }) {
+    this.openTab({
+      id: `playlist:${playlist.id}`,
+      title: playlist.name,
+      kind: "playlist",
+      playlistId: playlist.id,
+      playlistUri: playlist.uri,
+      subtitle: playlist.ownerName,
+    });
   }
 
   closeTab(id: string) {
