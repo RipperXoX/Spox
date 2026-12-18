@@ -1,21 +1,27 @@
-//! Local native Rust audio playback engine powered by librespot 0.8 (Rodio + Spotify Connect).
-//! Plays audio directly inside Spox with minimal RAM/CPU even when the official Spotify app is closed.
+//! Local native Rust audio playback engine powered by librespot 0.8 (Rodio + Spotify Connect)
+//! plus zero-rate-limit Spotify SpClient metadata/playlist access.
 
-use librespot_connect::{ConnectConfig, Spirc};
+use crate::spotify::{PlaylistSummary, SpotifyUser, TrackItem};
+use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
 use librespot_core::config::DeviceType;
-use librespot_core::{Session, SessionConfig};
+use librespot_core::spotify_id::SpotifyId;
+use librespot_core::{Session, SessionConfig, SpotifyUri};
+use librespot_metadata::audio::{AudioItem, UniqueFields};
+use librespot_metadata::{Metadata, Playlist as MetaPlaylist, Track as MetaTrack};
 use librespot_playback::audio_backend;
 use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
 use librespot_playback::mixer::{self, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
-use serde::Serialize;
+use librespot_protocol::playlist4_external::SelectedListContent;
+use protobuf::Message;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
 
 pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
@@ -44,6 +50,7 @@ pub struct LocalEngineStatus {
     pub volume_percent: u8,
     pub position_ms: u32,
     pub current_track_uri: Option<String>,
+    pub current_track: Option<TrackItem>,
     pub last_error: Option<String>,
 }
 
@@ -56,6 +63,7 @@ impl Default for LocalEngineStatus {
             volume_percent: 70,
             position_ms: 0,
             current_track_uri: None,
+            current_track: None,
             last_error: None,
         }
     }
@@ -98,6 +106,10 @@ impl LocalAudioEngine {
 
     pub async fn is_running(&self) -> bool {
         self.runtime.read().await.is_some()
+    }
+
+    pub async fn session(&self) -> Option<Session> {
+        self.runtime.read().await.as_ref().map(|rt| rt.session.clone())
     }
 
     pub async fn start(
@@ -214,11 +226,58 @@ impl LocalAudioEngine {
         Ok(snapshot)
     }
 
-    pub async fn activate(&self) -> Result<(), AudioError> {
+    /// Transfers active Spotify Connect playback (from phone or main Spotify app) directly to Spox.
+    pub async fn transfer_here(&self) -> Result<(), AudioError> {
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
         rt.spirc
-            .activate()
+            .transfer(None)
+            .map_err(|e| AudioError::ControlFailed(e.to_string()))
+    }
+
+    /// Loads and starts playing a track or playlist directly via librespot (zero Web API rate limits).
+    pub async fn load_and_play(
+        &self,
+        context_uri: Option<&str>,
+        track_uri: Option<&str>,
+    ) -> Result<(), AudioError> {
+        let guard = self.runtime.read().await;
+        let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+
+        let request = match (context_uri, track_uri) {
+            (Some(ctx), Some(track)) => LoadRequest::from_context_uri(
+                ctx.to_string(),
+                LoadRequestOptions {
+                    start_playing: true,
+                    playing_track: Some(PlayingTrack::Uri(track.to_string())),
+                    ..LoadRequestOptions::default()
+                },
+            ),
+            (Some(ctx), None) => LoadRequest::from_context_uri(
+                ctx.to_string(),
+                LoadRequestOptions {
+                    start_playing: true,
+                    ..LoadRequestOptions::default()
+                },
+            ),
+            (None, Some(track)) => LoadRequest::from_tracks(
+                vec![track.to_string()],
+                LoadRequestOptions {
+                    start_playing: true,
+                    ..LoadRequestOptions::default()
+                },
+            ),
+            (None, None) => {
+                return rt
+                    .spirc
+                    .play()
+                    .map_err(|e| AudioError::ControlFailed(e.to_string()));
+            }
+        };
+
+        let _ = rt.spirc.activate();
+        rt.spirc
+            .load(request)
             .map_err(|e| AudioError::ControlFailed(e.to_string()))
     }
 
@@ -290,6 +349,284 @@ impl LocalAudioEngine {
         let mut st = self.status.write().await;
         st.running = false;
         st.is_playing = false;
+        st.current_track = None;
+    }
+
+    /// Fetches the signed-in user's profile via internal SpClient (zero Web API rate limits).
+    pub async fn fetch_spclient_user(&self) -> Result<SpotifyUser, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+
+        #[derive(Deserialize)]
+        struct SpProfile {
+            name: Option<String>,
+            image_url: Option<String>,
+        }
+
+        let (display_name, avatar_url) = match session
+            .spclient()
+            .get_user_profile(&username, None, None)
+            .await
+        {
+            Ok(bytes) => {
+                let parsed = serde_json::from_slice::<SpProfile>(&bytes).ok();
+                let name = parsed
+                    .as_ref()
+                    .and_then(|p| p.name.clone())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| username.clone());
+                let avatar = parsed.and_then(|p| p.image_url);
+                (name, avatar)
+            }
+            Err(_) => (username.clone(), None),
+        };
+
+        Ok(SpotifyUser {
+            id: username,
+            display_name,
+            email: None,
+            product: Some("premium".to_string()),
+            avatar_url,
+        })
+    }
+
+    /// Fetches the user's playlists via internal SpClient rootlist + Playlist metadata (zero 429).
+    pub async fn fetch_spclient_playlists(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<PlaylistSummary>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let raw = session
+            .spclient()
+            .get_rootlist(offset, Some(limit.clamp(1, 60)))
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let rootlist =
+            SelectedListContent::parse_from_bytes(&raw).map_err(|e| e.to_string())?;
+
+        let uris: Vec<SpotifyUri> = rootlist
+            .contents
+            .items
+            .iter()
+            .filter_map(|item| {
+                let uri_str = item.uri();
+                if !uri_str.starts_with("spotify:playlist:") {
+                    return None;
+                }
+                SpotifyUri::from_uri(uri_str).ok()
+            })
+            .take(limit)
+            .collect();
+
+        let sem = Arc::new(Semaphore::new(6));
+        let mut handles = Vec::with_capacity(uris.len());
+
+        for uri in uris {
+            let sess = session.clone();
+            let permit_sem = Arc::clone(&sem);
+            handles.push(tokio::spawn(async move {
+                let _permit = permit_sem.acquire().await.ok()?;
+                let pl = MetaPlaylist::get(&sess, &uri).await.ok()?;
+                Some(meta_playlist_to_summary(pl))
+            }));
+        }
+
+        let mut playlists = Vec::new();
+        for handle in handles {
+            if let Ok(Some(summary)) = handle.await {
+                playlists.push(summary);
+            }
+        }
+
+        Ok(playlists)
+    }
+
+    /// Fetches tracks of a playlist via internal SpClient Playlist + Track metadata (zero 429).
+    pub async fn fetch_spclient_playlist_tracks(
+        &self,
+        playlist_id: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<TrackItem>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let spotify_id = SpotifyId::from_base62(playlist_id).map_err(|e| e.to_string())?;
+        let playlist_uri = SpotifyUri::Playlist {
+            id: spotify_id,
+            user: None,
+        };
+
+        let pl = MetaPlaylist::get(&session, &playlist_uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let track_uris: Vec<SpotifyUri> = pl
+            .tracks()
+            .skip(offset)
+            .take(limit.clamp(1, 100))
+            .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+            .cloned()
+            .collect();
+
+        let sem = Arc::new(Semaphore::new(8));
+        let mut handles = Vec::with_capacity(track_uris.len());
+
+        for uri in track_uris {
+            let sess = session.clone();
+            let permit_sem = Arc::clone(&sem);
+            handles.push(tokio::spawn(async move {
+                let _permit = permit_sem.acquire().await.ok()?;
+                let track = MetaTrack::get(&sess, &uri).await.ok()?;
+                Some(meta_track_to_item(track))
+            }));
+        }
+
+        let mut tracks = Vec::new();
+        for handle in handles {
+            if let Ok(Some(item)) = handle.await {
+                tracks.push(item);
+            }
+        }
+
+        Ok(tracks)
+    }
+}
+
+fn meta_playlist_to_summary(pl: MetaPlaylist) -> PlaylistSummary {
+    let (id_str, owner_name) = match &pl.id {
+        SpotifyUri::Playlist { id, user } => (
+            id.to_base62().unwrap_or_default(),
+            user.clone().unwrap_or_else(|| "Spotify".to_string()),
+        ),
+        _ => (String::new(), "Spotify".to_string()),
+    };
+
+    let uri = pl.id.to_uri().unwrap_or_else(|_| format!("spotify:playlist:{id_str}"));
+
+    let image_url = pl
+        .attributes
+        .picture_sizes
+        .first()
+        .map(|p| p.url.clone())
+        .or_else(|| {
+            if pl.attributes.picture.is_empty() {
+                None
+            } else {
+                let hex: String = pl
+                    .attributes
+                    .picture
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                Some(format!("https://i.scdn.co/image/{hex}"))
+            }
+        });
+
+    PlaylistSummary {
+        id: id_str,
+        uri,
+        name: pl.attributes.name,
+        description: pl.attributes.description,
+        owner_name,
+        track_count: pl.length.max(0) as u32,
+        image_url,
+    }
+}
+
+fn meta_track_to_item(track: MetaTrack) -> TrackItem {
+    let uri = track.id.to_uri().unwrap_or_default();
+    let id = uri
+        .rsplit(':')
+        .next()
+        .unwrap_or(&uri)
+        .to_string();
+
+    let artists: Vec<String> = if !track.artists_with_role.is_empty() {
+        track
+            .artists_with_role
+            .iter()
+            .map(|a| a.name.clone())
+            .collect()
+    } else {
+        track.artists.iter().map(|a| a.name.clone()).collect()
+    };
+
+    let album_image_url = track
+        .album
+        .covers
+        .iter()
+        .min_by_key(|img| img.width)
+        .or_else(|| track.album.cover_group.iter().min_by_key(|img| img.width))
+        .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+
+    TrackItem {
+        id,
+        uri,
+        name: track.name,
+        artists,
+        album_name: track.album.name,
+        album_image_url,
+        duration_ms: track.duration.max(0) as u64,
+        explicit: track.is_explicit,
+    }
+}
+
+fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
+    let id = item
+        .uri
+        .rsplit(':')
+        .next()
+        .unwrap_or(&item.uri)
+        .to_string();
+
+    let (artists, album_name) = match &item.unique_fields {
+        UniqueFields::Track {
+            artists,
+            album,
+            album_artists,
+            ..
+        } => {
+            let names: Vec<String> = if !artists.is_empty() {
+                artists.iter().map(|a| a.name.clone()).collect()
+            } else {
+                album_artists.clone()
+            };
+            (names, album.clone())
+        }
+        UniqueFields::Episode { show_name, .. } => (vec![show_name.clone()], show_name.clone()),
+        UniqueFields::Local { artists, album, .. } => (
+            artists.clone().into_iter().collect(),
+            album.clone().unwrap_or_default(),
+        ),
+    };
+
+    let album_image_url = item
+        .covers
+        .iter()
+        .min_by_key(|c| c.width)
+        .map(|c| c.url.clone());
+
+    TrackItem {
+        id,
+        uri: item.uri.clone(),
+        name: item.name.clone(),
+        artists,
+        album_name,
+        album_image_url,
+        duration_ms: u64::from(item.duration_ms),
+        explicit: item.is_explicit,
     }
 }
 
@@ -340,7 +677,14 @@ async fn apply_player_event(
             st.volume_percent = u16_to_percent(volume);
             Some("volume_changed")
         }
-        PlayerEvent::TrackChanged { .. } => Some("track_changed"),
+        PlayerEvent::TrackChanged { audio_item } => {
+            let track = audio_item_to_track_item(&audio_item);
+            let mut st = status.write().await;
+            st.current_track_uri = Some(track.uri.clone());
+            st.current_track = Some(track);
+            st.position_ms = 0;
+            Some("track_changed")
+        }
         _ => None,
     }
 }

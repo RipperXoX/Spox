@@ -153,7 +153,11 @@ pub async fn stop_local_engine(state: State<'_, AppState>) -> Result<(), String>
 
 #[tauri::command]
 pub async fn activate_local_engine(state: State<'_, AppState>) -> Result<(), String> {
-    state.audio.activate().await.map_err(|e| e.to_string())
+    state
+        .audio
+        .transfer_here()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -211,7 +215,12 @@ pub async fn login_spotify(
     // Start local librespot engine automatically (non-fatal if account is not Premium).
     let _ = state.audio.start(&tokens.access_token, Some(app)).await;
 
-    // Even if Web API /me is temporarily rate-limited, OAuth succeeded — keep user signed in.
+    // Prefer internal SpClient profile (zero Web API rate limit), fall back to Web API.
+    if let Ok(user) = state.audio.fetch_spclient_user().await {
+        let _ = state.cache.set_cached_json("user:me", &user, 1800);
+        return Ok(user);
+    }
+
     let user = match state.spotify.get_current_user(true).await {
         Ok(u) => u,
         Err(_) => SpotifyUser {
@@ -238,9 +247,21 @@ pub async fn get_current_user(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<SpotifyUser, String> {
+    let force = force_refresh.unwrap_or(false);
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<SpotifyUser>("user:me") {
+            return Ok(cached);
+        }
+    }
+    if state.audio.is_running().await {
+        if let Ok(user) = state.audio.fetch_spclient_user().await {
+            let _ = state.cache.set_cached_json("user:me", &user, 1800);
+            return Ok(user);
+        }
+    }
     state
         .spotify
-        .get_current_user(force_refresh.unwrap_or(false))
+        .get_current_user(force)
         .await
         .map_err(|e| e.to_string())
 }
@@ -252,13 +273,36 @@ pub async fn get_user_playlists(
     offset: Option<u32>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<PlaylistSummary>, String> {
+    let lim = limit.unwrap_or(40).clamp(1, 50);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("playlists:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<PlaylistSummary>>(&cache_key) {
+            if !cached.is_empty() {
+                return Ok(cached);
+            }
+        }
+    }
+
+    // Prefer internal SpClient rootlist (zero Web API 429 rate limits!).
+    if state.audio.is_running().await {
+        if let Ok(playlists) = state
+            .audio
+            .fetch_spclient_playlists(lim as usize, off as usize)
+            .await
+        {
+            if !playlists.is_empty() {
+                let _ = state.cache.set_cached_json(&cache_key, &playlists, 300);
+                return Ok(playlists);
+            }
+        }
+    }
+
     state
         .spotify
-        .get_user_playlists(
-            limit.unwrap_or(30),
-            offset.unwrap_or(0),
-            force_refresh.unwrap_or(false),
-        )
+        .get_user_playlists(lim, off, force)
         .await
         .map_err(|e| e.to_string())
 }
@@ -289,14 +333,34 @@ pub async fn get_playlist_tracks(
     offset: Option<u32>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<TrackItem>, String> {
+    let lim = limit.unwrap_or(50).clamp(1, 100);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("playlist_tracks:{playlist_id}:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<TrackItem>>(&cache_key) {
+            if !cached.is_empty() {
+                return Ok(cached);
+            }
+        }
+    }
+
+    // Prefer internal SpClient playlist + track metadata (zero Web API 429 rate limits!).
+    if state.audio.is_running().await {
+        if let Ok(tracks) = state
+            .audio
+            .fetch_spclient_playlist_tracks(&playlist_id, lim as usize, off as usize)
+            .await
+        {
+            let _ = state.cache.set_cached_json(&cache_key, &tracks, 300);
+            return Ok(tracks);
+        }
+    }
+
     state
         .spotify
-        .get_playlist_tracks(
-            &playlist_id,
-            limit.unwrap_or(50),
-            offset.unwrap_or(0),
-            force_refresh.unwrap_or(false),
-        )
+        .get_playlist_tracks(&playlist_id, lim, off, force)
         .await
         .map_err(|e| e.to_string())
 }
@@ -323,11 +387,28 @@ pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice
 pub async fn get_playback_state(
     state: State<'_, AppState>,
 ) -> Result<Option<PlaybackState>, String> {
-    state
-        .spotify
-        .get_playback_state()
-        .await
-        .map_err(|e| e.to_string())
+    // Try Web API first when available (shows remote devices too); fall back to live local librespot state.
+    if let Ok(Some(remote)) = state.spotify.get_playback_state().await {
+        return Ok(Some(remote));
+    }
+
+    let local = state.audio.status().await;
+    if local.running && local.current_track.is_some() {
+        return Ok(Some(PlaybackState {
+            is_playing: local.is_playing,
+            progress_ms: u64::from(local.position_ms),
+            device: Some(SpotifyDevice {
+                id: Some("local-spox".to_string()),
+                name: local.device_name,
+                device_type: "Computer".to_string(),
+                is_active: true,
+                volume_percent: Some(local.volume_percent),
+            }),
+            track: local.current_track,
+        }));
+    }
+
+    Ok(None)
 }
 
 #[tauri::command]
@@ -337,13 +418,16 @@ pub async fn play_spotify(
     track_uri: Option<String>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    // If no remote device is specified and local Spox engine is running, ensure it's active on resume.
+    // When targeting local playback and librespot is running, play directly via Spirc::load (zero 429!).
     if device_id.is_none()
-        && context_uri.is_none()
-        && track_uri.is_none()
         && state.audio.is_running().await
+        && state
+            .audio
+            .load_and_play(context_uri.as_deref(), track_uri.as_deref())
+            .await
+            .is_ok()
     {
-        let _ = state.audio.play().await;
+        return Ok(());
     }
 
     state
@@ -362,8 +446,8 @@ pub async fn pause_spotify(
     state: State<'_, AppState>,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    if device_id.is_none() && state.audio.is_running().await {
-        let _ = state.audio.pause().await;
+    if device_id.is_none() && state.audio.is_running().await && state.audio.pause().await.is_ok() {
+        return Ok(());
     }
     state
         .spotify
@@ -408,8 +492,11 @@ pub async fn set_volume(
     volume_percent: u8,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    if device_id.is_none() && state.audio.is_running().await {
-        let _ = state.audio.set_volume(volume_percent).await;
+    if device_id.is_none()
+        && state.audio.is_running().await
+        && state.audio.set_volume(volume_percent).await.is_ok()
+    {
+        return Ok(());
     }
     state
         .spotify

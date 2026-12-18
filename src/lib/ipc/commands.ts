@@ -8,6 +8,7 @@ export interface LocalEngineStatus {
   volumePercent: number;
   positionMs: number;
   currentTrackUri: string | null;
+  currentTrack: TrackItem | null;
   lastError: string | null;
 }
 
@@ -266,6 +267,7 @@ export async function getLocalEngineStatus(): Promise<LocalEngineStatus> {
       volumePercent: 70,
       positionMs: 0,
       currentTrackUri: null,
+      currentTrack: null,
       lastError: null,
     };
   }

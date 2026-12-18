@@ -74,21 +74,33 @@ class SpotifyStore {
       if (!this.unlistenLocal) {
         this.unlistenLocal = await listenLocalPlayerEvents((payload) => {
           this.localEngine = payload.status;
-          if (this.playback) {
+          const localTrack = payload.status.currentTrack;
+          if (localTrack) {
+            this.playback = {
+              isPlaying: payload.status.isPlaying,
+              progressMs: payload.status.positionMs,
+              device: {
+                id: "local-spox",
+                name: payload.status.deviceName,
+                deviceType: "Computer",
+                isActive: true,
+                volumePercent: payload.status.volumePercent,
+              },
+              track: localTrack,
+            };
+          } else if (this.playback) {
             this.playback.isPlaying = payload.status.isPlaying;
             this.playback.progressMs = payload.status.positionMs;
-          }
-          if (payload.eventType === "track_changed" || payload.eventType === "started") {
-            void this.refreshPlayback();
           }
         });
       }
 
       if (status.authenticated) {
-        await this.loadAuthenticatedData(false);
+        // Start local librespot session first so SpClient loads profile & playlists with zero 429!
         if (!engine.running) {
-          void this.startLocalAudio();
+          await this.startLocalAudio();
         }
+        await this.loadAuthenticatedData(false);
       }
     } catch (err) {
       this.errorMessage = String(err);
@@ -138,16 +150,35 @@ class SpotifyStore {
       this.user = await getCurrentUser(forceRefresh);
     } catch (err) {
       this.errorMessage = String(err);
-      return;
     }
 
     try {
-      this.playlists = await getUserPlaylists(35, 0, forceRefresh);
+      this.playlists = await getUserPlaylists(40, 0, forceRefresh);
+      if (this.playlists.length > 0) {
+        this.errorMessage = null;
+      }
     } catch (err) {
       this.errorMessage = String(err);
     }
 
-    this.playback = await getPlaybackState().catch(() => this.playback);
+    const remotePlayback = await getPlaybackState().catch(() => null);
+    if (remotePlayback) {
+      this.playback = remotePlayback;
+    } else if (this.localEngine?.currentTrack) {
+      this.playback = {
+        isPlaying: this.localEngine.isPlaying,
+        progressMs: this.localEngine.positionMs,
+        device: {
+          id: "local-spox",
+          name: this.localEngine.deviceName,
+          deviceType: "Computer",
+          isActive: true,
+          volumePercent: this.localEngine.volumePercent,
+        },
+        track: this.localEngine.currentTrack,
+      };
+    }
+
     this.devices = await getDevices().catch(() => this.devices);
     this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
   }
@@ -285,7 +316,6 @@ class SpotifyStore {
     this.localEngineBusy = true;
     try {
       this.localEngine = await startLocalEngine();
-      await this.refreshPlayback();
     } catch (err) {
       if (this.localEngine) {
         this.localEngine.lastError = String(err);
