@@ -8,7 +8,7 @@ use std::sync::Mutex;
 /// Public Discord Application ID for Spox (can be overridden via SPOX_DISCORD_APP_ID at build time).
 const DEFAULT_DISCORD_APP_ID: &str = match option_env!("SPOX_DISCORD_APP_ID") {
     Some(id) => id,
-    None => "1200000000000000000",
+    None => "1583620956705001607",
 };
 
 pub const SETTING_DISCORD_RPC: &str = "discord_rpc_enabled";
@@ -68,12 +68,16 @@ impl DiscordRpcManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_presence_ordered(
         &self,
         seq: u64,
         title: Option<&str>,
         artist: Option<&str>,
         album: Option<&str>,
+        cover_url: Option<&str>,
+        position_ms: Option<u64>,
+        duration_ms: Option<u64>,
         is_playing: bool,
     ) {
         if !self.is_enabled() || self.update_seq.load(Ordering::Acquire) != seq {
@@ -105,6 +109,18 @@ impl DiscordRpcManager {
             _ => "Spox ile dinliyor".to_string(),
         };
         let state_text = clamp_discord_field(&raw_state);
+        let album_tooltip = album
+            .filter(|a| !a.trim().is_empty())
+            .map(clamp_discord_field);
+
+        let now_sec = chrono::Utc::now().timestamp();
+        let timestamps = duration_ms.filter(|&d| d > 0).map(|dur_ms| {
+            let pos_sec = (position_ms.unwrap_or(0) / 1000) as i64;
+            let dur_sec = (dur_ms / 1000) as i64;
+            let start = now_sec - pos_sec;
+            let end = start + dur_sec;
+            activity::Timestamps::new().start(start).end(end)
+        });
 
         // Try existing connection, and on failure attempt one fresh reconnect.
         for attempt in 0..2 {
@@ -120,10 +136,22 @@ impl DiscordRpcManager {
                 return;
             };
 
-            let payload = activity::Activity::new()
+            let mut payload = activity::Activity::new()
                 .details(&track_title)
                 .state(&state_text)
                 .activity_type(activity::ActivityType::Listening);
+
+            if let Some(url) = cover_url.filter(|u| u.starts_with("https://")) {
+                let mut assets = activity::Assets::new().large_image(url);
+                if let Some(ref tip) = album_tooltip {
+                    assets = assets.large_text(tip);
+                }
+                payload = payload.assets(assets);
+            }
+
+            if let Some(ref ts) = timestamps {
+                payload = payload.timestamps(ts.clone());
+            }
 
             if client.set_activity(payload).is_ok() {
                 return;

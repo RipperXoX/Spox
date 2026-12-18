@@ -217,9 +217,11 @@
       class="flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] font-medium tracking-tight text-[#d8dce3] transition-colors hover:bg-white/[0.05]"
       title="Ana Sayfa"
     >
-      <span class="pointer-events-none flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.07] text-[#eceef2]">
-        <Icon name="music" size={13} />
-      </span>
+      <img
+        src="/spox-icon.png"
+        alt="Spox"
+        class="pointer-events-none h-6 w-6 rounded-lg object-cover"
+      />
       <span class="pointer-events-none">Spox</span>
     </button>
 

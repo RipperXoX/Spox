@@ -188,11 +188,15 @@
   // Sync active track & playback status to Windows SMTC / macOS Now Playing / Linux MPRIS
   // only when primitive metadata or play/pause state actually changes.
   $effect(() => {
+    const _rpc = discordRpcEnabled;
+    void _rpc;
+    const pos = untrack(() => spotifyStore.playback?.progressMs ?? null);
     void syncOsMedia({
       title: mediaTitle,
       artist: mediaArtist,
       album: mediaAlbum,
       coverUrl: mediaCover,
+      positionMs: pos,
       durationMs: mediaDuration,
       isPlaying: mediaPlaying,
     });

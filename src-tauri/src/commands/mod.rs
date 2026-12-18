@@ -210,12 +210,14 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn sync_os_media(
     state: State<'_, AppState>,
     title: Option<String>,
     artist: Option<String>,
     album: Option<String>,
     cover_url: Option<String>,
+    position_ms: Option<u64>,
     duration_ms: Option<u64>,
     is_playing: bool,
 ) {
@@ -237,6 +239,9 @@ pub fn sync_os_media(
                 title.as_deref(),
                 artist.as_deref(),
                 album.as_deref(),
+                cover_url.as_deref(),
+                position_ms,
+                duration_ms,
                 is_playing,
             );
         });
@@ -288,12 +293,17 @@ pub async fn set_discord_rpc_enabled(
                 let discord = Arc::clone(&state.discord);
                 let seq = discord.next_seq();
                 let artist = track.artists.join(", ");
+                let pos_ms = u64::from(local.position_ms);
+                let dur_ms = track.duration_ms;
                 tauri::async_runtime::spawn_blocking(move || {
                     discord.update_presence_ordered(
                         seq,
                         Some(&track.name),
                         Some(&artist),
                         Some(&track.album_name),
+                        track.album_image_url.as_deref(),
+                        Some(pos_ms),
+                        Some(dur_ms),
                         true,
                     );
                 });

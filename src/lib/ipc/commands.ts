@@ -479,6 +479,7 @@ export async function syncOsMedia(params: {
   artist: string | null;
   album: string | null;
   coverUrl: string | null;
+  positionMs?: number | null;
   durationMs: number | null;
   isPlaying: boolean;
 }): Promise<void> {
