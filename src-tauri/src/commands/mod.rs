@@ -191,13 +191,28 @@ pub async fn get_saved_shows(
     offset: Option<u32>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<PodcastShow>, String> {
+    let lim = limit.unwrap_or(30).clamp(1, 50);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("shows_v2:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<PodcastShow>>(&cache_key) {
+            return Ok(cached);
+        }
+    }
+
+    // Prefer internal SpClient collection paging (zero 429!).
+    if state.audio.is_running().await {
+        if let Ok(shows) = state.audio.fetch_spclient_saved_shows(lim as usize).await {
+            let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
+            return Ok(shows);
+        }
+    }
+
     state
         .spotify
-        .get_saved_shows(
-            limit.unwrap_or(30),
-            offset.unwrap_or(0),
-            force_refresh.unwrap_or(false),
-        )
+        .get_saved_shows(lim, off, force)
         .await
         .map_err(|e| e.to_string())
 }
@@ -210,14 +225,36 @@ pub async fn get_show_episodes(
     offset: Option<u32>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<PodcastEpisode>, String> {
+    let lim = limit.unwrap_or(30).clamp(1, 40);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("show_episodes_v2:{show_id}:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<PodcastEpisode>>(&cache_key) {
+            if !cached.is_empty() {
+                return Ok(cached);
+            }
+        }
+    }
+
+    // Prefer internal SpClient Show::get + batched EPISODE_V4 (zero 429!).
+    if state.audio.is_running().await {
+        if let Ok(eps) = state
+            .audio
+            .fetch_spclient_show_episodes(&show_id, lim as usize, off as usize)
+            .await
+        {
+            if !eps.is_empty() {
+                let _ = state.cache.set_cached_json(&cache_key, &eps, 600);
+                return Ok(eps);
+            }
+        }
+    }
+
     state
         .spotify
-        .get_show_episodes(
-            &show_id,
-            limit.unwrap_or(30),
-            offset.unwrap_or(0),
-            force_refresh.unwrap_or(false),
-        )
+        .get_show_episodes(&show_id, lim, off, force)
         .await
         .map_err(|e| e.to_string())
 }
@@ -327,6 +364,70 @@ pub async fn add_track_to_playlist(
     state
         .spotify
         .add_track_to_playlist(&playlist_id, &track_uri)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn remove_track_from_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    track_uri: String,
+) -> Result<(), String> {
+    state
+        .spotify
+        .remove_track_from_playlist(&playlist_id, &track_uri)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_playlist(
+    state: State<'_, AppState>,
+    name: String,
+    description: Option<String>,
+    is_public: Option<bool>,
+) -> Result<PlaylistSummary, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Çalma listesi adı boş olamaz".to_string());
+    }
+    let user_id = if let Some(sess) = state.audio.session().await {
+        sess.username()
+    } else {
+        state
+            .spotify
+            .get_current_user(false)
+            .await
+            .map_err(|e| e.to_string())?
+            .id
+    };
+    state
+        .spotify
+        .create_playlist(
+            &user_id,
+            trimmed,
+            description.as_deref().unwrap_or(""),
+            is_public.unwrap_or(false),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_playlist_details(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    name: String,
+    description: Option<String>,
+) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Çalma listesi adı boş olamaz".to_string());
+    }
+    state
+        .spotify
+        .update_playlist_details(&playlist_id, trimmed, description.as_deref().unwrap_or(""))
         .await
         .map_err(|e| e.to_string())
 }

@@ -9,10 +9,16 @@
   type SearchFilter = "all" | "tracks" | "artists" | "albums" | "playlists";
   const HISTORY_KEY = "spox:search-history:v1";
 
-  let query = $state("");
+  let query = $state(spotifyStore.searchQuery);
   let filter = $state<SearchFilter>("all");
   let history = $state<string[]>(loadHistory());
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  $effect(() => {
+    if (spotifyStore.searchQuery !== query) {
+      query = spotifyStore.searchQuery;
+    }
+  });
 
   const filters: { id: SearchFilter; label: string }[] = [
     { id: "all", label: "Tümü" },

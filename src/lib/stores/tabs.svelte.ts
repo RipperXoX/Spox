@@ -104,7 +104,11 @@ class TabsStore {
     this.persist();
   }
 
-  openPlaylistTab(playlist: { id: string; uri: string; name: string; ownerName?: string }, inSplit = false) {
+  openPlaylistTab(
+    playlist: { id: string; uri: string; name: string; ownerName?: string },
+    options?: boolean | { inSplit?: boolean; background?: boolean }
+  ) {
+    const opts = typeof options === "boolean" ? { inSplit: options } : (options ?? {});
     const id = `playlist:${playlist.id}`;
     if (!this.tabs.some((t) => t.id === id)) {
       this.tabs.push({
@@ -116,12 +120,20 @@ class TabsStore {
         subtitle: playlist.ownerName,
       });
     }
-    if (inSplit && id !== this.activeTabId) {
+    if (opts.inSplit && id !== this.activeTabId) {
       this.splitTabId = id;
-    } else {
+    } else if (!opts.background) {
       this.activeTabId = id;
     }
     this.persist();
+  }
+
+  renamePlaylistTab(playlistId: string, nextTitle: string) {
+    const tab = this.tabs.find((t) => t.id === `playlist:${playlistId}`);
+    if (tab) {
+      tab.title = nextTitle;
+      this.persist();
+    }
   }
 
   openArtistTab(artist: { id?: string; uri: string; name: string }) {

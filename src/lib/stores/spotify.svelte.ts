@@ -3,6 +3,7 @@ import {
   addToQueue,
   addTrackToPlaylist,
   clearCache,
+  createPlaylist,
   getAuthStatus,
   getCacheStats,
   getCurrentUser,
@@ -20,6 +21,7 @@ import {
   playSpotify,
   previousTrack,
   removeSavedTrack,
+  removeTrackFromPlaylist,
   saveTrack,
   searchSpotify,
   seekLocal,
@@ -29,6 +31,7 @@ import {
   startLocalEngine,
   stopLocalEngine,
   transferPlayback,
+  updatePlaylistDetails,
   type AuthStatus,
   type CacheStats,
   type LocalEngineStatus,
@@ -62,6 +65,7 @@ class SpotifyStore {
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
 
+  searchQuery = $state("");
   searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [] });
   devices = $state<SpotifyDevice[]>([]);
   playback = $state<PlaybackState | null>(null);
@@ -340,6 +344,7 @@ class SpotifyStore {
   }
 
   async search(query: string) {
+    this.searchQuery = query;
     const trimmed = query.trim();
     if (!trimmed) {
       this.searchResults = { tracks: [], playlists: [], artists: [], albums: [] };
@@ -518,6 +523,35 @@ class SpotifyStore {
     } catch (err) {
       this.errorMessage = String(err);
     }
+  }
+
+  async removeFromPlaylist(playlistId: string, track: TrackItem) {
+    try {
+      await removeTrackFromPlaylist(playlistId, track.uri);
+      const existing = this.playlistTracks[playlistId] ?? [];
+      this.playlistTracks = {
+        ...this.playlistTracks,
+        [playlistId]: existing.filter((t) => t.uri !== track.uri),
+      };
+      this.showToast(`Listeden çıkarıldı: ${track.name}`);
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+  }
+
+  async createUserPlaylist(name: string, description: string, isPublic: boolean) {
+    const created = await createPlaylist(name, description, isPublic);
+    this.playlists = [created, ...this.playlists];
+    this.showToast(`"${created.name}" oluşturuldu`);
+    return created;
+  }
+
+  async editUserPlaylist(playlistId: string, name: string, description: string) {
+    await updatePlaylistDetails(playlistId, name, description);
+    this.playlists = this.playlists.map((p) =>
+      p.id === playlistId ? { ...p, name, description } : p
+    );
+    this.showToast("Çalma listesi güncellendi");
   }
 
   async selectDevice(deviceId: string) {

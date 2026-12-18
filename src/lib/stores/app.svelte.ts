@@ -12,6 +12,8 @@ interface PersistedSettings {
   theme: ThemeMode;
   ecoMode: boolean;
   ambientTintEnabled: boolean;
+  sidebarWidth: number;
+  splitWidth: number;
 }
 
 function loadSettings(): Partial<PersistedSettings> {
@@ -36,6 +38,8 @@ class AppSettingsStore {
   theme = $state<ThemeMode>("dark");
   ecoMode = $state(false);
   ambientTintEnabled = $state(true);
+  sidebarWidth = $state(228);
+  splitWidth = $state(320);
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
   isPlaying = $state(false);
@@ -57,6 +61,12 @@ class AppSettingsStore {
     if (typeof saved.ambientTintEnabled === "boolean") {
       this.ambientTintEnabled = saved.ambientTintEnabled;
     }
+    if (typeof saved.sidebarWidth === "number") {
+      this.sidebarWidth = Math.max(170, Math.min(360, saved.sidebarWidth));
+    }
+    if (typeof saved.splitWidth === "number") {
+      this.splitWidth = Math.max(250, Math.min(520, saved.splitWidth));
+    }
     applyThemeClass(this.theme);
   }
 
@@ -69,11 +79,23 @@ class AppSettingsStore {
         theme: this.theme,
         ecoMode: this.ecoMode,
         ambientTintEnabled: this.ambientTintEnabled,
+        sidebarWidth: this.sidebarWidth,
+        splitWidth: this.splitWidth,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
     } catch {
       // ignore storage quota errors
     }
+  }
+
+  setSidebarWidth(px: number) {
+    this.sidebarWidth = Math.max(170, Math.min(360, Math.round(px)));
+    this.persist();
+  }
+
+  setSplitWidth(px: number) {
+    this.splitWidth = Math.max(250, Math.min(520, Math.round(px)));
+    this.persist();
   }
 
   setLayout(profile: LayoutProfile) {

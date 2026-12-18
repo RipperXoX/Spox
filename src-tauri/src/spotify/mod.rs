@@ -547,6 +547,55 @@ impl SpotifyClient {
         self.send_command(Method::POST, &path, Some(body)).await
     }
 
+    pub async fn remove_track_from_playlist(
+        &self,
+        playlist_id: &str,
+        track_uri: &str,
+    ) -> Result<(), SpotifyError> {
+        let path = format!("/playlists/{playlist_id}/tracks");
+        let body = serde_json::json!({ "tracks": [{ "uri": track_uri }] });
+        self.send_command(Method::DELETE, &path, Some(body)).await
+    }
+
+    pub async fn create_playlist(
+        &self,
+        user_id: &str,
+        name: &str,
+        description: &str,
+        is_public: bool,
+    ) -> Result<PlaylistSummary, SpotifyError> {
+        self.check_cooldown().await?;
+        let token = self.auth.get_valid_access_token().await?;
+        let body = serde_json::json!({
+            "name": name,
+            "description": description,
+            "public": is_public
+        });
+        let resp = self
+            .http
+            .post(format!("{API_BASE}/users/{user_id}/playlists"))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .await?;
+        let raw: RawPlaylist = parse_response(resp).await?;
+        Ok(raw.into_summary())
+    }
+
+    pub async fn update_playlist_details(
+        &self,
+        playlist_id: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<(), SpotifyError> {
+        let path = format!("/playlists/{playlist_id}");
+        let body = serde_json::json!({
+            "name": name,
+            "description": description
+        });
+        self.send_command(Method::PUT, &path, Some(body)).await
+    }
+
     pub async fn set_shuffle(&self, state: bool) -> Result<(), SpotifyError> {
         let path = format!("/me/player/shuffle?state={state}");
         self.send_command(Method::PUT, &path, None).await

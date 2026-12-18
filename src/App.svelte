@@ -12,6 +12,7 @@
   import SearchView from "./lib/components/SearchView.svelte";
   import ArtistView from "./lib/components/ArtistView.svelte";
   import AlbumView from "./lib/components/AlbumView.svelte";
+  import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
@@ -25,6 +26,7 @@
     listenMediaKeys,
     listenPowerChanges,
     playSpotify,
+    saveSpotifyClientId,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
     setShuffle,
@@ -39,6 +41,18 @@
   let rightPaneMode = $state<"lyrics" | "queue">("lyrics");
   let devicesPanelOpen = $state(false);
   let lastTintUrl = $state<string | null>(null);
+  let playlistModalOpen = $state(false);
+  let playlistModalMode = $state<"create" | "edit">("create");
+  let editingPlaylistId = $state<string | null>(null);
+  let editingInitialName = $state("");
+  let editingInitialDesc = $state("");
+  let settingsClientId = $state("");
+
+  $effect(() => {
+    if (!settingsClientId && spotifyStore.authStatus?.customClientId) {
+      settingsClientId = spotifyStore.authStatus.customClientId;
+    }
+  });
 
   const mainAmbientStyle = $derived.by(() => {
     if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
@@ -221,6 +235,71 @@
     await setDiscordRpcEnabled(next);
   }
 
+  function openCreatePlaylistModal() {
+    playlistModalMode = "create";
+    editingPlaylistId = null;
+    editingInitialName = "";
+    editingInitialDesc = "";
+    playlistModalOpen = true;
+  }
+
+  function openEditPlaylistModal(pid: string, name: string, description: string) {
+    playlistModalMode = "edit";
+    editingPlaylistId = pid;
+    editingInitialName = name;
+    editingInitialDesc = description;
+    playlistModalOpen = true;
+  }
+
+  async function handlePlaylistModalSubmit(data: {
+    name: string;
+    description: string;
+    isPublic: boolean;
+  }) {
+    if (playlistModalMode === "create") {
+      const created = await spotifyStore.createUserPlaylist(data.name, data.description, data.isPublic);
+      tabsStore.openPlaylistTab(created);
+    } else if (editingPlaylistId) {
+      await spotifyStore.editUserPlaylist(editingPlaylistId, data.name, data.description);
+      tabsStore.renamePlaylistTab(editingPlaylistId, data.name);
+    }
+  }
+
+  async function handleSaveCustomClientId() {
+    await saveSpotifyClientId(settingsClientId.trim());
+    spotifyStore.showToast(
+      settingsClientId.trim()
+        ? "Özel Client ID kaydedildi (yeniden girişte aktif olur)"
+        : "Varsayılan girişe dönüldü"
+    );
+  }
+
+  function startSidebarResize(e: MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = appState.sidebarWidth;
+    const onMove = (ev: MouseEvent) => appState.setSidebarWidth(startW + (ev.clientX - startX));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  function startSplitResize(e: MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = appState.splitWidth;
+    const onMove = (ev: MouseEvent) => appState.setSplitWidth(startW - (ev.clientX - startX));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
   function formatTotalDuration(tracks: { durationMs: number }[]): string {
     const totalMins = Math.round(tracks.reduce((acc, t) => acc + t.durationMs, 0) / 60000);
     if (totalMins <= 0) return "";
@@ -287,13 +366,13 @@
     {@render playerBar()}
   {/if}
 
-  <div class="flex flex-1 gap-2 overflow-hidden px-2 pb-2">
+  <div class="flex flex-1 overflow-hidden px-2 pb-2">
     {#if appState.layout !== "zen"}
       <aside
-        class="flex shrink-0 flex-col rounded-2xl bg-[#16171b] p-2.5 transition-all duration-150 {appState.layout ===
-        'compact'
+        style={appState.layout === "compact" ? "" : `width: ${appState.sidebarWidth}px;`}
+        class="flex shrink-0 flex-col rounded-2xl bg-[#16171b] p-2.5 {appState.layout === 'compact'
           ? 'w-14 items-center'
-          : 'w-56'}"
+          : ''}"
       >
         <nav class="flex w-full flex-col gap-0.5">
           {#each tabsStore.tabs.filter((t) => t.kind !== "playlist" && t.kind !== "artist" && t.kind !== "album" && t.kind !== "lyrics" && t.kind !== "settings" && t.kind !== "podcasts") as tab (tab.id)}
@@ -352,8 +431,16 @@
 
         {#if spotifyStore.isAuthenticated && appState.layout !== "compact"}
           <div class="mt-5 mb-2 flex items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
-            <span>Çalma Listeleri</span>
-            <span class="tabular-nums">{spotifyStore.playlists.length}</span>
+            <span>Çalma Listeleri ({spotifyStore.playlists.length})</span>
+            <button
+              type="button"
+              onclick={openCreatePlaylistModal}
+              class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
+              title="Yeni çalma listesi oluştur"
+              aria-label="Yeni çalma listesi oluştur"
+            >
+              <Icon name="plus" size={12} />
+            </button>
           </div>
 
           <div class="flex-1 space-y-0.5 overflow-y-auto pr-0.5">
@@ -361,11 +448,18 @@
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
               <button
                 type="button"
-                onclick={() => tabsStore.openPlaylistTab(pl)}
+                onclick={(e) =>
+                  tabsStore.openPlaylistTab(pl, { background: e.ctrlKey || e.metaKey })}
+                onauxclick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    tabsStore.openPlaylistTab(pl, { background: true });
+                  }
+                }}
                 class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[12.5px] transition-colors {active
                   ? 'bg-white/[0.08] text-[#eceef2]'
                   : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
-                title={`${pl.name} (${pl.trackCount} parça)`}
+                title={`${pl.name} (${pl.trackCount} parça) • Orta tık: arka planda aç`}
               >
                 <PlaylistCover
                   imageUrl={pl.imageUrl}
@@ -399,9 +493,21 @@
           </div>
         {/if}
       </aside>
+
+      {#if appState.layout !== "compact"}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          onmousedown={startSidebarResize}
+          class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
+          title="Kenar çubuğunu boyutlandır"
+        ></div>
+      {:else}
+        <div class="w-2 shrink-0"></div>
+      {/if}
     {/if}
 
-    <main class="flex flex-1 gap-2 overflow-hidden">
+    <main class="flex min-w-0 flex-1 overflow-hidden">
       <section
         class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
         style={mainAmbientStyle}
@@ -511,6 +617,18 @@
                 </button>
                 <button
                   type="button"
+                  onclick={() =>
+                    openEditPlaylistModal(
+                      pid,
+                      tabsStore.activeTab?.title ?? "",
+                      plSummary?.description ?? ""
+                    )}
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <span>Düzenle</span>
+                </button>
+                <button
+                  type="button"
                   onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                 >
@@ -523,6 +641,7 @@
           <TrackList
             tracks={plTracks}
             contextUri={tabsStore.activeTab.playlistUri}
+            playlistId={pid}
             showFilter={true}
             hasMore={Boolean(plMeta?.hasMore)}
             loadingMore={Boolean(plMeta?.loadingMore)}
@@ -662,6 +781,30 @@
               </div>
 
               <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                <div class="min-w-0 flex-1">
+                  <div class="text-[13px] text-[#eceef2]">Özel Spotify Client ID (İsteğe Bağlı)</div>
+                  <div class="text-[11.5px] text-[#787d89]">
+                    Liste düzenleme ve Web API işlemleri için kendi ücretsiz Spotify App ID'ni girebilirsin.
+                  </div>
+                  <div class="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      bind:value={settingsClientId}
+                      placeholder="Boş bırakırsan yerleşik ID kullanılır"
+                      class="w-full rounded-lg bg-[#111214] px-2.5 py-1.5 text-xs text-[#eceef2] placeholder-[#585d68] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
+                    />
+                    <button
+                      type="button"
+                      onclick={handleSaveCustomClientId}
+                      class="shrink-0 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] hover:bg-white/[0.12]"
+                    >
+                      Kaydet
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-4 px-4 py-3.5">
                 <div>
                   <div class="text-[13px] text-[#eceef2]">Yerel Önbellek (SQLite + 250 MB LRU Kapak)</div>
                   <div class="text-[11.5px] text-[#787d89]">
@@ -798,7 +941,17 @@
 
       {#if tabsStore.splitTab}
         {@const split = tabsStore.splitTab}
-        <section class="flex min-h-0 w-80 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5">
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          onmousedown={startSplitResize}
+          class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
+          title="Yan paneli boyutlandır"
+        ></div>
+        <section
+          style="width: {appState.splitWidth}px;"
+          class="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
+        >
           <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
             {#if split.kind === "lyrics"}
               <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5">
@@ -863,6 +1016,15 @@
 </div>
 
 <CommandPalette />
+
+<PlaylistModal
+  open={playlistModalOpen}
+  mode={playlistModalMode}
+  initialName={editingInitialName}
+  initialDescription={editingInitialDesc}
+  onClose={() => (playlistModalOpen = false)}
+  onSubmit={handlePlaylistModalSubmit}
+/>
 
 {#if spotifyStore.toastMessage}
   <div

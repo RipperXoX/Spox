@@ -10,6 +10,7 @@
   interface Props {
     tracks: TrackItem[];
     contextUri?: string;
+    playlistId?: string;
     emptyText?: string;
     compactMode?: boolean;
     showFilter?: boolean;
@@ -21,6 +22,7 @@
   let {
     tracks,
     contextUri,
+    playlistId,
     emptyText = "Bu listede henüz parça yok.",
     compactMode = false,
     showFilter = false,
@@ -442,6 +444,20 @@
             </button>
           {/each}
         </div>
+      {/if}
+
+      {#if playlistId}
+        <button
+          type="button"
+          onclick={() => {
+            if (playlistId) void spotifyStore.removeFromPlaylist(playlistId, activeMenuTrack);
+            closeMenu();
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-red-300/90 hover:bg-red-500/10"
+        >
+          <Icon name="close" size={13} />
+          <span>Bu Listeden Çıkar</span>
+        </button>
       {/if}
 
       {#if activeMenuTrack.artistUris?.[0]}

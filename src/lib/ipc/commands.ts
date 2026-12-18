@@ -599,3 +599,25 @@ export async function addTrackToPlaylist(playlistId: string, trackUri: string): 
   if (!isTauriRuntime()) return;
   return invoke("add_track_to_playlist", { playlistId, trackUri });
 }
+
+export async function removeTrackFromPlaylist(playlistId: string, trackUri: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_track_from_playlist", { playlistId, trackUri });
+}
+
+export async function createPlaylist(
+  name: string,
+  description = "",
+  isPublic = false
+): Promise<PlaylistSummary> {
+  return invoke<PlaylistSummary>("create_playlist", { name, description, isPublic });
+}
+
+export async function updatePlaylistDetails(
+  playlistId: string,
+  name: string,
+  description = ""
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("update_playlist_details", { playlistId, name, description });
+}

@@ -6,7 +6,7 @@ pub mod eq;
 use crate::audio::eq::{EqConfig, EqSink, SharedEqState};
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary,
-    SearchResults, SpotifyUser, TrackItem,
+    PodcastEpisode, PodcastShow, SearchResults, SpotifyUser, TrackItem,
 };
 use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
 use librespot_core::authentication::Credentials;
@@ -16,8 +16,8 @@ use librespot_core::spotify_id::SpotifyId;
 use librespot_core::{Session, SessionConfig, SpotifyUri};
 use librespot_metadata::audio::{AudioItem, UniqueFields};
 use librespot_metadata::{
-    Album as MetaAlbum, Artist as MetaArtist, Metadata, Playlist as MetaPlaylist,
-    Track as MetaTrack,
+    Album as MetaAlbum, Artist as MetaArtist, Episode as MetaEpisode, Metadata,
+    Playlist as MetaPlaylist, Show as MetaShow, Track as MetaTrack,
 };
 use librespot_playback::audio_backend;
 use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
@@ -25,7 +25,9 @@ use librespot_playback::mixer::{self, MixerConfig};
 use librespot_playback::player::{Player, PlayerEvent};
 use librespot_protocol::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
 use librespot_protocol::extension_kind::ExtensionKind;
-use librespot_protocol::metadata::{Album as ProtoAlbum, Track as ProtoTrack};
+use librespot_protocol::metadata::{
+    Album as ProtoAlbum, Episode as ProtoEpisode, Show as ProtoShow, Track as ProtoTrack,
+};
 use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::{EnumOrUnknown, Message};
 use serde::{Deserialize, Serialize};
@@ -935,6 +937,246 @@ impl LocalAudioEngine {
             tracks,
         })
     }
+
+    /// Fetches the user's followed podcast shows via internal SpClient (zero 429!).
+    pub async fn fetch_spclient_saved_shows(&self, limit: usize) -> Result<Vec<PodcastShow>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+
+        let body = serde_json::json!({
+            "username": username,
+            "set": "show",
+            "pagination_token": "",
+            "limit": limit.clamp(1, 50)
+        })
+        .to_string();
+
+        let bytes = session
+            .spclient()
+            .request_as_json(&http::Method::POST, "/collection/v2/paging", None, Some(&body))
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+
+        let show_uris: Vec<SpotifyUri> = json
+            .get("items")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let uri_str = item.get("uri").and_then(|u| u.as_str()).or_else(|| {
+                            item.get("identifier")
+                                .and_then(|id| id.as_str())
+                        })?;
+                        let full_uri = if uri_str.starts_with("spotify:show:") {
+                            uri_str.to_string()
+                        } else {
+                            format!("spotify:show:{uri_str}")
+                        };
+                        SpotifyUri::from_uri(&full_uri).ok()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if show_uris.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        Ok(fetch_shows_batch(&session, show_uris).await)
+    }
+
+    /// Fetches a podcast show's episodes via internal SpClient `Show::get` + batched `EPISODE_V4` (zero 429!).
+    pub async fn fetch_spclient_show_episodes(
+        &self,
+        show_id: &str,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<PodcastEpisode>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let uri = if show_id.starts_with("spotify:show:") {
+            SpotifyUri::from_uri(show_id).map_err(|e| e.to_string())?
+        } else {
+            let sid = SpotifyId::from_base62(show_id).map_err(|e| e.to_string())?;
+            SpotifyUri::Show { id: sid }
+        };
+
+        let show = MetaShow::get(&session, &uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let ep_uris: Vec<SpotifyUri> = show
+            .episodes
+            .iter()
+            .skip(offset)
+            .take(limit.clamp(1, 40))
+            .cloned()
+            .collect();
+
+        Ok(fetch_episodes_batch(&session, ep_uris).await)
+    }
+}
+
+async fn fetch_shows_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<PodcastShow> {
+    let mut resolved = std::collections::HashMap::with_capacity(uris.len());
+    for chunk in uris.chunks(30) {
+        let entity_request: Vec<EntityRequest> = chunk
+            .iter()
+            .filter_map(|u| {
+                Some(EntityRequest {
+                    entity_uri: u.to_uri().ok()?,
+                    query: vec![ExtensionQuery {
+                        extension_kind: EnumOrUnknown::new(ExtensionKind::SHOW_V4),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            })
+            .collect();
+        if entity_request.is_empty() {
+            continue;
+        }
+        let req = BatchedEntityRequest {
+            entity_request,
+            ..Default::default()
+        };
+        if let Ok(res) = session.spclient().get_extended_metadata(req).await {
+            for ext in res.extended_metadata {
+                for data in ext.extension_data {
+                    let entity_uri = data.entity_uri;
+                    if let Some(any) = data.extension_data.into_option() {
+                        if let Ok(proto) = ProtoShow::parse_from_bytes(&any.value) {
+                            if let Ok(show) = MetaShow::try_from(&proto) {
+                                let uri_str = if !entity_uri.is_empty() {
+                                    entity_uri
+                                } else {
+                                    show.id.to_uri().unwrap_or_default()
+                                };
+                                let id_str =
+                                    uri_str.rsplit(':').next().unwrap_or(&uri_str).to_string();
+                                let image_url = show
+                                    .covers
+                                    .iter()
+                                    .min_by_key(|img| img.width)
+                                    .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+                                if !uri_str.is_empty() {
+                                    resolved.insert(
+                                        uri_str.clone(),
+                                        PodcastShow {
+                                            id: id_str,
+                                            uri: uri_str,
+                                            name: show.name,
+                                            publisher: show.publisher,
+                                            description: show.description,
+                                            total_episodes: show.episodes.len() as u32,
+                                            image_url,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(uris.len());
+    for uri in uris {
+        if let Ok(key) = uri.to_uri() {
+            if let Some(s) = resolved.remove(&key) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+async fn fetch_episodes_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<PodcastEpisode> {
+    let mut resolved = std::collections::HashMap::with_capacity(uris.len());
+    for chunk in uris.chunks(30) {
+        let entity_request: Vec<EntityRequest> = chunk
+            .iter()
+            .filter_map(|u| {
+                Some(EntityRequest {
+                    entity_uri: u.to_uri().ok()?,
+                    query: vec![ExtensionQuery {
+                        extension_kind: EnumOrUnknown::new(ExtensionKind::EPISODE_V4),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            })
+            .collect();
+        if entity_request.is_empty() {
+            continue;
+        }
+        let req = BatchedEntityRequest {
+            entity_request,
+            ..Default::default()
+        };
+        if let Ok(res) = session.spclient().get_extended_metadata(req).await {
+            for ext in res.extended_metadata {
+                for data in ext.extension_data {
+                    let entity_uri = data.entity_uri;
+                    if let Some(any) = data.extension_data.into_option() {
+                        if let Ok(proto) = ProtoEpisode::parse_from_bytes(&any.value) {
+                            if let Ok(ep) = MetaEpisode::try_from(&proto) {
+                                let uri_str = if !entity_uri.is_empty() {
+                                    entity_uri
+                                } else {
+                                    ep.id.to_uri().unwrap_or_default()
+                                };
+                                let id_str =
+                                    uri_str.rsplit(':').next().unwrap_or(&uri_str).to_string();
+                                let image_url = ep
+                                    .covers
+                                    .iter()
+                                    .min_by_key(|img| img.width)
+                                    .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+                                let dt = ep.publish_time.as_utc();
+                                let release_date =
+                                    format!("{:04}-{:02}-{:02}", dt.year(), u8::from(dt.month()), dt.day());
+                                if !uri_str.is_empty() {
+                                    resolved.insert(
+                                        uri_str.clone(),
+                                        PodcastEpisode {
+                                            id: id_str,
+                                            uri: uri_str,
+                                            name: ep.name,
+                                            description: ep.description,
+                                            release_date,
+                                            duration_ms: ep.duration.max(0) as u64,
+                                            image_url,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(uris.len());
+    for uri in uris {
+        if let Ok(key) = uri.to_uri() {
+            if let Some(ep) = resolved.remove(&key) {
+                out.push(ep);
+            }
+        }
+    }
+    out
 }
 
 async fn fetch_album_summaries_batch(

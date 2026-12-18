@@ -132,6 +132,9 @@ pub fn run() {
             commands::save_track,
             commands::remove_saved_track,
             commands::add_track_to_playlist,
+            commands::remove_track_from_playlist,
+            commands::create_playlist,
+            commands::update_playlist_details,
             commands::get_global_shortcuts,
             commands::set_global_shortcuts,
         ])

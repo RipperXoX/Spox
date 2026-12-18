@@ -3,15 +3,32 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import { spotifyStore } from "../stores/spotify.svelte";
   import { isTauriRuntime } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
   let draggingId = $state<string | null>(null);
   let dragOverId = $state<string | null>(null);
   let isMaximized = $state(false);
+  let searchInputEl = $state<HTMLInputElement | null>(null);
+  let topSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   onMount(() => {
-    if (!isTauriRuntime()) return;
+    const onGlobalSlash = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
+      if (e.key === "/" && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputEl?.focus();
+        searchInputEl?.select();
+      }
+    };
+    window.addEventListener("keydown", onGlobalSlash);
+
+    if (!isTauriRuntime()) {
+      return () => window.removeEventListener("keydown", onGlobalSlash);
+    }
     const win = getCurrentWindow();
     void win.isMaximized().then((m) => (isMaximized = m));
     let unlisten: (() => void) | null = null;
@@ -22,8 +39,36 @@
       .then((fn) => {
         unlisten = fn;
       });
-    return () => unlisten?.();
+    return () => {
+      window.removeEventListener("keydown", onGlobalSlash);
+      unlisten?.();
+    };
   });
+
+  function handleTopSearchInput(val: string) {
+    spotifyStore.searchQuery = val;
+    if (topSearchTimer) clearTimeout(topSearchTimer);
+    const trimmed = val.trim();
+    if (!trimmed) {
+      void spotifyStore.search("");
+      return;
+    }
+    if (trimmed.length < 2) return;
+    topSearchTimer = setTimeout(() => {
+      tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+      void spotifyStore.search(trimmed);
+    }, 280);
+  }
+
+  function handleTopSearchSubmit(e: SubmitEvent) {
+    e.preventDefault();
+    if (topSearchTimer) clearTimeout(topSearchTimer);
+    const trimmed = spotifyStore.searchQuery.trim();
+    tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+    if (trimmed) {
+      void spotifyStore.search(trimmed);
+    }
+  }
 
   function addQuickTab() {
     tabsStore.openTab({
@@ -160,7 +205,34 @@
     class="h-full min-w-8 flex-1"
   ></div>
 
-  <div class="flex shrink-0 items-center gap-1 pr-2">
+  <div class="flex shrink-0 items-center gap-1.5 pr-2">
+    {#if spotifyStore.isAuthenticated}
+      <form
+        onsubmit={handleTopSearchSubmit}
+        class="flex h-7 w-40 items-center gap-1.5 rounded-lg bg-white/[0.045] px-2.5 ring-1 ring-white/[0.06] transition-[width] duration-150 focus-within:w-56 focus-within:ring-white/[0.16]"
+      >
+        <Icon name="search" size={12} class="shrink-0 text-[#787d89]" />
+        <input
+          bind:this={searchInputEl}
+          type="text"
+          value={spotifyStore.searchQuery}
+          oninput={(e) => handleTopSearchInput((e.currentTarget as HTMLInputElement).value)}
+          placeholder="Şarkı ara... (/)"
+          class="w-full bg-transparent text-[11.5px] text-[#eceef2] placeholder-[#686d78] outline-none"
+        />
+        {#if spotifyStore.searchQuery}
+          <button
+            type="button"
+            onclick={() => handleTopSearchInput("")}
+            class="text-[#787d89] hover:text-white"
+            aria-label="Aramayı temizle"
+          >
+            <Icon name="close" size={11} />
+          </button>
+        {/if}
+      </form>
+    {/if}
+
     <button
       type="button"
       onclick={() => tabsStore.toggleSplit()}
