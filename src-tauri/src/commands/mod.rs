@@ -447,13 +447,36 @@ pub async fn get_liked_tracks(
     offset: Option<u32>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<TrackItem>, String> {
+    let lim = limit.unwrap_or(50).clamp(1, 100);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("liked_v2:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<TrackItem>>(&cache_key) {
+            if !cached.is_empty() {
+                return Ok(cached);
+            }
+        }
+    }
+
+    // Prefer internal SpClient context-resolve (`spotify:user:<me>:collection`) — zero 429!
+    if state.audio.is_running().await {
+        if let Ok(tracks) = state
+            .audio
+            .fetch_spclient_liked_tracks(lim as usize, off as usize)
+            .await
+        {
+            if !tracks.is_empty() {
+                let _ = state.cache.set_cached_json(&cache_key, &tracks, 300);
+                return Ok(tracks);
+            }
+        }
+    }
+
     state
         .spotify
-        .get_liked_tracks(
-            limit.unwrap_or(50),
-            offset.unwrap_or(0),
-            force_refresh.unwrap_or(false),
-        )
+        .get_liked_tracks(lim, off, force)
         .await
         .map_err(|e| e.to_string())
 }

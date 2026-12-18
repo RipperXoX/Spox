@@ -555,7 +555,39 @@ impl LocalAudioEngine {
         Ok(tracks)
     }
 
-    /// Zero-429 internal SpClient catalog search (tracks, artists, albums, playlists).
+    /// Fetches the user's Liked Songs via internal SpClient context-resolve (zero 429!).
+    pub async fn fetch_spclient_liked_tracks(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<TrackItem>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        let uri = format!("spotify:user:{username}:collection");
+
+        let ctx = session
+            .spclient()
+            .get_context(&uri)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let track_uris: Vec<SpotifyUri> = ctx
+            .pages
+            .iter()
+            .flat_map(|p| p.tracks.iter())
+            .filter_map(|t| SpotifyUri::from_uri(t.uri()).ok())
+            .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+            .skip(offset)
+            .take(limit.clamp(1, 100))
+            .collect();
+
+        resolve_tracks_batch(&session, track_uris).await
+    }
+
+    /// Zero-429 internal SpClient catalog search via context-resolve (`spotify:search:<q>`).
     pub async fn search_spclient(
         &self,
         query: &str,
@@ -571,8 +603,36 @@ impl LocalAudioEngine {
             return Ok(SearchResults::default());
         }
 
-        let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
         let limit = limit.clamp(1, 30);
+
+        // Primary: official librespot-supported `context-resolve/v1/spotify:search:<query+words>` (zero 429!)
+        let encoded_words: String = trimmed
+            .split_whitespace()
+            .map(|word| {
+                url::form_urlencoded::byte_serialize(word.as_bytes()).collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("+");
+        let search_uri = format!("spotify:search:{encoded_words}");
+
+        if let Ok(ctx) = session.spclient().get_context(&search_uri).await {
+            let track_uris: Vec<SpotifyUri> = ctx
+                .pages
+                .iter()
+                .flat_map(|p| p.tracks.iter())
+                .filter_map(|t| SpotifyUri::from_uri(t.uri()).ok())
+                .filter(|u| matches!(u, SpotifyUri::Track { .. }))
+                .take(limit)
+                .collect();
+
+            if !track_uris.is_empty() {
+                let raw_tracks = fetch_meta_tracks_batch(&session, track_uris).await;
+                return Ok(build_search_results_from_meta_tracks(raw_tracks));
+            }
+        }
+
+        // Secondary fallback: SpClient searchview endpoint.
+        let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
         let endpoint = format!(
             "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
         );
@@ -587,6 +647,98 @@ impl LocalAudioEngine {
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
 
         Ok(parse_spclient_search(&json))
+    }
+}
+
+async fn fetch_meta_tracks_batch(session: &Session, uris: Vec<SpotifyUri>) -> Vec<MetaTrack> {
+    let sem = Arc::new(Semaphore::new(8));
+    let mut handles = Vec::with_capacity(uris.len());
+    for uri in uris {
+        let sess = session.clone();
+        let permit_sem = Arc::clone(&sem);
+        handles.push(tokio::spawn(async move {
+            let _permit = permit_sem.acquire().await.ok()?;
+            MetaTrack::get(&sess, &uri).await.ok()
+        }));
+    }
+
+    let mut out = Vec::new();
+    for handle in handles {
+        if let Ok(Some(t)) = handle.await {
+            out.push(t);
+        }
+    }
+    out
+}
+
+async fn resolve_tracks_batch(
+    session: &Session,
+    uris: Vec<SpotifyUri>,
+) -> Result<Vec<TrackItem>, String> {
+    let raw = fetch_meta_tracks_batch(session, uris).await;
+    Ok(raw.into_iter().map(meta_track_to_item).collect())
+}
+
+fn build_search_results_from_meta_tracks(raw_tracks: Vec<MetaTrack>) -> SearchResults {
+    let mut tracks = Vec::with_capacity(raw_tracks.len());
+    let mut artists = Vec::new();
+    let mut albums = Vec::new();
+    let mut seen_artists = std::collections::HashSet::new();
+    let mut seen_albums = std::collections::HashSet::new();
+
+    for t in raw_tracks {
+        // Extract unique artists & albums directly from resolved tracks (zero extra network calls!).
+        for artist in t.artists.iter() {
+            let uri = artist.id.to_uri().unwrap_or_default();
+            if !uri.is_empty() && seen_artists.insert(uri.clone()) {
+                let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
+                let image_url = artist
+                    .portraits
+                    .iter()
+                    .min_by_key(|img| img.width)
+                    .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+                artists.push(ArtistSummary {
+                    id,
+                    uri,
+                    name: artist.name.clone(),
+                    image_url,
+                });
+            }
+        }
+
+        let album_uri = t.album.id.to_uri().unwrap_or_default();
+        if !album_uri.is_empty() && seen_albums.insert(album_uri.clone()) {
+            let id = album_uri.rsplit(':').next().unwrap_or(&album_uri).to_string();
+            let image_url = t
+                .album
+                .covers
+                .iter()
+                .min_by_key(|img| img.width)
+                .or_else(|| t.album.cover_group.iter().min_by_key(|img| img.width))
+                .map(|img| format!("https://i.scdn.co/image/{}", img.id));
+            let album_artists: Vec<String> = if !t.artists_with_role.is_empty() {
+                t.artists_with_role.iter().map(|a| a.name.clone()).collect()
+            } else {
+                t.artists.iter().map(|a| a.name.clone()).collect()
+            };
+            albums.push(AlbumSummary {
+                id,
+                uri: album_uri,
+                name: t.album.name.clone(),
+                artists: album_artists,
+                release_date: String::new(),
+                image_url,
+            });
+        }
+
+        tracks.push(meta_track_to_item(t));
+    }
+
+    SearchResults {
+        tracks,
+        playlists: Vec::new(),
+        artists,
+        albums,
     }
 }
 
