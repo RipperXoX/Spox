@@ -839,6 +839,16 @@ pub async fn get_notifications(
 }
 
 #[tauri::command]
+pub fn get_diagnostic_logs() -> Vec<String> {
+    crate::audio::get_diagnostic_logs()
+}
+
+#[tauri::command]
+pub fn clear_diagnostic_logs() {
+    crate::audio::clear_diagnostic_logs();
+}
+
+#[tauri::command]
 pub fn get_global_shortcuts(state: State<'_, AppState>) -> GlobalShortcutsConfig {
     state
         .cache

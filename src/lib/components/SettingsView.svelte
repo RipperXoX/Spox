@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
+    clearDiagnosticLogs,
+    getDiagnosticLogs,
     getObsOverlayStatus,
     getResourceUsage,
     openExternalUrl,
@@ -60,6 +62,22 @@
   let obsStyle = $state<"card" | "compact" | "minimal">("card");
   let obsHidePaused = $state(false);
   let obsCopied = $state(false);
+  let diagLogs = $state<string[]>([]);
+  let diagOpen = $state(false);
+
+  async function refreshDiagLogs() {
+    diagLogs = await getDiagnosticLogs();
+  }
+
+  async function copyDiagLogs() {
+    const text = diagLogs.length > 0 ? diagLogs.join("\n") : "Henüz hata kaydı yok.";
+    try {
+      await navigator.clipboard.writeText(text);
+      spotifyStore.showToast("Hata logu panoya kopyalandı");
+    } catch {
+      spotifyStore.showToast("Log kopyalanamadı");
+    }
+  }
 
   const obsWidgetUrl = $derived.by(() => {
     const base = obsStatus?.baseUrl ?? "http://127.0.0.1:17492";
@@ -111,6 +129,9 @@
     let disposed = false;
     void getObsOverlayStatus().then((st) => {
       if (!disposed) obsStatus = st;
+    });
+    void getDiagnosticLogs().then((logs) => {
+      if (!disposed) diagLogs = logs;
     });
     const poll = () => {
       if (document.hidden || disposed) return;
@@ -676,5 +697,72 @@
         </div>
       </div>
     {/if}
+
+    <!-- Section 4: Hata & Teşhis Logu -->
+    <div class="space-y-2">
+      <div class="px-1 text-[11px] font-semibold uppercase tracking-wider text-[#6f7480]">
+        Hata & Teşhis Logu
+      </div>
+      <div class="rounded-2xl bg-[#15161a] p-4 ring-1 ring-white/[0.06]">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-[13px] font-medium text-[#eceef2]">Ses Motoru Hata Kayıtları</span>
+              <span class="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10.5px] text-[#989da8]">
+                {diagLogs.length} kayıt
+              </span>
+            </div>
+            <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+              Çalma sorunlarını tespit etmek için son librespot uyarı ve hatalarını listeler.
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onclick={() => {
+                diagOpen = !diagOpen;
+                if (diagOpen) void refreshDiagLogs();
+              }}
+              class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] transition-colors hover:bg-white/[0.12] hover:text-white"
+            >
+              {diagOpen ? "Gizle" : "Logları Göster"}
+            </button>
+            <button
+              type="button"
+              onclick={() => void copyDiagLogs()}
+              class="rounded-xl bg-[#38d9e8]/18 px-3 py-1.5 text-xs font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/45 transition-colors hover:bg-[#38d9e8]/28"
+            >
+              Kopyala
+            </button>
+            {#if diagLogs.length > 0}
+              <button
+                type="button"
+                onclick={async () => {
+                  await clearDiagnosticLogs();
+                  diagLogs = [];
+                }}
+                class="rounded-xl bg-white/[0.05] px-2.5 py-1.5 text-xs text-[#8e939f] hover:bg-white/[0.1] hover:text-white"
+              >
+                Temizle
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        {#if diagOpen}
+          <div class="mt-3 max-h-52 overflow-auto rounded-xl bg-[#111214] p-3 font-mono text-[11px] leading-relaxed text-[#b7bcc6] ring-1 ring-white/[0.06]">
+            {#if diagLogs.length === 0}
+              <div class="text-[#6d727e]">Henüz kayıtlı hata veya uyarı yok.</div>
+            {:else}
+              {#each diagLogs as line, i (i)}
+                <div class="break-all {line.includes('[ERROR]') ? 'text-amber-300' : 'text-[#989da8]'}">
+                  {line}
+                </div>
+              {/each}
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
   </div>
 </div>

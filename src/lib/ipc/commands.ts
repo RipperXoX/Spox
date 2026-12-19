@@ -724,6 +724,16 @@ export async function getNotifications(forceRefresh = false): Promise<Notificati
   return invoke<NotificationItem[]>("get_notifications", { forceRefresh });
 }
 
+export async function getDiagnosticLogs(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<string[]>("get_diagnostic_logs");
+}
+
+export async function clearDiagnosticLogs(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("clear_diagnostic_logs");
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (!isTauriRuntime()) {
     window.open(url, "_blank", "noopener,noreferrer");

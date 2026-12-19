@@ -174,6 +174,8 @@ pub fn run() {
             commands::set_playlist_collaborative,
             commands::move_playlist_track,
             commands::get_notifications,
+            commands::get_diagnostic_logs,
+            commands::clear_diagnostic_logs,
             commands::get_global_shortcuts,
             commands::set_global_shortcuts,
             commands::check_for_update,

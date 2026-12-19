@@ -3593,19 +3593,31 @@ async fn apply_player_event(
 }
 
 static LAST_LIBRESPOT_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LIBRESPOT_LOG_RING: std::sync::Mutex<Option<std::collections::VecDeque<String>>> =
+    std::sync::Mutex::new(None);
 
 struct LibrespotErrorLogger;
 
 impl log::Log for LibrespotErrorLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Error && metadata.target().starts_with("librespot")
+        metadata.level() <= log::Level::Warn && metadata.target().starts_with("librespot")
     }
 
     fn log(&self, record: &log::Record) {
         if self.enabled(record.metadata()) {
-            let msg = format!("[{}] {}", record.target(), record.args());
-            if let Ok(mut guard) = LAST_LIBRESPOT_ERROR.lock() {
-                *guard = Some(msg);
+            let ts = chrono::Local::now().format("%H:%M:%S");
+            let line = format!("[{ts}] [{}] [{}] {}", record.level(), record.target(), record.args());
+            if record.level() == log::Level::Error {
+                if let Ok(mut guard) = LAST_LIBRESPOT_ERROR.lock() {
+                    *guard = Some(format!("[{}] {}", record.target(), record.args()));
+                }
+            }
+            if let Ok(mut guard) = LIBRESPOT_LOG_RING.lock() {
+                let ring = guard.get_or_insert_with(|| std::collections::VecDeque::with_capacity(64));
+                if ring.len() >= 60 {
+                    ring.pop_front();
+                }
+                ring.push_back(line);
             }
         }
     }
@@ -3617,11 +3629,30 @@ static ERROR_LOGGER: LibrespotErrorLogger = LibrespotErrorLogger;
 
 pub fn init_librespot_error_logger() {
     let _ = log::set_logger(&ERROR_LOGGER);
-    log::set_max_level(log::LevelFilter::Error);
+    log::set_max_level(log::LevelFilter::Warn);
 }
 
 fn last_librespot_error() -> Option<String> {
     LAST_LIBRESPOT_ERROR.lock().ok().and_then(|g| g.clone())
+}
+
+pub fn get_diagnostic_logs() -> Vec<String> {
+    LIBRESPOT_LOG_RING
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|r| r.iter().cloned().collect()))
+        .unwrap_or_default()
+}
+
+pub fn clear_diagnostic_logs() {
+    if let Ok(mut g) = LIBRESPOT_LOG_RING.lock() {
+        if let Some(ring) = g.as_mut() {
+            ring.clear();
+        }
+    }
+    if let Ok(mut g) = LAST_LIBRESPOT_ERROR.lock() {
+        *g = None;
+    }
 }
 
 fn normalize_bitrate_kbps(kbps: u16) -> u16 {
