@@ -201,6 +201,55 @@ impl LocalAudioEngine {
         (current, q.clone())
     }
 
+    /// Resolves a track URI via zero-429 SpClient metadata and appends it to the live local queue.
+    pub async fn enqueue_local_track(&self, track_uri: &str) -> Result<TrackItem, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let parsed = SpotifyUri::from_uri(track_uri).map_err(|e| e.to_string())?;
+        let meta = MetaTrack::get(&session, &parsed)
+            .await
+            .map_err(|e| e.to_string())?;
+        let item = meta_track_to_item(meta);
+        self.local_queue.write().await.push(item.clone());
+        Ok(item)
+    }
+
+    pub async fn move_local_queue_track(&self, from_idx: usize, to_idx: usize) {
+        let current_uri = self.status.read().await.current_track_uri.clone();
+        let mut q = self.local_queue.write().await;
+        let base = current_uri
+            .as_ref()
+            .and_then(|cur| q.iter().position(|t| &t.uri == cur))
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        let src = base + from_idx;
+        let dst = base + to_idx;
+        if src < q.len() && dst < q.len() && src != dst {
+            let item = q.remove(src);
+            q.insert(dst, item);
+        }
+    }
+
+    pub async fn remove_local_queue_track(&self, idx: usize) {
+        let current_uri = self.status.read().await.current_track_uri.clone();
+        let mut q = self.local_queue.write().await;
+        let base = current_uri
+            .as_ref()
+            .and_then(|cur| q.iter().position(|t| &t.uri == cur))
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        let target = base + idx;
+        if target < q.len() {
+            q.remove(target);
+        }
+    }
+
+    pub async fn clear_local_queue(&self) {
+        self.local_queue.write().await.clear();
+    }
+
     pub fn set_visualizer_active(&self, active: bool) {
         self.meter.set_active(active);
     }
@@ -1470,13 +1519,15 @@ impl LocalAudioEngine {
                     .and_then(|u| u.as_str());
                 if let Some(pl_uri) = radio_uri {
                     let pl_id = pl_uri.rsplit(':').next().unwrap_or(pl_uri);
-                    if let Ok(paged) = self.fetch_spclient_playlist_tracks(pl_id, 25, 0).await {
-                        let filtered: Vec<TrackItem> = paged
+                    if let Ok(paged) = self.fetch_spclient_playlist_tracks(pl_id, 40, 0).await {
+                        use rand::seq::SliceRandom;
+                        let mut filtered: Vec<TrackItem> = paged
                             .items
                             .into_iter()
                             .filter(|t| t.uri != track_uri)
-                            .take(20)
                             .collect();
+                        filtered.shuffle(&mut rand::thread_rng());
+                        filtered.truncate(20);
                         if !filtered.is_empty() {
                             return filtered;
                         }

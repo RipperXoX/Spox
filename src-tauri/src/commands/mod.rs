@@ -516,11 +516,36 @@ pub async fn set_repeat(state: State<'_, AppState>, mode: String) -> Result<(), 
 
 #[tauri::command]
 pub async fn add_to_queue(state: State<'_, AppState>, track_uri: String) -> Result<(), String> {
+    if state.audio.enqueue_local_track(&track_uri).await.is_ok() {
+        return Ok(());
+    }
     state
         .spotify
         .add_to_queue(&track_uri)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn move_queue_track(
+    state: State<'_, AppState>,
+    from_index: usize,
+    to_index: usize,
+) -> Result<(), String> {
+    state.audio.move_local_queue_track(from_index, to_index).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_queue_track(state: State<'_, AppState>, index: usize) -> Result<(), String> {
+    state.audio.remove_local_queue_track(index).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clear_queue(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.clear_local_queue().await;
+    Ok(())
 }
 
 #[tauri::command]

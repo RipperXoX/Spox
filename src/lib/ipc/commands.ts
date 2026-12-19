@@ -637,6 +637,21 @@ export async function addToQueue(trackUri: string): Promise<void> {
   return invoke("add_to_queue", { trackUri });
 }
 
+export async function moveQueueTrack(fromIndex: number, toIndex: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("move_queue_track", { fromIndex, toIndex });
+}
+
+export async function removeQueueTrack(index: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_queue_track", { index });
+}
+
+export async function clearQueue(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("clear_queue");
+}
+
 export async function saveTrack(trackId: string): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("save_track", { trackId });

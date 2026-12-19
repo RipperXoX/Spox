@@ -1,6 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { cachedCoverUrl, getQueue, type TrackItem } from "../ipc/commands";
+  import {
+    cachedCoverUrl,
+    clearQueue,
+    getQueue,
+    moveQueueTrack,
+    removeQueueTrack,
+    type TrackItem,
+  } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
@@ -71,6 +78,26 @@
     }
   }
 
+  async function handleMove(fromIdx: number, toIdx: number) {
+    if (toIdx < 0 || toIdx >= remoteQueue.length || fromIdx === toIdx) return;
+    const next = [...remoteQueue];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    remoteQueue = next;
+    await moveQueueTrack(fromIdx, toIdx);
+  }
+
+  async function handleRemove(idx: number) {
+    remoteQueue = remoteQueue.filter((_, i) => i !== idx);
+    await removeQueueTrack(idx);
+  }
+
+  async function handleClear() {
+    remoteQueue = [];
+    await clearQueue();
+    spotifyStore.showToast("Sıra temizlendi");
+  }
+
   onMount(() => {
     void refresh();
   });
@@ -111,15 +138,28 @@
   {/if}
 
   <div class="mb-1.5 flex items-center justify-between">
-    <span class="text-[11px] font-medium text-[#727783]">Sıradakiler</span>
-    <button
-      type="button"
-      onclick={refresh}
-      disabled={loading}
-      class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
-    >
-      {loading ? "..." : "Yenile"}
-    </button>
+    <span class="text-[11px] font-medium text-[#727783]">
+      Sıradakiler ({displayQueue.length})
+    </span>
+    <div class="flex items-center gap-2">
+      {#if remoteQueue.length > 0}
+        <button
+          type="button"
+          onclick={() => void handleClear()}
+          class="text-[11px] text-[#7c818d] hover:text-red-300"
+        >
+          Temizle
+        </button>
+      {/if}
+      <button
+        type="button"
+        onclick={refresh}
+        disabled={loading}
+        class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
+      >
+        {loading ? "..." : "Yenile"}
+      </button>
+    </div>
   </div>
 
   {#if displayQueue.length === 0}
@@ -129,30 +169,70 @@
   {:else}
     <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
       {#each displayQueue as track, idx (track.id + ":" + idx)}
-        <button
-          type="button"
-          onclick={() =>
-            spotifyStore.playTrack(track, remoteQueue.length === 0 ? fallbackContextUri : undefined)}
-          class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
+        <div
+          class="group flex w-full items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.05]"
         >
-          {#if track.albumImageUrl}
-            <img
-              src={cachedCoverUrl(track.albumImageUrl)}
-              alt={track.albumName}
-              loading="lazy"
-              decoding="async"
-              class="h-8 w-8 shrink-0 rounded-lg object-cover"
-            />
-          {:else}
-            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-              <Icon name="music" size={12} />
+          <button
+            type="button"
+            onclick={() =>
+              spotifyStore.playTrack(track, remoteQueue.length === 0 ? fallbackContextUri : undefined)}
+            class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            {#if track.albumImageUrl}
+              <img
+                src={cachedCoverUrl(track.albumImageUrl)}
+                alt={track.albumName}
+                loading="lazy"
+                decoding="async"
+                class="h-8 w-8 shrink-0 rounded-lg object-cover"
+              />
+            {:else}
+              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                <Icon name="music" size={12} />
+              </div>
+            {/if}
+            <div class="min-w-0">
+              <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
+              <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
+            </div>
+          </button>
+
+          {#if remoteQueue.length > 0}
+            <div class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+              {#if idx > 0}
+                <button
+                  type="button"
+                  onclick={() => void handleMove(idx, idx - 1)}
+                  class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
+                  title="Yukarı taşı"
+                  aria-label="Yukarı taşı"
+                >
+                  ↑
+                </button>
+              {/if}
+              {#if idx < remoteQueue.length - 1}
+                <button
+                  type="button"
+                  onclick={() => void handleMove(idx, idx + 1)}
+                  class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
+                  title="Aşağı taşı"
+                  aria-label="Aşağı taşı"
+                >
+                  ↓
+                </button>
+              {/if}
+              <button
+                type="button"
+                onclick={() => void handleRemove(idx)}
+                class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
+                title="Sıradan kaldır"
+                aria-label="Sıradan kaldır"
+              >
+                <Icon name="close" size={10} />
+              </button>
             </div>
           {/if}
-          <div class="min-w-0">
-            <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
-            <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
-          </div>
-        </button>
+        </div>
       {/each}
     </div>
   {/if}
