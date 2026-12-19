@@ -209,7 +209,7 @@
     {/if}
 
     <div
-      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_5.5rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
+      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_5.5rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_5.5rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
     >
       <button type="button" onclick={() => toggleSort("index")} class="text-center hover:text-[#eceef2]">
         #
@@ -220,6 +220,7 @@
       <button type="button" onclick={() => toggleSort("album")} class="hidden text-left hover:text-[#eceef2] sm:block">
         Albüm {sortKey === "album" ? (sortAsc ? "↑" : "↓") : ""}
       </button>
+      <span class="hidden text-left lg:block">Ekleyen</span>
       <button type="button" onclick={() => toggleSort("duration")} class="text-right hover:text-[#eceef2]">
         Süre {sortKey === "duration" ? (sortAsc ? "↑" : "↓") : ""}
       </button>
@@ -255,7 +256,7 @@
                 openMenu(track, e.clientX, e.clientY);
               }}
               style="height: {rowHeight}px;"
-              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_5.5rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
+              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_5.5rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_5.5rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
                 : ''}"
             >
@@ -314,18 +315,6 @@
                     {:else}
                       {track.artists.join(", ")}
                     {/if}
-                    {#if track.addedBy}
-                      {@const adderName =
-                        track.addedBy === spotifyStore.user?.id
-                          ? (spotifyStore.user?.displayName ?? track.addedBy)
-                          : track.addedBy}
-                      <span
-                        class="ml-1.5 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#989da8]"
-                        title={`Ekleyen: ${adderName}`}
-                      >
-                        Ekleyen: {adderName}
-                      </span>
-                    {/if}
                   </div>
                 </div>
               </div>
@@ -348,6 +337,31 @@
                   {track.albumName}
                 </span>
               {/if}
+
+              <div class="hidden min-w-0 lg:block">
+                {#if track.addedBy}
+                  {@const adderId = track.addedById ?? track.addedBy}
+                  {@const adderName =
+                    adderId === spotifyStore.user?.id || track.addedBy === spotifyStore.user?.id
+                      ? (spotifyStore.user?.displayName ?? track.addedBy)
+                      : track.addedBy}
+                  <button
+                    type="button"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      if (adderId === spotifyStore.user?.id) {
+                        tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" });
+                      } else {
+                        tabsStore.openUserProfileTab({ id: adderId, name: adderName });
+                      }
+                    }}
+                    class="max-w-full truncate text-left text-[12px] text-[#8e939f] transition-colors hover:text-[#38d9e8] hover:underline"
+                    title={`${adderName} profilini görüntüle`}
+                  >
+                    {adderName}
+                  </button>
+                {/if}
+              </div>
 
               <div class="flex items-center justify-end gap-1.5">
                 <button

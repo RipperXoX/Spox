@@ -28,11 +28,18 @@
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
+  interface Props {
+    userId?: string;
+  }
+
+  let { userId }: Props = $props();
+  const isOtherUser = $derived(Boolean(userId && userId !== spotifyStore.user?.id));
+
   let loading = $state(false);
-  let profileView = $state<UserProfileView | null>(memProfile);
-  let topArtists = $state<ArtistSummary[]>(memTopArtists);
-  let topTracks = $state<TrackItem[]>(memTopTracks);
-  let followedArtists = $state<ArtistSummary[]>(memFollowed);
+  let profileView = $state<UserProfileView | null>(isOtherUser ? null : memProfile);
+  let topArtists = $state<ArtistSummary[]>(isOtherUser ? [] : memTopArtists);
+  let topTracks = $state<TrackItem[]>(isOtherUser ? [] : memTopTracks);
+  let followedArtists = $state<ArtistSummary[]>(isOtherUser ? [] : memFollowed);
 
   let topArtistsRowEl = $state<HTMLDivElement | null>(null);
   let publicPlaylistsRowEl = $state<HTMLDivElement | null>(null);
@@ -73,6 +80,18 @@
 
   async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
+    if (isOtherUser && userId) {
+      loading = true;
+      void getUserProfileView(force, userId)
+        .then((pv) => {
+          if (pv) profileView = pv;
+        })
+        .catch(() => {})
+        .finally(() => {
+          loading = false;
+        });
+      return;
+    }
     const currentUid = spotifyStore.user?.id ?? null;
     if (memUserId && currentUid && memUserId !== currentUid) {
       memProfile = null;

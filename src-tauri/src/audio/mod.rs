@@ -974,15 +974,20 @@ impl LocalAudioEngine {
             .cloned()
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
-            .take(6)
+            .take(8)
             .collect();
         for uname in unique_users {
             let prof_ep = format!(
                 "/user-profile-view/v3/profile/{uname}?playlist_limit=0&artist_limit=0&episode_limit=0"
             );
+            let mut prof_headers = http::HeaderMap::new();
+            prof_headers.insert(
+                http::header::ACCEPT,
+                http::HeaderValue::from_static("application/json"),
+            );
             if let Ok(raw_prof) = session
                 .spclient()
-                .request(&http::Method::GET, &prof_ep, None, None)
+                .request(&http::Method::GET, &prof_ep, Some(prof_headers), None)
                 .await
             {
                 if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&raw_prof) {
@@ -1006,6 +1011,7 @@ impl LocalAudioEngine {
                     .cloned()
                     .unwrap_or_else(|| who.clone());
                 t.added_by = Some(resolved);
+                t.added_by_id = Some(who.clone());
             }
         }
         let has_more = truncated || offset.saturating_add(raw_items_len) < total;
@@ -2274,11 +2280,21 @@ impl LocalAudioEngine {
     /// Fetches Spotify Desktop's rich User Profile (followers count, following count, followers list,
     /// following list, and public playlists) via zero-rate-limit internal SpClient `user-profile-view/v3`.
     pub async fn fetch_spclient_user_profile(&self) -> Result<UserProfileView, String> {
+        self.fetch_spclient_profile_for(None).await
+    }
+
+    pub async fn fetch_spclient_profile_for(
+        &self,
+        target_user: Option<&str>,
+    ) -> Result<UserProfileView, String> {
         let session = self
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
-        let username = session.username();
+        let username = match target_user.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(u) => u.to_string(),
+            None => session.username(),
+        };
         if username.is_empty() {
             return Err("Kullanıcı adı alınamadı".to_string());
         }
@@ -3001,6 +3017,7 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                         duration_ms,
                         explicit,
                         added_by: None,
+                        added_by_id: None,
                     })
                 })
                 .collect()
@@ -3216,6 +3233,7 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         duration_ms: track.duration.max(0) as u64,
         explicit: track.is_explicit,
         added_by: None,
+        added_by_id: None,
     }
 }
 
@@ -3270,6 +3288,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
         duration_ms: u64::from(item.duration_ms),
         explicit: item.is_explicit,
         added_by: None,
+        added_by_id: None,
     }
 }
 

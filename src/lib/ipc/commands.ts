@@ -150,6 +150,7 @@ export interface TrackItem {
   durationMs: number;
   explicit: boolean;
   addedBy?: string | null;
+  addedById?: string | null;
 }
 
 export interface NotificationItem {
@@ -893,10 +894,16 @@ export interface UserProfileView {
   following: ProfilePerson[];
 }
 
-export async function getUserProfileView(forceRefresh = false): Promise<UserProfileView | null> {
+export async function getUserProfileView(
+  forceRefresh = false,
+  userId?: string
+): Promise<UserProfileView | null> {
   if (!isTauriRuntime()) return null;
   try {
-    return await invoke<UserProfileView>("get_user_profile_view", { forceRefresh });
+    return await invoke<UserProfileView>("get_user_profile_view", {
+      forceRefresh,
+      userId: userId ?? null,
+    });
   } catch {
     return null;
   }

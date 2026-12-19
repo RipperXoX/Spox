@@ -89,6 +89,8 @@ pub struct TrackItem {
     pub explicit: bool,
     #[serde(default)]
     pub added_by: Option<String>,
+    #[serde(default)]
+    pub added_by_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1055,6 +1057,7 @@ impl RawTrack {
             duration_ms: self.duration_ms,
             explicit: self.explicit,
             added_by: None,
+            added_by_id: None,
         }
     }
 }

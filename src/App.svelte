@@ -965,6 +965,10 @@
           <ActivityView />
         {:else if tabsStore.activeTab?.kind === "profile"}
           <ProfileView />
+        {:else if tabsStore.activeTab?.kind === "user-profile" && tabsStore.activeTab.entityId}
+          {#key tabsStore.activeTab.entityId}
+            <ProfileView userId={tabsStore.activeTab.entityId} />
+          {/key}
         {:else if tabsStore.activeTab?.kind === "lyrics"}
           <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}

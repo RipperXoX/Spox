@@ -1645,14 +1645,22 @@ pub async fn get_friend_activity(
 pub async fn get_user_profile_view(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
+    user_id: Option<String>,
 ) -> Result<UserProfileView, String> {
-    const CACHE_KEY: &str = "user_profile_view_v1";
+    let target = user_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let cache_key = match target {
+        Some(uid) => format!("user_profile_view_v1:{uid}"),
+        None => "user_profile_view_v1".to_string(),
+    };
     if !force_refresh.unwrap_or(false) {
-        if let Ok(Some(cached)) = state.cache.get_cached_json::<UserProfileView>(CACHE_KEY) {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<UserProfileView>(&cache_key) {
             return Ok(cached);
         }
     }
-    let profile = state.audio.fetch_spclient_user_profile().await?;
-    let _ = state.cache.set_cached_json(CACHE_KEY, &profile, 600);
+    let profile = state.audio.fetch_spclient_profile_for(target).await?;
+    let _ = state.cache.set_cached_json(&cache_key, &profile, 600);
     Ok(profile)
 }

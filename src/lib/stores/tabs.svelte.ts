@@ -9,6 +9,7 @@ export type TabKind =
   | "lyrics"
   | "activity"
   | "profile"
+  | "user-profile"
   | "now-playing"
   | "settings";
 
@@ -372,6 +373,17 @@ class TabsStore {
     tab.pinned = !tab.pinned;
     this.tabs = [...this.tabs].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
     this.persist();
+  }
+
+  openUserProfileTab(user: { id: string; name: string }) {
+    const cleanId = user.id.split(":").pop() || user.id;
+    this.openTab({
+      id: `user:${cleanId}`,
+      title: user.name || cleanId,
+      kind: "user-profile",
+      entityId: cleanId,
+      entityUri: `spotify:user:${cleanId}`,
+    });
   }
 
   openNowPlayingSplit() {
