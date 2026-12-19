@@ -1535,29 +1535,66 @@ impl LocalAudioEngine {
         Ok(())
     }
 
-    /// Fetches Spotify Desktop's live Friend Activity (`presence-view/v1/buddylist`) via internal SpClient.
-    pub async fn fetch_spclient_friend_activity(&self) -> Result<Vec<FriendActivityItem>, String> {
-        let session = self
-            .session()
-            .await
-            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+    /// Fetches Spotify Desktop's live Friend Activity (`presence-view/v1/buddylist`).
+    /// Queries Spotify's global presence cluster (`guc-spclient.spotify.com`) first so all friends
+    /// appear with up-to-date live tracks, falling back to the regional `session.spclient()`.
+    pub async fn fetch_spclient_friend_activity(
+        &self,
+        http: &reqwest::Client,
+        access_token: Option<&str>,
+    ) -> Result<Vec<FriendActivityItem>, String> {
+        let mut raw_bytes: Option<Vec<u8>> = None;
 
-        let mut headers = http::HeaderMap::new();
-        headers.insert(
-            http::header::ACCEPT,
-            http::HeaderValue::from_static("application/json"),
-        );
+        // 1. Primary: Global presence cluster (exact endpoint official Spotify Desktop uses)
+        if let Some(token) = access_token {
+            if let Ok(resp) = http
+                .get("https://guc-spclient.spotify.com/presence-view/v1/buddylist")
+                .bearer_auth(token)
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(b) = resp.bytes().await {
+                        if !b.is_empty() {
+                            raw_bytes = Some(b.to_vec());
+                        }
+                    }
+                }
+            }
+        }
 
-        let bytes = session
-            .spclient()
-            .request(
-                &http::Method::GET,
-                "/presence-view/v1/buddylist",
-                Some(headers),
-                None,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+        // 2. Fallback: regional librespot SpClient
+        let bytes = match raw_bytes {
+            Some(b) => b,
+            None => {
+                let session = self
+                    .session()
+                    .await
+                    .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+                let mut headers = http::HeaderMap::new();
+                headers.insert(
+                    http::header::ACCEPT,
+                    http::HeaderValue::from_static("application/json"),
+                );
+                headers.insert(
+                    http::header::CACHE_CONTROL,
+                    http::HeaderValue::from_static("no-cache"),
+                );
+                session
+                    .spclient()
+                    .request(
+                        &http::Method::GET,
+                        "/presence-view/v1/buddylist",
+                        Some(headers),
+                        None,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .to_vec()
+            }
+        };
 
         let json: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -1573,7 +1610,7 @@ impl LocalAudioEngine {
                 let ts = f.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);
                 let user = f.get("user")?;
                 let track = f.get("track")?;
-                let user_name = user.get("name")?.as_str()?.to_string();
+                let user_name = user.get("name").and_then(|v| v.as_str()).unwrap_or("Arkadaş").to_string();
                 let user_uri = user
                     .get("uri")
                     .and_then(|v| v.as_str())
@@ -1584,7 +1621,11 @@ impl LocalAudioEngine {
                     .and_then(|v| v.as_str())
                     .and_then(normalize_spotify_image_url);
                 let track_name = track.get("name")?.as_str()?.to_string();
-                let track_uri = track.get("uri")?.as_str()?.to_string();
+                let track_uri = track
+                    .get("uri")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
                 let track_image_url = track
                     .get("imageUrl")
                     .and_then(|v| v.as_str())

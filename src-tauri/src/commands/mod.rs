@@ -1454,7 +1454,12 @@ pub async fn get_followed_artists(
 pub async fn get_friend_activity(
     state: State<'_, AppState>,
 ) -> Result<FriendActivityResponse, String> {
-    match state.audio.fetch_spclient_friend_activity().await {
+    let token = state.auth.get_valid_access_token().await.ok();
+    match state
+        .audio
+        .fetch_spclient_friend_activity(&state.http, token.as_deref())
+        .await
+    {
         Ok(items) => {
             let note = if items.is_empty() {
                 Some("Spotify'da dinleme etkinliğini paylaşan takip ettiğin arkadaş bulunamadı.".to_string())
