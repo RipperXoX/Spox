@@ -1620,18 +1620,28 @@ impl LocalAudioEngine {
             }
         };
 
-        // 1. Register active Dealer connection_id on v2 init-friend-feed so Spotify pushes live updates.
+        // 1. Register active Dealer connection_id on v2 init-friend-feed (GET or POST) so Spotify
+        // returns all current friends & pushes live updates over Dealer WebSocket.
         let conn_id = session.connection_id();
         if !conn_id.is_empty() {
             let v2_path = format!(
                 "/presence-view/v2/init-friend-feed/{}",
                 encode_path_segment(&conn_id)
             );
-            if let Ok(bytes) = session
+            let v2_res = match session
                 .spclient()
-                .request(&http::Method::PUT, &v2_path, Some(headers.clone()), None)
+                .request(&http::Method::GET, &v2_path, Some(headers.clone()), None)
                 .await
             {
+                Ok(b) => Ok(b),
+                Err(_) => {
+                    session
+                        .spclient()
+                        .request(&http::Method::POST, &v2_path, Some(headers.clone()), None)
+                        .await
+                }
+            };
+            if let Ok(bytes) = v2_res {
                 for item in parse_friends_payload(&bytes) {
                     upsert(item);
                 }
