@@ -57,6 +57,7 @@
   let editingPlaylistId = $state<string | null>(null);
   let editingInitialName = $state("");
   let editingInitialDesc = $state("");
+  let editingInitialCover = $state<string | null>(null);
   let isSeeking = $state(false);
   let seekDraftMs = $state(0);
   let isDraggingVolume = $state(false);
@@ -393,14 +394,21 @@
     editingPlaylistId = null;
     editingInitialName = "";
     editingInitialDesc = "";
+    editingInitialCover = null;
     playlistModalOpen = true;
   }
 
-  function openEditPlaylistModal(pid: string, name: string, description: string) {
+  function openEditPlaylistModal(
+    pid: string,
+    name: string,
+    description: string,
+    coverUrl: string | null = null
+  ) {
     playlistModalMode = "edit";
     editingPlaylistId = pid;
     editingInitialName = name;
     editingInitialDesc = description;
+    editingInitialCover = coverUrl;
     playlistModalOpen = true;
   }
 
@@ -896,8 +904,9 @@
                     onclick={() =>
                       openEditPlaylistModal(
                         pid,
-                        tabsStore.activeTab?.title ?? "",
-                        plSummary?.description ?? ""
+                        plSummary?.name || tabsStore.activeTab?.title || "",
+                        plSummary?.description ?? "",
+                        plSummary?.imageUrl ? cachedCoverUrl(plSummary.imageUrl) : null
                       )}
                     class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                   >
@@ -1118,6 +1127,7 @@
   mode={playlistModalMode}
   initialName={editingInitialName}
   initialDescription={editingInitialDesc}
+  initialCoverUrl={editingInitialCover}
   onClose={() => (playlistModalOpen = false)}
   onSubmit={handlePlaylistModalSubmit}
 />
