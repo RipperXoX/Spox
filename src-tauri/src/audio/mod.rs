@@ -967,10 +967,45 @@ impl LocalAudioEngine {
             }
         }
 
+        // Resolve unique `added_by` raw Spotify usernames to real display names via zero-429 SpClient.
+        let mut display_names: HashMap<String, String> = HashMap::new();
+        let unique_users: Vec<String> = added_by_map
+            .values()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .take(6)
+            .collect();
+        for uname in unique_users {
+            let prof_ep = format!(
+                "/user-profile-view/v3/profile/{uname}?playlist_limit=0&artist_limit=0&episode_limit=0"
+            );
+            if let Ok(raw_prof) = session
+                .spclient()
+                .request(&http::Method::GET, &prof_ep, None, None)
+                .await
+            {
+                if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&raw_prof) {
+                    if let Some(name) = json
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        display_names.insert(uname, name.to_string());
+                    }
+                }
+            }
+        }
+
         let mut items = resolve_tracks_batch(&session, page_uris).await?;
         for t in &mut items {
             if let Some(who) = added_by_map.get(&t.uri) {
-                t.added_by = Some(who.clone());
+                let resolved = display_names
+                    .get(who)
+                    .cloned()
+                    .unwrap_or_else(|| who.clone());
+                t.added_by = Some(resolved);
             }
         }
         let has_more = truncated || offset.saturating_add(raw_items_len) < total;

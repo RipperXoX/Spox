@@ -895,20 +895,22 @@
                   </button>
                   <button
                     type="button"
-                    onclick={() =>
-                      void spotifyStore.togglePlaylistCollaborative(
-                        pid,
-                        !Boolean(plSummary?.collaborative)
-                      )}
+                    onclick={async () => {
+                      if (!plSummary?.collaborative) {
+                        await spotifyStore.togglePlaylistCollaborative(pid, true);
+                      }
+                      await spotifyStore.copyShareLink(
+                        `https://open.spotify.com/playlist/${pid}`,
+                        "Katkı davet"
+                      );
+                    }}
                     class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {plSummary?.collaborative
                       ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                       : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
-                    title={plSummary?.collaborative
-                      ? "Ortak çalma listesini kapat"
-                      : "Arkadaşlarının parça ekleyebilmesi için katkıya aç"}
+                    title="Listeyi katkıya aç ve arkadaşların için davet bağlantısını kopyala"
                   >
                     <Icon name="users" size={13} />
-                    <span>{plSummary?.collaborative ? "Katkıya Açık" : "Katkıya Aç"}</span>
+                    <span>Katkıya Davet Et</span>
                   </button>
                 {/if}
                 <button
@@ -916,15 +918,13 @@
                   onclick={() =>
                     void spotifyStore.copyShareLink(
                       `https://open.spotify.com/playlist/${pid}`,
-                      plSummary?.collaborative ? "Ortak liste davet" : "Çalma listesi"
+                      "Çalma listesi"
                     )}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                  title={plSummary?.collaborative
-                    ? "Ortak liste davet bağlantısını kopyala"
-                    : "Spotify paylaşım bağlantısını kopyala"}
+                  title="Spotify paylaşım bağlantısını kopyala"
                 >
                   <Icon name="link" size={13} />
-                  <span>{plSummary?.collaborative ? "Davet Linki" : "Paylaş"}</span>
+                  <span>Paylaş</span>
                 </button>
                 <button
                   type="button"

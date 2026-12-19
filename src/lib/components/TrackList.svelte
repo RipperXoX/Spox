@@ -315,11 +315,15 @@
                       {track.artists.join(", ")}
                     {/if}
                     {#if track.addedBy}
+                      {@const adderName =
+                        track.addedBy === spotifyStore.user?.id
+                          ? (spotifyStore.user?.displayName ?? track.addedBy)
+                          : track.addedBy}
                       <span
                         class="ml-1.5 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#989da8]"
-                        title={`Ekleyen: ${track.addedBy}`}
+                        title={`Ekleyen: ${adderName}`}
                       >
-                        +{track.addedBy}
+                        Ekleyen: {adderName}
                       </span>
                     {/if}
                   </div>
