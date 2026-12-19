@@ -2056,6 +2056,8 @@ impl LocalAudioEngine {
         let set_resp = client
             .post(&set_url)
             .bearer_auth(&token.access_token)
+            .header("Content-Length", "0")
+            .body(Vec::new())
             .send()
             .await
             .map_err(|e| e.to_string())?;
