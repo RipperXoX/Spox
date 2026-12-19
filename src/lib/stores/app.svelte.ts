@@ -144,14 +144,53 @@ class AppSettingsStore {
     this.persist();
   }
 
-  setTheme(mode: ThemeMode) {
-    this.theme = mode;
-    applyThemeClass(mode);
-    this.persist();
+  setTheme(mode: ThemeMode, origin?: { x: number; y: number }) {
+    if (this.theme === mode) return;
+
+    const apply = () => {
+      this.theme = mode;
+      applyThemeClass(mode);
+      this.persist();
+    };
+
+    if (
+      typeof document === "undefined" ||
+      this.ecoMode ||
+      typeof document.startViewTransition !== "function"
+    ) {
+      apply();
+      return;
+    }
+
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const transition = document.startViewTransition(() => {
+      apply();
+    });
+
+    void transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
+          },
+          {
+            duration: 440,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          }
+        );
+      })
+      .catch(() => {});
   }
 
-  toggleTheme() {
-    this.setTheme(this.theme === "dark" ? "light" : "dark");
+  toggleTheme(origin?: { x: number; y: number }) {
+    this.setTheme(this.theme === "dark" ? "light" : "dark", origin);
   }
 
   toggleEcoMode() {

@@ -217,7 +217,7 @@
               {@const active = appState.theme === t.id}
               <button
                 type="button"
-                onclick={() => appState.setTheme(t.id)}
+                onclick={(e) => appState.setTheme(t.id, { x: e.clientX, y: e.clientY })}
                 class="rounded-lg px-3 py-1 text-[11.5px] font-medium transition-colors {active
                   ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                   : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
