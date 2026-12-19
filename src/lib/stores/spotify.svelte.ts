@@ -32,6 +32,8 @@ import {
   startLocalEngine,
   stopLocalEngine,
   transferPlayback,
+  movePlaylistTrack,
+  setPlaylistCollaborative,
   updatePlaylistDetails,
   type AuthStatus,
   type CacheStats,
@@ -863,6 +865,38 @@ class SpotifyStore {
           ? "Çalma listesi güncellendi (Herkese Açık)"
           : "Çalma listesi güncellendi (Gizli)"
     );
+  }
+
+  async togglePlaylistCollaborative(playlistId: string, collaborative: boolean) {
+    try {
+      await setPlaylistCollaborative(playlistId, collaborative);
+      this.playlists = this.playlists.map((p) =>
+        p.id === playlistId ? { ...p, collaborative } : p
+      );
+      this.showToast(
+        collaborative
+          ? "Liste katkıya açıldı (Ortak Çalma Listesi)"
+          : "Ortak çalma listesi kapatıldı"
+      );
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+  }
+
+  async reorderPlaylistTrack(playlistId: string, fromIndex: number, toIndex: number) {
+    const existing = this.playlistTracks[playlistId];
+    if (!existing || fromIndex === toIndex || toIndex < 0 || toIndex >= existing.length) return;
+    const prev = [...existing];
+    const next = [...existing];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    this.playlistTracks = { ...this.playlistTracks, [playlistId]: next };
+    try {
+      await movePlaylistTrack(playlistId, fromIndex, toIndex);
+    } catch (err) {
+      this.playlistTracks = { ...this.playlistTracks, [playlistId]: prev };
+      this.errorMessage = String(err);
+    }
   }
 
   async copyShareLink(url: string, label = "Bağlantı") {

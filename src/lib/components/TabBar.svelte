@@ -12,6 +12,7 @@
     type TrackItem,
   } from "../ipc/commands";
   import Icon from "./Icon.svelte";
+  import NotificationsPopover from "./NotificationsPopover.svelte";
 
   type RecentSearchEntry =
     | { kind: "query"; key: string; query: string }
@@ -515,6 +516,7 @@
   <!-- Right actions -->
   <div class="flex shrink-0 items-center gap-1 pr-2">
     {#if spotifyStore.isAuthenticated}
+      <NotificationsPopover />
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}

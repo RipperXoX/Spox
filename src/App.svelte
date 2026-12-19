@@ -843,7 +843,14 @@
             />
 
             <div class="min-w-0 flex-1">
-              <div class="text-[11px] font-medium text-[#7d828e]">Çalma Listesi</div>
+              <div class="flex items-center gap-2 text-[11px] font-medium text-[#7d828e]">
+                <span>Çalma Listesi</span>
+                {#if plSummary?.collaborative}
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
+                    Ortak Liste • Katkıya Açık
+                  </span>
+                {/if}
+              </div>
               <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
                 {tabsStore.activeTab.title}
               </h1>
@@ -886,19 +893,38 @@
                   >
                     <span>Düzenle / Gizlilik</span>
                   </button>
+                  <button
+                    type="button"
+                    onclick={() =>
+                      void spotifyStore.togglePlaylistCollaborative(
+                        pid,
+                        !Boolean(plSummary?.collaborative)
+                      )}
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {plSummary?.collaborative
+                      ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                      : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
+                    title={plSummary?.collaborative
+                      ? "Ortak çalma listesini kapat"
+                      : "Arkadaşlarının parça ekleyebilmesi için katkıya aç"}
+                  >
+                    <Icon name="users" size={13} />
+                    <span>{plSummary?.collaborative ? "Katkıya Açık" : "Katkıya Aç"}</span>
+                  </button>
                 {/if}
                 <button
                   type="button"
                   onclick={() =>
                     void spotifyStore.copyShareLink(
                       `https://open.spotify.com/playlist/${pid}`,
-                      "Çalma listesi"
+                      plSummary?.collaborative ? "Ortak liste davet" : "Çalma listesi"
                     )}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                  title="Spotify paylaşım bağlantısını kopyala"
+                  title={plSummary?.collaborative
+                    ? "Ortak liste davet bağlantısını kopyala"
+                    : "Spotify paylaşım bağlantısını kopyala"}
                 >
                   <Icon name="link" size={13} />
-                  <span>Paylaş</span>
+                  <span>{plSummary?.collaborative ? "Davet Linki" : "Paylaş"}</span>
                 </button>
                 <button
                   type="button"

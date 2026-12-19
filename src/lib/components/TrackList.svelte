@@ -314,6 +314,14 @@
                     {:else}
                       {track.artists.join(", ")}
                     {/if}
+                    {#if track.addedBy}
+                      <span
+                        class="ml-1.5 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#989da8]"
+                        title={`Ekleyen: ${track.addedBy}`}
+                      >
+                        +{track.addedBy}
+                      </span>
+                    {/if}
                   </div>
                 </div>
               </div>
@@ -531,6 +539,40 @@
           <Icon name="music" size={13} />
           <span>Albüme Git</span>
         </button>
+      {/if}
+
+      {#if playlistId}
+        {@const menuTrackIdx = tracks.findIndex((t) => t.uri === activeMenuTrack.uri)}
+        {#if menuTrackIdx > 0}
+          <button
+            type="button"
+            onclick={() => {
+              if (playlistId) {
+                void spotifyStore.reorderPlaylistTrack(playlistId, menuTrackIdx, menuTrackIdx - 1);
+              }
+              closeMenu();
+            }}
+            class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+          >
+            <Icon name="swap" size={13} />
+            <span>Yukarı Taşı</span>
+          </button>
+        {/if}
+        {#if menuTrackIdx >= 0 && menuTrackIdx < tracks.length - 1}
+          <button
+            type="button"
+            onclick={() => {
+              if (playlistId) {
+                void spotifyStore.reorderPlaylistTrack(playlistId, menuTrackIdx, menuTrackIdx + 1);
+              }
+              closeMenu();
+            }}
+            class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+          >
+            <Icon name="swap" size={13} />
+            <span>Aşağı Taşı</span>
+          </button>
+        {/if}
       {/if}
 
       <div class="my-1 h-px bg-white/[0.06]"></div>

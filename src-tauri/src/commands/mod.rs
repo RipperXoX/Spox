@@ -7,9 +7,9 @@ use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SET
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
     AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
-    ListeningActivity, PagedTracks, PlaybackState, PlaylistSummary, PodcastEpisode, PodcastShow,
-    QueueState, SearchResults, SpotifyClient, SpotifyDevice, SpotifyUser, TrackItem,
-    UserProfileView,
+    ListeningActivity, NotificationItem, PagedTracks, PlaybackState, PlaylistSummary,
+    PodcastEpisode, PodcastShow, QueueState, SearchResults, SpotifyClient, SpotifyDevice,
+    SpotifyUser, TrackItem, UserProfileView,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, apply_global_shortcuts_best_effort, GlobalShortcutsConfig,
@@ -697,6 +697,59 @@ pub async fn update_playlist_details(
     let _ = state.cache.delete_by_prefix("playlists_v2:");
     let _ = state.cache.delete_by_prefix("playlists:");
     Ok(())
+}
+
+#[tauri::command]
+pub async fn set_playlist_collaborative(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    collaborative: bool,
+) -> Result<(), String> {
+    state
+        .audio
+        .spclient_set_playlist_collaborative(&playlist_id, collaborative)
+        .await?;
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn move_playlist_track(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    from_index: i32,
+    to_index: i32,
+) -> Result<(), String> {
+    state
+        .audio
+        .spclient_move_playlist_track(&playlist_id, from_index, to_index)
+        .await?;
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
+    let _ = state
+        .cache
+        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_notifications(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<NotificationItem>, String> {
+    let cache_key = "notifications_v1:latest";
+    if !force_refresh.unwrap_or(false) {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<NotificationItem>>(cache_key) {
+            return Ok(cached);
+        }
+    }
+    let items = state.audio.fetch_spclient_notifications().await?;
+    if !items.is_empty() {
+        let _ = state.cache.set_cached_json(cache_key, &items, 1800);
+    }
+    Ok(items)
 }
 
 #[tauri::command]

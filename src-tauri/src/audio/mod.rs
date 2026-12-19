@@ -8,9 +8,9 @@ use crate::cache::CacheStore;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use crate::spotify::{
-    AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, PagedTracks,
-    PlaylistSummary, PodcastEpisode, PodcastShow, ProfilePerson, SearchResults, SpotifyUser,
-    TrackItem, UserProfileView,
+    AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, NotificationItem,
+    PagedTracks, PlaylistSummary, PodcastEpisode, PodcastShow, ProfilePerson, SearchResults,
+    SpotifyUser, TrackItem, UserProfileView,
 };
 use librespot_connect::{
     ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions,
@@ -902,15 +902,28 @@ impl LocalAudioEngine {
         let total = (pl.length().max(0) as usize).max(offset.saturating_add(raw_items_len));
         let truncated = pl.contents.truncated();
 
-        let page_uris: Vec<SpotifyUri> = pl
-            .contents
-            .items
-            .iter()
-            .filter_map(|item| SpotifyUri::from_uri(item.uri()).ok())
-            .filter(|u| matches!(u, SpotifyUri::Track { .. }))
-            .collect();
+        let mut added_by_map: HashMap<String, String> = HashMap::new();
+        let mut page_uris: Vec<SpotifyUri> = Vec::with_capacity(pl.contents.items.len());
+        for item in &pl.contents.items {
+            if let Ok(u) = SpotifyUri::from_uri(item.uri()) {
+                if matches!(u, SpotifyUri::Track { .. }) {
+                    let added_by = item.attributes.added_by().trim();
+                    if !added_by.is_empty() {
+                        if let Ok(canon) = u.to_uri() {
+                            added_by_map.entry(canon).or_insert_with(|| added_by.to_string());
+                        }
+                    }
+                    page_uris.push(u);
+                }
+            }
+        }
 
-        let items = resolve_tracks_batch(&session, page_uris).await?;
+        let mut items = resolve_tracks_batch(&session, page_uris).await?;
+        for t in &mut items {
+            if let Some(who) = added_by_map.get(&t.uri) {
+                t.added_by = Some(who.clone());
+            }
+        }
         let has_more = truncated || offset.saturating_add(raw_items_len) < total;
 
         Ok(PagedTracks {
@@ -1708,6 +1721,7 @@ impl LocalAudioEngine {
             mosaic_urls: Vec::new(),
             track_count: 0,
             owner_name: username,
+            collaborative: false,
         })
     }
 
@@ -1847,6 +1861,179 @@ impl LocalAudioEngine {
             return Err(format!("SpClient update_playlist_details {st}: {txt}"));
         }
         Ok(())
+    }
+
+    /// Toggles collaborative (katkıya açık) mode on a playlist via zero-429 SpClient `playlist4`.
+    pub async fn spclient_set_playlist_collaborative(
+        &self,
+        playlist_id: &str,
+        collaborative: bool,
+    ) -> Result<(), String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Delta, ListAttributes, ListAttributesPartialState, ListChanges, Op,
+            UpdateListAttributes,
+        };
+        use protobuf::Message as _;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut attrs = ListAttributes::new();
+        attrs.collaborative = Some(collaborative);
+
+        let mut partial = ListAttributesPartialState::new();
+        partial.values = protobuf::MessageField::some(attrs);
+
+        let mut upd = UpdateListAttributes::new();
+        upd.new_attributes = protobuf::MessageField::some(partial);
+
+        let mut op = Op::new();
+        op.kind = Some(OpKind::UPDATE_LIST_ATTRIBUTES.into());
+        op.update_list_attributes = protobuf::MessageField::some(upd);
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.deltas.push(delta);
+        changes.want_resulting_revisions = Some(false);
+        changes.want_sync_result = Some(false);
+
+        let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient set_collaborative {st}: {txt}"));
+        }
+        Ok(())
+    }
+
+    /// Reorders a single track inside a playlist via zero-429 SpClient `playlist4` `Op::MOV`.
+    pub async fn spclient_move_playlist_track(
+        &self,
+        playlist_id: &str,
+        from_index: i32,
+        to_index: i32,
+    ) -> Result<(), String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Delta, ListChanges, Mov, Op,
+        };
+        use protobuf::Message as _;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut mov = Mov::new();
+        mov.from_index = Some(from_index);
+        mov.length = Some(1);
+        mov.to_index = Some(to_index);
+
+        let mut op = Op::new();
+        op.kind = Some(OpKind::MOV.into());
+        op.mov = protobuf::MessageField::some(mov);
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.deltas.push(delta);
+        changes.want_resulting_revisions = Some(false);
+        changes.want_sync_result = Some(false);
+
+        let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient move_playlist_track {st}: {txt}"));
+        }
+        Ok(())
+    }
+
+    /// Fetches Spotify "What's New" release notifications for the user's favorite & followed artists
+    /// using zero-rate-limit SpClient metadata (never hits public Web API 429 limits).
+    pub async fn fetch_spclient_notifications(&self) -> Result<Vec<NotificationItem>, String> {
+        let mut artist_ids: Vec<(String, String)> = Vec::new();
+        if let Ok(profile) = self.fetch_spclient_user_profile().await {
+            for p in profile.following {
+                if p.uri.starts_with("spotify:artist:") {
+                    let id = p.uri.rsplit(':').next().unwrap_or(&p.uri).to_string();
+                    artist_ids.push((id, p.name));
+                }
+            }
+        }
+        if artist_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut seen_albums = std::collections::HashSet::new();
+        let mut items: Vec<NotificationItem> = Vec::new();
+
+        for (aid, aname) in artist_ids.into_iter().take(8) {
+            if let Ok(detail) = self.fetch_spclient_artist(&aid).await {
+                for alb in detail.albums.into_iter().take(2) {
+                    if !seen_albums.insert(alb.id.clone()) {
+                        continue;
+                    }
+                    items.push(NotificationItem {
+                        id: alb.id,
+                        title: alb.name,
+                        subtitle: aname.clone(),
+                        kind: "Yeni Yayın".to_string(),
+                        uri: alb.uri,
+                        image_url: alb.image_url,
+                        release_date: if alb.release_date.is_empty() {
+                            None
+                        } else {
+                            Some(alb.release_date)
+                        },
+                    });
+                }
+            }
+        }
+
+        items.sort_by(|a, b| {
+            let da = a.release_date.as_deref().unwrap_or("");
+            let db = b.release_date.as_deref().unwrap_or("");
+            db.cmp(da)
+        });
+        items.truncate(20);
+        Ok(items)
     }
 
     /// Fetches Spotify Desktop's live Friend Activity by combining:
@@ -2081,6 +2268,7 @@ impl LocalAudioEngine {
                             track_count: 0,
                             image_url: img,
                             mosaic_urls: Vec::new(),
+                            collaborative: false,
                         })
                     })
                     .collect()
@@ -2726,6 +2914,7 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                         album_image_url,
                         duration_ms,
                         explicit,
+                        added_by: None,
                     })
                 })
                 .collect()
@@ -2823,6 +3012,7 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                         track_count: 0,
                         image_url,
                         mosaic_urls: Vec::new(),
+                        collaborative: false,
                     })
                 })
                 .collect()
@@ -2882,6 +3072,7 @@ fn meta_playlist_to_summary(pl: MetaPlaylist) -> PlaylistSummary {
         track_count: pl.length.max(0) as u32,
         image_url,
         mosaic_urls: Vec::new(),
+        collaborative: pl.attributes.is_collaborative,
     }
 }
 
@@ -2938,6 +3129,7 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         album_image_url,
         duration_ms: track.duration.max(0) as u64,
         explicit: track.is_explicit,
+        added_by: None,
     }
 }
 
@@ -2991,6 +3183,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
         album_image_url,
         duration_ms: u64::from(item.duration_ms),
         explicit: item.is_explicit,
+        added_by: None,
     }
 }
 

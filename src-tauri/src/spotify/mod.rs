@@ -48,6 +48,8 @@ pub struct PlaylistSummary {
     pub image_url: Option<String>,
     #[serde(default)]
     pub mosaic_urls: Vec<String>,
+    #[serde(default)]
+    pub collaborative: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +87,20 @@ pub struct TrackItem {
     pub album_image_url: Option<String>,
     pub duration_ms: u64,
     pub explicit: bool,
+    #[serde(default)]
+    pub added_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationItem {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub kind: String,
+    pub uri: String,
+    pub image_url: Option<String>,
+    pub release_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -947,6 +963,7 @@ impl RawPlaylist {
             track_count: self.tracks.map(|t| t.total).unwrap_or(0),
             image_url: pick_smallest_image(self.images.as_deref()),
             mosaic_urls: Vec::new(),
+            collaborative: false,
         }
     }
 }
@@ -1037,6 +1054,7 @@ impl RawTrack {
             album_image_url,
             duration_ms: self.duration_ms,
             explicit: self.explicit,
+            added_by: None,
         }
     }
 }

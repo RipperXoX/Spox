@@ -119,6 +119,7 @@ export interface PlaylistSummary {
   trackCount: number;
   imageUrl: string | null;
   mosaicUrls?: string[];
+  collaborative?: boolean;
 }
 
 export interface ArtistSummary {
@@ -148,6 +149,17 @@ export interface TrackItem {
   albumImageUrl: string | null;
   durationMs: number;
   explicit: boolean;
+  addedBy?: string | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: string;
+  uri: string;
+  imageUrl?: string | null;
+  releaseDate?: string | null;
 }
 
 export interface ArtistDetail {
@@ -664,6 +676,28 @@ export async function updatePlaylistDetails(
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("update_playlist_details", { playlistId, name, description, isPublic });
+}
+
+export async function setPlaylistCollaborative(
+  playlistId: string,
+  collaborative: boolean
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_playlist_collaborative", { playlistId, collaborative });
+}
+
+export async function movePlaylistTrack(
+  playlistId: string,
+  fromIndex: number,
+  toIndex: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("move_playlist_track", { playlistId, fromIndex, toIndex });
+}
+
+export async function getNotifications(forceRefresh = false): Promise<NotificationItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<NotificationItem[]>("get_notifications", { forceRefresh });
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
