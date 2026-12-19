@@ -17,6 +17,7 @@
   import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import AddToPlaylistMenu from "./lib/components/AddToPlaylistMenu.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -411,7 +412,12 @@
       const created = await spotifyStore.createUserPlaylist(data.name, data.description, data.isPublic);
       tabsStore.openPlaylistTab(created);
     } else if (editingPlaylistId) {
-      await spotifyStore.editUserPlaylist(editingPlaylistId, data.name, data.description);
+      await spotifyStore.editUserPlaylist(
+        editingPlaylistId,
+        data.name,
+        data.description,
+        data.isPublic
+      );
       tabsStore.renamePlaylistTab(editingPlaylistId, data.name);
     }
   }
@@ -878,9 +884,22 @@
                       )}
                     class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                   >
-                    <span>Düzenle</span>
+                    <span>Düzenle / Gizlilik</span>
                   </button>
                 {/if}
+                <button
+                  type="button"
+                  onclick={() =>
+                    void spotifyStore.copyShareLink(
+                      `https://open.spotify.com/playlist/${pid}`,
+                      "Çalma listesi"
+                    )}
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                  title="Spotify paylaşım bağlantısını kopyala"
+                >
+                  <Icon name="link" size={13} />
+                  <span>Paylaş</span>
+                </button>
                 <button
                   type="button"
                   onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
@@ -941,7 +960,7 @@
             onInstallUpdate={() => void handleInstallUpdate()}
           />
         {:else}
-          <HomeView {health} />
+          <HomeView {health} onCreatePlaylist={openCreatePlaylistModal} />
         {/if}
           </div>
           {/key}
@@ -1211,6 +1230,24 @@
           aria-label="Çalan parçayı beğen"
         >
           <Icon name={likedCurrent ? "heart-filled" : "heart"} size={14} />
+        </button>
+        <AddToPlaylistMenu
+          track={currentTrack}
+          position={appState.playerPosition === "bottom" ? "up" : "down"}
+          onCreatePlaylist={openCreatePlaylistModal}
+        />
+        <button
+          type="button"
+          onclick={() =>
+            void spotifyStore.copyShareLink(
+              `https://open.spotify.com/track/${currentTrack.id}`,
+              "Parça"
+            )}
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-all duration-150 hover:bg-white/[0.06] hover:text-[#eceef2] active:scale-90"
+          title="Parça bağlantısını kopyala"
+          aria-label="Parça bağlantısını kopyala"
+        >
+          <Icon name="link" size={13} />
         </button>
       {/if}
     </div>

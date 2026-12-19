@@ -638,12 +638,16 @@ impl SpotifyClient {
         playlist_id: &str,
         name: &str,
         description: &str,
+        is_public: Option<bool>,
     ) -> Result<(), SpotifyError> {
         let path = format!("/playlists/{playlist_id}");
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "name": name,
             "description": description
         });
+        if let Some(pub_flag) = is_public {
+            body["public"] = serde_json::json!(pub_flag);
+        }
         self.send_command(Method::PUT, &path, Some(body)).await
     }
 

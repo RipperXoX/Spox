@@ -659,10 +659,11 @@ export async function createPlaylist(
 export async function updatePlaylistDetails(
   playlistId: string,
   name: string,
-  description = ""
+  description = "",
+  isPublic?: boolean
 ): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("update_playlist_details", { playlistId, name, description });
+  return invoke("update_playlist_details", { playlistId, name, description, isPublic });
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

@@ -21,9 +21,10 @@
 
   interface Props {
     health: SystemHealth | null;
+    onCreatePlaylist?: () => void;
   }
 
-  let { health }: Props = $props();
+  let { health, onCreatePlaylist }: Props = $props();
 
   let topRowEl = $state<HTMLDivElement | null>(null);
   let artistRowEl = $state<HTMLDivElement | null>(null);
@@ -129,6 +130,16 @@
 
     {#if appState.layout === "zen"}
       <div class="flex flex-wrap items-center gap-1.5">
+        {#if onCreatePlaylist}
+          <button
+            type="button"
+            onclick={onCreatePlaylist}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/30 transition-colors hover:bg-[#38d9e8]/25"
+          >
+            <Icon name="plus" size={13} />
+            <span>Yeni Liste</span>
+          </button>
+        {/if}
         <button
           type="button"
           onclick={() => tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" })}

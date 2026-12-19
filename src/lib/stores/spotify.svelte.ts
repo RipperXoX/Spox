@@ -846,12 +846,32 @@ class SpotifyStore {
     return created;
   }
 
-  async editUserPlaylist(playlistId: string, name: string, description: string) {
-    await updatePlaylistDetails(playlistId, name, description);
+  async editUserPlaylist(
+    playlistId: string,
+    name: string,
+    description: string,
+    isPublic?: boolean
+  ) {
+    await updatePlaylistDetails(playlistId, name, description, isPublic);
     this.playlists = this.playlists.map((p) =>
       p.id === playlistId ? { ...p, name, description } : p
     );
-    this.showToast("Çalma listesi güncellendi");
+    this.showToast(
+      isPublic === undefined
+        ? "Çalma listesi güncellendi"
+        : isPublic
+          ? "Çalma listesi güncellendi (Herkese Açık)"
+          : "Çalma listesi güncellendi (Gizli)"
+    );
+  }
+
+  async copyShareLink(url: string, label = "Bağlantı") {
+    try {
+      await navigator.clipboard.writeText(url);
+      this.showToast(`${label} bağlantısı kopyalandı`);
+    } catch {
+      this.showToast("Bağlantı kopyalanamadı");
+    }
   }
 
   async selectDevice(deviceId: string) {

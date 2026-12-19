@@ -8,6 +8,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   const albumCache = new Map<string, AlbumDetail>();
@@ -195,6 +196,24 @@
       >
         <Icon name="disc" size={14} />
         <span>Albüme Git</span>
+      </button>
+      <AddToPlaylistMenu
+        {track}
+        position="down"
+        triggerClass="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
+        triggerLabel="Listeye Ekle"
+      />
+      <button
+        type="button"
+        onclick={() =>
+          void spotifyStore.copyShareLink(
+            `https://open.spotify.com/track/${track.id}`,
+            "Parça"
+          )}
+        class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
+      >
+        <Icon name="link" size={13} />
+        <span>Paylaş</span>
       </button>
     </div>
 

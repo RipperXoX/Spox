@@ -644,6 +644,7 @@ pub async fn update_playlist_details(
     playlist_id: String,
     name: String,
     description: Option<String>,
+    is_public: Option<bool>,
 ) -> Result<(), String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -651,7 +652,12 @@ pub async fn update_playlist_details(
     }
     state
         .spotify
-        .update_playlist_details(&playlist_id, trimmed, description.as_deref().unwrap_or(""))
+        .update_playlist_details(
+            &playlist_id,
+            trimmed,
+            description.as_deref().unwrap_or(""),
+            is_public,
+        )
         .await
         .map_err(|e| e.to_string())?;
     let _ = state.cache.delete_by_prefix("playlists_v2:");

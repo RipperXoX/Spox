@@ -80,7 +80,7 @@
   >
     <form
       onsubmit={handleSubmit}
-      class="w-full max-w-md rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+      class="spox-pop-enter w-full max-w-md rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       <h2 class="text-base font-medium text-[#eceef2]">
         {mode === "create" ? "Yeni Çalma Listesi" : "Çalma Listesini Düzenle"}
@@ -110,12 +110,36 @@
           ></textarea>
         </label>
 
-        {#if mode === "create"}
-          <label class="flex items-center gap-2 text-xs text-[#989da8]">
-            <input type="checkbox" bind:checked={isPublic} disabled={busy} class="accent-[#2ec26b]" />
-            <span>Herkese açık çalma listesi</span>
-          </label>
-        {/if}
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-[#131418] px-3 py-2.5 ring-1 ring-white/[0.06]">
+          <div>
+            <div class="text-xs font-medium text-[#eceef2]">Görünürlük</div>
+            <div class="text-[11px] text-[#787d89]">
+              {isPublic ? "Profilinde ve bağlantıyla herkes görebilir." : "Yalnızca sen görebilirsin (Gizli)."}
+            </div>
+          </div>
+          <div class="flex shrink-0 gap-1 rounded-lg bg-[#1d1f24] p-0.5">
+            <button
+              type="button"
+              disabled={busy}
+              onclick={() => (isPublic = false)}
+              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {!isPublic
+                ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+            >
+              Gizli
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onclick={() => (isPublic = true)}
+              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {isPublic
+                ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+            >
+              Herkese Açık
+            </button>
+          </div>
+        </div>
 
         {#if errorText}
           <div class="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300 ring-1 ring-red-400/20">
