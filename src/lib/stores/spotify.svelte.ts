@@ -541,14 +541,24 @@ class SpotifyStore {
     }
   }
 
+  async refreshDevices() {
+    if (!this.isAuthenticated) return;
+    const epoch = this.sessionEpoch;
+    try {
+      const devices = await getDevices();
+      if (epoch === this.sessionEpoch) {
+        this.devices = devices;
+      }
+    } catch {
+      // silent
+    }
+  }
+
   async refreshPlayback() {
     if (!this.isAuthenticated) return;
     const epoch = this.sessionEpoch;
     try {
-      const [playback, devices] = await Promise.all([
-        getPlaybackState(),
-        getDevices().catch(() => this.devices),
-      ]);
+      const playback = await getPlaybackState();
       if (epoch !== this.sessionEpoch) return;
       if (playback) {
         this.playback = playback;
@@ -556,7 +566,6 @@ class SpotifyStore {
       } else if (this.playback && !this.localEngine?.isPlaying) {
         this.playback = { ...this.playback, isPlaying: false };
       }
-      this.devices = devices;
     } catch {
       // silent background refresh
     }

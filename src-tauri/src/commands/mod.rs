@@ -1017,6 +1017,7 @@ pub async fn get_playback_state(
 
 #[tauri::command]
 pub async fn play_spotify(
+    app: AppHandle,
     state: State<'_, AppState>,
     context_uri: Option<String>,
     track_uri: Option<String>,
@@ -1024,6 +1025,15 @@ pub async fn play_spotify(
     shuffle: Option<bool>,
 ) -> Result<(), String> {
     let starting_new_item = context_uri.is_some() || track_uri.is_some();
+
+    // If no external device is specified and local engine isn't running yet, auto-start it
+    // so playback goes directly through zero-rate-limit librespot instead of Web API.
+    if device_id.is_none() && starting_new_item && !state.audio.is_running().await {
+        if let Ok(token) = state.auth.get_valid_access_token().await {
+            let _ = state.audio.start(&token, Some(app)).await;
+        }
+    }
+
     let route_local = device_id.is_none()
         && ((starting_new_item && state.audio.is_running().await)
             || state.audio.is_active_playback().await);

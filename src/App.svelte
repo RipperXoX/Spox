@@ -1370,7 +1370,10 @@
         </button>
         <button
           type="button"
-          onclick={() => (devicesPanelOpen = !devicesPanelOpen)}
+          onclick={() => {
+            devicesPanelOpen = !devicesPanelOpen;
+            if (devicesPanelOpen) void spotifyStore.refreshDevices();
+          }}
           class="flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12px] transition-colors {devicesPanelOpen
             ? 'bg-white/[0.09] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#d5d8e0]'}"
