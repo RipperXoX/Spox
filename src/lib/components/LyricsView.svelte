@@ -5,6 +5,7 @@
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
@@ -162,6 +163,25 @@
     {/if}
 
     <div class="flex shrink-0 items-center gap-1.5">
+      {#if track && spotifyStore.isAuthenticated}
+        {@const likedTrack = spotifyStore.isTrackLiked(track.id)}
+        <button
+          type="button"
+          onclick={() => spotifyStore.toggleLikeTrack(track)}
+          class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 {likedTrack
+            ? 'bg-white/[0.08] text-[#2ec26b]'
+            : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
+          title={likedTrack ? "Beğenilenlerden çıkar" : "Beğen"}
+          aria-label="Beğen"
+        >
+          <Icon name={likedTrack ? "heart-filled" : "heart"} size={14} />
+        </button>
+        <AddToPlaylistMenu
+          {track}
+          position="down"
+          triggerClass="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.04] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+        />
+      {/if}
       <button
         type="button"
         onclick={() => appState.toggleLyricsVisualizer()}

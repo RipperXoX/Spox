@@ -3,6 +3,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   type SortKey = "index" | "name" | "album" | "duration";
@@ -363,7 +364,7 @@
                 {/if}
               </div>
 
-              <div class="flex items-center justify-end gap-1.5">
+              <div class="flex items-center justify-end gap-1">
                 <button
                   type="button"
                   onclick={(e) => {
@@ -378,6 +379,12 @@
                 >
                   <Icon name={liked ? "heart-filled" : "heart"} size={13} />
                 </button>
+
+                <AddToPlaylistMenu
+                  {track}
+                  position="down"
+                  triggerClass="flex h-6 w-6 items-center justify-center rounded-md text-[#7c818d] opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-white group-hover:opacity-100"
+                />
 
                 <span class="w-9 text-right text-[11.5px] tabular-nums text-[#727783]">
                   {formatDuration(track.durationMs)}
