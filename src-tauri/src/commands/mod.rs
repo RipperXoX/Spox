@@ -766,12 +766,19 @@ pub async fn upload_playlist_cover(
             .map_err(|e| format!("JPEG sıkıştırma hatası: {e}"))?;
     }
 
-    let encoded_b64 = STANDARD.encode(&jpeg_bytes);
-    state
-        .spotify
-        .upload_playlist_cover_jpeg(&playlist_id, &encoded_b64)
+    if state
+        .audio
+        .spclient_upload_playlist_cover(&playlist_id, &jpeg_bytes)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_err()
+    {
+        let encoded_b64 = STANDARD.encode(&jpeg_bytes);
+        state
+            .spotify
+            .upload_playlist_cover_jpeg(&playlist_id, &encoded_b64)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
 
     let _ = state.cache.delete_by_prefix("playlists_v2:");
     let _ = state.cache.delete_by_prefix("playlists:");

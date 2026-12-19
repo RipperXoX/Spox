@@ -2008,6 +2008,67 @@ impl LocalAudioEngine {
         Ok(())
     }
 
+    /// Uploads a raw JPEG playlist cover via Spotify's internal `image-upload.spotify.com/v4/playlist`
+    /// + SpClient (zero public Web API 429 rate limits).
+    pub async fn spclient_upload_playlist_cover(
+        &self,
+        playlist_id: &str,
+        jpeg_bytes: &[u8],
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let client = reqwest::Client::new();
+        let up_resp = client
+            .post("https://image-upload.spotify.com/v4/playlist")
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "image/jpeg")
+            .header("Accept", "application/json")
+            .body(jpeg_bytes.to_vec())
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !up_resp.status().is_success() {
+            let st = up_resp.status();
+            let txt = up_resp.text().await.unwrap_or_default();
+            eprintln!("[Spox] image-upload.spotify.com failed ({st}): {txt}");
+            return Err(format!("image-upload {st}: {txt}"));
+        }
+
+        let up_json: serde_json::Value = up_resp.json().await.map_err(|e| e.to_string())?;
+        let upload_token = up_json
+            .get("uploadToken")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "uploadToken alınamadı".to_string())?;
+
+        let set_url = format!(
+            "https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/image/{upload_token}"
+        );
+        let set_resp = client
+            .post(&set_url)
+            .bearer_auth(&token.access_token)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !set_resp.status().is_success() {
+            let st = set_resp.status();
+            let txt = set_resp.text().await.unwrap_or_default();
+            eprintln!("[Spox] spclient set playlist image failed ({st}): {txt}");
+            return Err(format!("spclient set image {st}: {txt}"));
+        }
+        Ok(())
+    }
+
     /// Toggles collaborative (katkıya açık) mode on a playlist via zero-429 SpClient `playlist4`.
     pub async fn spclient_set_playlist_collaborative(
         &self,
