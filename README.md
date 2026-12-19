@@ -22,21 +22,6 @@
 
 ---
 
-## Ekran Görüntüleri
-
-### Ana Sayfa & Zen Modu
-![Spox Ana Sayfa](docs/screenshots/home.png)
-
-### Spotify Profili & Aylık En Çok Dinlenenler
-![Spox Profil](docs/screenshots/profile.png)
-
-### Boyutlandırılabilir Mini Oynatıcı (Her Zaman Üstte)
-<p align="center">
-  <img src="docs/screenshots/mini-player.png" alt="Spox Mini Oynatıcı" width="420" />
-</p>
-
----
-
 ## Öne Çıkan Özellikler
 
 - **Ultra Düşük RAM & Güç Tüketimi:** Aktif kullanımda düşük bellek ayak izi; **Eco Tray Mode** (pencere kapatıldığında WebView'ı sonlandırma) ile arka planda müzik çalarken **~15–25 MB RAM** ve **<%0.5 CPU**. Ayarlar içindeki canlı RAM monitörü Windows Görev Yöneticisi ile birebir ölçüm sunar.
