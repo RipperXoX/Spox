@@ -28,7 +28,7 @@
 - **Bağımsız Yerel Ses Motoru (`librespot 0.8`):** Resmi Spotify uygulaması kapalıyken bile doğrudan çalar; **96 / 160 / 320 kbps** akış kalitesi ve **10-band Rust Ekolayzer (EQ)** destekler *(Spotify Premium gerektirir)*.
 - **5 Ana Tema & Özel Vurgu Rengi:** **Koyu**, **Gece (AMOLED)**, **Okyanus**, **Orman** ve **Açık** temaları arasında katmanlı geçiş animasyonu + özel mat renk seçici ile tüm çubuk ve vurguları kişiselleştirme.
 - **Yenilenen Boyutlandırılabilir Mini Oynatıcı:** Kenarlardan serbestçe büyütüp küçültme veya tek tıkla **Kompakt Çubuk**, **Orta Mod** ve **Albüm Kartı** görünümleri arasında geçiş, her zaman üstte sabitleme ve canlı beğeni senkronu.
-- **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı (`127.0.0.1:17492/obs`). **Modern Kart**, **Kompakt Şerit** ve **Minimal** stilleri, Spox vurgu rengi uyumu ve duraklatınca gizleme seçeneği.
+- **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı. **Modern Kart**, **Kompakt Şerit** ve **Minimal** stilleri, Spox vurgu rengi uyumu ve duraklatınca gizleme seçeneği.
 - **4 Katmanlı Şarkı Sözü Motoru:** Büyük ekran senkronize şarkı sözleri, albüm rengine uyumlu arka plan ve Türkçe/nadir parçalarda yüksek kapsama oranı.
 - **Masaüstü & Sosyal Entegrasyonlar:** Gerçek **"Spox dinliyor"** Discord Rich Presence, Windows SMTC medya kontrolleri, global kısayollar, dinleme etkinliği istatistikleri, podcast desteği ve otomatik uygulama güncellemesi.
 - **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).
