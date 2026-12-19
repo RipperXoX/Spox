@@ -6,8 +6,14 @@
     mode: "create" | "edit";
     initialName?: string;
     initialDescription?: string;
+    initialCoverUrl?: string | null;
     onClose: () => void;
-    onSubmit: (data: { name: string; description: string; isPublic: boolean }) => Promise<void>;
+    onSubmit: (data: {
+      name: string;
+      description: string;
+      isPublic: boolean;
+      coverBase64?: string | null;
+    }) => Promise<void>;
   }
 
   let {
@@ -15,6 +21,7 @@
     mode,
     initialName = "",
     initialDescription = "",
+    initialCoverUrl = null,
     onClose,
     onSubmit,
   }: Props = $props();
@@ -22,6 +29,9 @@
   let name = $state("");
   let description = $state("");
   let isPublic = $state(false);
+  let coverBase64 = $state<string | null>(null);
+  let coverPreview = $state<string | null>(null);
+  let fileInputEl = $state<HTMLInputElement | null>(null);
   let busy = $state(false);
   let errorText = $state<string | null>(null);
   let nameInputEl = $state<HTMLInputElement | null>(null);
@@ -36,6 +46,8 @@
     name = initialName;
     description = initialDescription;
     isPublic = false;
+    coverBase64 = null;
+    coverPreview = initialCoverUrl;
     errorText = null;
     void tick().then(() => {
       nameInputEl?.focus();
@@ -51,13 +63,38 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  function handleFileSelected(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      errorText = "Görsel dosyası 10 MB'dan küçük olmalıdır.";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : null;
+      if (result) {
+        coverBase64 = result;
+        coverPreview = result;
+        errorText = null;
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
     if (!name.trim() || busy) return;
     busy = true;
     errorText = null;
     try {
-      await onSubmit({ name: name.trim(), description: description.trim(), isPublic });
+      await onSubmit({
+        name: name.trim(),
+        description: description.trim(),
+        isPublic,
+        coverBase64,
+      });
       busy = false;
       onClose();
     } catch (err) {
@@ -87,6 +124,60 @@
       </h2>
 
       <div class="mt-4 space-y-3">
+        <!-- Cover Image Picker -->
+        <div class="flex items-center gap-3.5 rounded-xl bg-[#131418] p-2.5 ring-1 ring-white/[0.06]">
+          <button
+            type="button"
+            disabled={busy}
+            onclick={() => fileInputEl?.click()}
+            class="group relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/[0.05] text-[#7c818d] ring-1 ring-white/[0.08] transition-colors hover:ring-[#38d9e8]/50"
+            title="Kapak fotoğrafı seç"
+          >
+            {#if coverPreview}
+              <img src={coverPreview} alt="Kapak önizleme" class="h-full w-full object-cover" />
+            {:else}
+              <span class="text-[11px] font-medium">Kapak</span>
+            {/if}
+          </button>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-medium text-[#eceef2]">Kapak Fotoğrafı</div>
+            <div class="mt-0.5 text-[11px] text-[#787d89]">
+              JPG veya PNG seç; Spox otomatik 512×512 kareye uyarlar.
+            </div>
+            <div class="mt-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onclick={() => fileInputEl?.click()}
+                class="rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.14] disabled:opacity-50"
+              >
+                Dosya Aç
+              </button>
+              {#if coverBase64}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onclick={() => {
+                    coverBase64 = null;
+                    coverPreview = initialCoverUrl;
+                    if (fileInputEl) fileInputEl.value = "";
+                  }}
+                  class="rounded-lg px-2 py-1 text-[11px] text-[#8e939f] hover:text-white"
+                >
+                  Kaldır
+                </button>
+              {/if}
+            </div>
+          </div>
+          <input
+            bind:this={fileInputEl}
+            type="file"
+            accept="image/jpeg,image/png"
+            onchange={handleFileSelected}
+            class="hidden"
+          />
+        </div>
+
         <label class="block space-y-1">
           <span class="text-[11.5px] text-[#8e939f]">Liste Adı</span>
           <input

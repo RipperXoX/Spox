@@ -725,6 +725,60 @@ pub async fn update_playlist_details(
 }
 
 #[tauri::command]
+pub async fn upload_playlist_cover(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    image_base64: String,
+) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use image::codecs::jpeg::JpegEncoder;
+
+    let raw_b64 = image_base64
+        .split_once(',')
+        .map(|(_, data)| data)
+        .unwrap_or(&image_base64)
+        .trim();
+    let decoded = STANDARD
+        .decode(raw_b64.as_bytes())
+        .map_err(|_| "Görsel verisi okunamadı.".to_string())?;
+
+    let img = image::load_from_memory(&decoded)
+        .map_err(|_| "Desteklenmeyen görsel formatı (JPG veya PNG seçin).".to_string())?;
+
+    // Center-crop to square and resize to 512x512 so it always stays well under Spotify's 256 KB limit.
+    let (w, h) = (img.width(), img.height());
+    let side = w.min(h);
+    let cropped = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
+    let resized = cropped.resize_exact(512, 512, image::imageops::FilterType::Lanczos3);
+    let rgb = resized.to_rgb8();
+
+    let mut jpeg_bytes = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, 84);
+    encoder
+        .encode_image(&rgb)
+        .map_err(|e| format!("JPEG dönüştürme hatası: {e}"))?;
+
+    if jpeg_bytes.len() > 250_000 {
+        jpeg_bytes.clear();
+        let mut encoder_low = JpegEncoder::new_with_quality(&mut jpeg_bytes, 68);
+        encoder_low
+            .encode_image(&rgb)
+            .map_err(|e| format!("JPEG sıkıştırma hatası: {e}"))?;
+    }
+
+    let encoded_b64 = STANDARD.encode(&jpeg_bytes);
+    state
+        .spotify
+        .upload_playlist_cover_jpeg(&playlist_id, &encoded_b64)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_playlist_collaborative(
     state: State<'_, AppState>,
     playlist_id: String,

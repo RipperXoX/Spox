@@ -694,6 +694,14 @@ export async function updatePlaylistDetails(
   return invoke("update_playlist_details", { playlistId, name, description, isPublic });
 }
 
+export async function uploadPlaylistCover(
+  playlistId: string,
+  imageBase64: string
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("upload_playlist_cover", { playlistId, imageBase64 });
+}
+
 export async function setPlaylistCollaborative(
   playlistId: string,
   collaborative: boolean

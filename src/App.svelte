@@ -40,6 +40,7 @@
     setEcoTrayEnabled,
     syncOsMedia,
     toggleMiniPlayer,
+    uploadPlaylistCover,
     type SystemHealth,
     type UpdateInfo,
   } from "./lib/ipc/commands";
@@ -407,11 +408,15 @@
     name: string;
     description: string;
     isPublic: boolean;
+    coverBase64?: string | null;
   }) {
+    let targetId: string | null = null;
     if (playlistModalMode === "create") {
       const created = await spotifyStore.createUserPlaylist(data.name, data.description, data.isPublic);
+      targetId = created.id;
       tabsStore.openPlaylistTab(created);
     } else if (editingPlaylistId) {
+      targetId = editingPlaylistId;
       await spotifyStore.editUserPlaylist(
         editingPlaylistId,
         data.name,
@@ -419,6 +424,11 @@
         data.isPublic
       );
       tabsStore.renamePlaylistTab(editingPlaylistId, data.name);
+    }
+    if (targetId && data.coverBase64) {
+      await uploadPlaylistCover(targetId, data.coverBase64);
+      spotifyStore.showToast("Kapak fotoğrafı güncellendi");
+      void spotifyStore.loadAuthenticatedData(true);
     }
   }
 

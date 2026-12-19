@@ -669,6 +669,43 @@ impl SpotifyClient {
         self.send_command(Method::PUT, &path, Some(body)).await
     }
 
+    /// Uploads a base64-encoded JPEG cover image (< 256 KB) to a user-owned Spotify playlist.
+    pub async fn upload_playlist_cover_jpeg(
+        &self,
+        playlist_id: &str,
+        base64_jpeg: &str,
+    ) -> Result<(), SpotifyError> {
+        let token = self.auth.get_valid_access_token().await?;
+        let url = format!("https://api.spotify.com/v1/playlists/{playlist_id}/images");
+        let resp = self
+            .http
+            .put(&url)
+            .bearer_auth(&token)
+            .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
+            .body(base64_jpeg.to_string())
+            .send()
+            .await?;
+
+        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            let wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(5);
+            return Err(SpotifyError::RateLimited(wait));
+        }
+        if !resp.status().is_success() {
+            let code = resp.status().as_u16();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(SpotifyError::Api {
+                status: code,
+                message: text,
+            });
+        }
+        Ok(())
+    }
+
     pub async fn set_shuffle(&self, state: bool) -> Result<(), SpotifyError> {
         let path = format!("/me/player/shuffle?state={state}");
         self.send_command(Method::PUT, &path, None).await

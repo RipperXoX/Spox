@@ -169,6 +169,7 @@ pub fn run() {
             commands::remove_track_from_playlist,
             commands::create_playlist,
             commands::update_playlist_details,
+            commands::upload_playlist_cover,
             commands::set_playlist_collaborative,
             commands::move_playlist_track,
             commands::get_notifications,
