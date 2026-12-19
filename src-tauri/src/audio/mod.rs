@@ -1792,14 +1792,31 @@ impl LocalAudioEngine {
         root_changes.want_sync_result = Some(false);
 
         if let Ok(root_body) = root_changes.write_to_bytes() {
-            let root_url =
-                format!("https://spclient.wg.spotify.com/playlist/v2/user/{username}/rootlist/changes");
+            let root_base =
+                format!("https://spclient.wg.spotify.com/playlist/v2/user/{username}/rootlist");
+            if let Ok(rev_resp) = client
+                .get(format!("{root_base}?from=0&length=0"))
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/x-protobuf")
+                .send()
+                .await
+            {
+                if let Ok(rev_bytes) = rev_resp.bytes().await {
+                    if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                        if let Some(rev) = sel.revision {
+                            root_changes.base_revision = Some(rev);
+                        }
+                    }
+                }
+            }
+            let final_root_body = root_changes.write_to_bytes().unwrap_or(root_body);
+            let root_url = format!("{root_base}/changes");
             let _ = client
                 .post(&root_url)
                 .bearer_auth(&token.access_token)
                 .header("Content-Type", "application/x-protobuf")
                 .header("Accept", "application/x-protobuf")
-                .body(root_body)
+                .body(final_root_body)
                 .send()
                 .await;
         }
@@ -1870,9 +1887,27 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
+        let client = reqwest::Client::new();
+        let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
+        if let Ok(rev_resp) = client
+            .get(format!("{pl_base}?from=0&length=0"))
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/x-protobuf")
+            .send()
+            .await
+        {
+            if let Ok(rev_bytes) = rev_resp.bytes().await {
+                if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                    if let Some(rev) = sel.revision {
+                        changes.base_revision = Some(rev);
+                    }
+                }
+            }
+        }
+
         let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
-        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
-        let resp = reqwest::Client::new()
+        let url = format!("{pl_base}/changes");
+        let resp = client
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Content-Type", "application/x-protobuf")
@@ -1935,9 +1970,27 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
+        let client = reqwest::Client::new();
+        let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
+        if let Ok(rev_resp) = client
+            .get(format!("{pl_base}?from=0&length=0"))
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/x-protobuf")
+            .send()
+            .await
+        {
+            if let Ok(rev_bytes) = rev_resp.bytes().await {
+                if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                    if let Some(rev) = sel.revision {
+                        changes.base_revision = Some(rev);
+                    }
+                }
+            }
+        }
+
         let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
-        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
-        let resp = reqwest::Client::new()
+        let url = format!("{pl_base}/changes");
+        let resp = client
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Content-Type", "application/x-protobuf")
@@ -1998,9 +2051,27 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
+        let client = reqwest::Client::new();
+        let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
+        if let Ok(rev_resp) = client
+            .get(format!("{pl_base}?from=0&length=0"))
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/x-protobuf")
+            .send()
+            .await
+        {
+            if let Ok(rev_bytes) = rev_resp.bytes().await {
+                if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                    if let Some(rev) = sel.revision {
+                        changes.base_revision = Some(rev);
+                    }
+                }
+            }
+        }
+
         let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
-        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
-        let resp = reqwest::Client::new()
+        let url = format!("{pl_base}/changes");
+        let resp = client
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Content-Type", "application/x-protobuf")
@@ -2057,9 +2128,27 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
+        let client = reqwest::Client::new();
+        let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
+        if let Ok(rev_resp) = client
+            .get(format!("{pl_base}?from=0&length=0"))
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/x-protobuf")
+            .send()
+            .await
+        {
+            if let Ok(rev_bytes) = rev_resp.bytes().await {
+                if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                    if let Some(rev) = sel.revision {
+                        changes.base_revision = Some(rev);
+                    }
+                }
+            }
+        }
+
         let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
-        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
-        let resp = reqwest::Client::new()
+        let url = format!("{pl_base}/changes");
+        let resp = client
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Content-Type", "application/x-protobuf")
