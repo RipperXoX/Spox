@@ -144,7 +144,7 @@ class AppSettingsStore {
     this.persist();
   }
 
-  setTheme(mode: ThemeMode, origin?: { x: number; y: number }) {
+  setTheme(mode: ThemeMode, _origin?: { x: number; y: number }) {
     if (this.theme === mode) return;
 
     const apply = () => {
@@ -162,11 +162,31 @@ class AppSettingsStore {
       return;
     }
 
-    const x = origin?.x ?? window.innerWidth / 2;
-    const y = origin?.y ?? window.innerHeight / 2;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y)
+    // Spawn 2 staggered translucent diagonal sweep layers for a silky layered curtain feel.
+    const spawnVeil = (delayMs: number, background: string, widthPct: number) => {
+      const el = document.createElement("div");
+      el.className = "spox-theme-veil";
+      el.style.width = `${widthPct}%`;
+      el.style.background = background;
+      el.style.animationDelay = `${delayMs}ms`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1100 + delayMs);
+    };
+
+    const isToLight = mode === "light";
+    spawnVeil(
+      0,
+      isToLight
+        ? "linear-gradient(90deg, transparent 0%, rgba(56, 217, 232, 0.16) 45%, rgba(250, 251, 252, 0.38) 75%, transparent 100%)"
+        : "linear-gradient(90deg, transparent 0%, rgba(56, 217, 232, 0.14) 45%, rgba(17, 18, 20, 0.45) 75%, transparent 100%)",
+      34
+    );
+    spawnVeil(
+      85,
+      isToLight
+        ? "linear-gradient(90deg, transparent 0%, rgba(94, 234, 212, 0.14) 50%, transparent 100%)"
+        : "linear-gradient(90deg, transparent 0%, rgba(94, 234, 212, 0.12) 50%, transparent 100%)",
+      22
     );
 
     const transition = document.startViewTransition(() => {
@@ -177,10 +197,14 @@ class AppSettingsStore {
       .then(() => {
         document.documentElement.animate(
           {
-            clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
+            clipPath: [
+              "polygon(-35% 0%, -5% 0%, -35% 100%, -65% 100%)",
+              "polygon(0% 0%, 135% 0%, 105% 100%, 0% 100%)",
+              "polygon(0% 0%, 165% 0%, 165% 100%, 0% 100%)",
+            ],
           },
           {
-            duration: 440,
+            duration: 880,
             easing: "cubic-bezier(0.22, 1, 0.36, 1)",
             pseudoElement: "::view-transition-new(root)",
           }

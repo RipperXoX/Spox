@@ -63,7 +63,7 @@ body {
   height: 0;
 }
 
-/* Native GPU-accelerated circular iris theme transition (Dark <-> Light) */
+/* Native GPU-accelerated layered diagonal theme sweep (Dark <-> Light) */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -75,7 +75,33 @@ body {
 }
 
 ::view-transition-new(root) {
-  z-index: 9999;
+  z-index: 9998;
+}
+
+@keyframes spox-diagonal-veil {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.spox-theme-veil {
+  position: fixed;
+  inset: -10% -25%;
+  pointer-events: none;
+  z-index: 99999;
+  will-change: transform, opacity;
+  animation: spox-diagonal-veil 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Clean custom sliders with light turquoise-blue filled progress track */
