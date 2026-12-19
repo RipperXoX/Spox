@@ -1434,7 +1434,11 @@
 
       <button
         type="button"
-        onclick={() => void toggleMiniPlayer()}
+        onclick={() => {
+          void toggleMiniPlayer().catch((err) => {
+            spotifyStore.showToast(`Mini oynatıcı açılamadı: ${String(err)}`);
+          });
+        }}
         class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
         title="Mini Oynatıcı (Her zaman üstte)"
         aria-label="Mini Oynatıcı"

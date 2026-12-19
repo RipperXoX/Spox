@@ -418,6 +418,9 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
     }
 }
 
+#[cfg(target_os = "windows")]
+const WEBVIEW2_LEAN_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-background-networking --disable-component-update --disable-sync --js-flags=--max-old-space-size=96";
+
 /// Restores the main window if open, or recreates it fresh after Eco Tray Mode destroyed the WebView.
 /// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.
 pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
@@ -439,9 +442,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "windows")]
     {
-        builder = builder.additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-background-networking --disable-component-update --disable-sync --js-flags=--max-old-space-size=96",
-        );
+        builder = builder.additional_browser_args(WEBVIEW2_LEAN_ARGS);
     }
 
     let win = builder.build()?;
@@ -454,7 +455,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Toggles the frameless always-on-top Mini Player window.
+/// Toggles the frameless, resizable, always-on-top Mini Player window.
 /// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.
 pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
     let _guard = WINDOW_OP_LOCK.lock().ok();
@@ -463,18 +464,26 @@ pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
         return Ok(false);
     }
 
-    let _win = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app,
         "mini",
         WebviewUrl::App("index.html?view=mini".into()),
     )
     .title("Spox Mini")
-    .inner_size(340.0, 92.0)
-    .resizable(false)
+    .inner_size(360.0, 104.0)
+    .min_inner_size(270.0, 84.0)
+    .max_inner_size(680.0, 560.0)
+    .resizable(true)
     .decorations(false)
     .always_on_top(true)
-    .skip_taskbar(true)
-    .build()?;
+    .skip_taskbar(true);
+
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.additional_browser_args(WEBVIEW2_LEAN_ARGS);
+    }
+
+    let _win = builder.build()?;
 
     Ok(true)
 }
