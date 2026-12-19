@@ -1584,6 +1584,271 @@ impl LocalAudioEngine {
         Err(format!("SpClient /collection/v2/write {status}: {body_text}"))
     }
 
+    /// Creates a new Spotify playlist via zero-rate-limit SpClient `playlist4` protobuf
+    /// (`POST /playlist/v2/playlist` + `POST /playlist/v2/user/{username}/rootlist/changes`).
+    pub async fn spclient_create_playlist(
+        &self,
+        name: &str,
+        description: &str,
+    ) -> Result<PlaylistSummary, String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Add, CreateListReply, Delta, Item, ItemAttributes, ListAttributes,
+            ListAttributesPartialState, ListChanges, Op, UpdateListAttributes,
+        };
+        use protobuf::Message as _;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        if username.is_empty() {
+            return Err("Kullanıcı adı alınamadı".to_string());
+        }
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut attrs = ListAttributes::new();
+        attrs.name = Some(name.to_string());
+        if !description.is_empty() {
+            attrs.description = Some(description.to_string());
+        }
+        let mut partial = ListAttributesPartialState::new();
+        partial.values = protobuf::MessageField::some(attrs);
+        let mut upd = UpdateListAttributes::new();
+        upd.new_attributes = protobuf::MessageField::some(partial);
+
+        let mut op = Op::new();
+        op.kind = Some(OpKind::UPDATE_LIST_ATTRIBUTES.into());
+        op.update_list_attributes = protobuf::MessageField::some(upd);
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.deltas.push(delta);
+        changes.want_resulting_revisions = Some(false);
+        changes.want_sync_result = Some(false);
+
+        let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let client = reqwest::Client::new();
+        let resp = client
+            .post("https://spclient.wg.spotify.com/playlist/v2/playlist")
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient create_playlist {st}: {txt}"));
+        }
+
+        let reply_bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+        let reply = CreateListReply::parse_from_bytes(&reply_bytes).map_err(|e| e.to_string())?;
+        let playlist_uri = reply
+            .uri
+            .filter(|u| !u.is_empty())
+            .ok_or_else(|| "Oluşturulan çalma listesi URI alınamadı".to_string())?;
+        let playlist_id = playlist_uri
+            .rsplit(':')
+            .next()
+            .unwrap_or(&playlist_uri)
+            .to_string();
+
+        // Attach the new playlist to the user's rootlist so it appears in their library immediately.
+        let mut root_item = Item::new();
+        root_item.uri = Some(playlist_uri.clone());
+        let mut item_attrs = ItemAttributes::new();
+        item_attrs.timestamp = Some(chrono::Utc::now().timestamp_millis());
+        root_item.attributes = protobuf::MessageField::some(item_attrs);
+
+        let mut add = Add::new();
+        add.add_first = Some(true);
+        add.items.push(root_item);
+
+        let mut root_op = Op::new();
+        root_op.kind = Some(OpKind::ADD.into());
+        root_op.add = protobuf::MessageField::some(add);
+
+        let mut root_delta = Delta::new();
+        root_delta.ops.push(root_op);
+
+        let mut root_changes = ListChanges::new();
+        root_changes.deltas.push(root_delta);
+        root_changes.want_resulting_revisions = Some(false);
+        root_changes.want_sync_result = Some(false);
+
+        if let Ok(root_body) = root_changes.write_to_bytes() {
+            let root_url =
+                format!("https://spclient.wg.spotify.com/playlist/v2/user/{username}/rootlist/changes");
+            let _ = client
+                .post(&root_url)
+                .bearer_auth(&token.access_token)
+                .header("Content-Type", "application/x-protobuf")
+                .header("Accept", "application/x-protobuf")
+                .body(root_body)
+                .send()
+                .await;
+        }
+
+        Ok(PlaylistSummary {
+            id: playlist_id,
+            uri: playlist_uri,
+            name: name.to_string(),
+            description: description.to_string(),
+            image_url: None,
+            mosaic_urls: Vec::new(),
+            track_count: 0,
+            owner_name: username,
+        })
+    }
+
+    /// Adds or removes a track in a playlist via zero-rate-limit SpClient `playlist4` protobuf.
+    pub async fn spclient_modify_playlist_track(
+        &self,
+        playlist_id: &str,
+        track_uri: &str,
+        add_track: bool,
+    ) -> Result<(), String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Add, Delta, Item, ItemAttributes, ListChanges, Op, Rem,
+        };
+        use protobuf::Message as _;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut item = Item::new();
+        item.uri = Some(track_uri.to_string());
+        if add_track {
+            let mut attrs = ItemAttributes::new();
+            attrs.timestamp = Some(chrono::Utc::now().timestamp_millis());
+            item.attributes = protobuf::MessageField::some(attrs);
+        }
+
+        let mut op = Op::new();
+        if add_track {
+            op.kind = Some(OpKind::ADD.into());
+            let mut add = Add::new();
+            add.add_last = Some(true);
+            add.items.push(item);
+            op.add = protobuf::MessageField::some(add);
+        } else {
+            op.kind = Some(OpKind::REM.into());
+            let mut rem = Rem::new();
+            rem.items.push(item);
+            rem.items_as_key = Some(true);
+            op.rem = protobuf::MessageField::some(rem);
+        }
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.deltas.push(delta);
+        changes.want_resulting_revisions = Some(false);
+        changes.want_sync_result = Some(false);
+
+        let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient modify_playlist_track {st}: {txt}"));
+        }
+        Ok(())
+    }
+
+    /// Updates a playlist's name and description via zero-rate-limit SpClient `playlist4` protobuf.
+    pub async fn spclient_update_playlist_details(
+        &self,
+        playlist_id: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<(), String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Delta, ListAttributes, ListAttributesPartialState, ListChanges, Op,
+            UpdateListAttributes,
+        };
+        use protobuf::Message as _;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut attrs = ListAttributes::new();
+        attrs.name = Some(name.to_string());
+        attrs.description = Some(description.to_string());
+
+        let mut partial = ListAttributesPartialState::new();
+        partial.values = protobuf::MessageField::some(attrs);
+
+        let mut upd = UpdateListAttributes::new();
+        upd.new_attributes = protobuf::MessageField::some(partial);
+
+        let mut op = Op::new();
+        op.kind = Some(OpKind::UPDATE_LIST_ATTRIBUTES.into());
+        op.update_list_attributes = protobuf::MessageField::some(upd);
+
+        let mut delta = Delta::new();
+        delta.ops.push(op);
+
+        let mut changes = ListChanges::new();
+        changes.deltas.push(delta);
+        changes.want_resulting_revisions = Some(false);
+        changes.want_sync_result = Some(false);
+
+        let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let url = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/changes");
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient update_playlist_details {st}: {txt}"));
+        }
+        Ok(())
+    }
+
     /// Fetches Spotify Desktop's live Friend Activity by combining:
     /// 1. `PUT /presence-view/v2/init-friend-feed/{connection_id}` (registers live Dealer pushes)
     /// 2. `GET /presence-view/v1/user/{friend}` in parallel for all followed user profiles

@@ -569,11 +569,18 @@ pub async fn add_track_to_playlist(
     playlist_id: String,
     track_uri: String,
 ) -> Result<(), String> {
-    state
-        .spotify
-        .add_track_to_playlist(&playlist_id, &track_uri)
+    if state
+        .audio
+        .spclient_modify_playlist_track(&playlist_id, &track_uri, true)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_err()
+    {
+        state
+            .spotify
+            .add_track_to_playlist(&playlist_id, &track_uri)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     let _ = state
         .cache
         .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
@@ -591,11 +598,18 @@ pub async fn remove_track_from_playlist(
     playlist_id: String,
     track_uri: String,
 ) -> Result<(), String> {
-    state
-        .spotify
-        .remove_track_from_playlist(&playlist_id, &track_uri)
+    if state
+        .audio
+        .spclient_modify_playlist_track(&playlist_id, &track_uri, false)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_err()
+    {
+        state
+            .spotify
+            .remove_track_from_playlist(&playlist_id, &track_uri)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     let _ = state
         .cache
         .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
@@ -618,21 +632,31 @@ pub async fn create_playlist(
     if trimmed.is_empty() {
         return Err("Çalma listesi adı boş olamaz".to_string());
     }
-    let user_id = if let Some(sess) = state.audio.session().await {
-        sess.username()
-    } else {
-        "me".to_string()
+    let desc = description.as_deref().unwrap_or("");
+    let created = match state.audio.spclient_create_playlist(trimmed, desc).await {
+        Ok(pl) => {
+            if let Some(pub_flag) = is_public {
+                // Best-effort visibility sync without blocking creation on Web API rate limits
+                let _ = state
+                    .spotify
+                    .update_playlist_details(&pl.id, trimmed, desc, Some(pub_flag))
+                    .await;
+            }
+            pl
+        }
+        Err(_) => {
+            let user_id = if let Some(sess) = state.audio.session().await {
+                sess.username()
+            } else {
+                "me".to_string()
+            };
+            state
+                .spotify
+                .create_playlist(&user_id, trimmed, desc, is_public.unwrap_or(false))
+                .await
+                .map_err(|e| e.to_string())?
+        }
     };
-    let created = state
-        .spotify
-        .create_playlist(
-            &user_id,
-            trimmed,
-            description.as_deref().unwrap_or(""),
-            is_public.unwrap_or(false),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
     let _ = state.cache.delete_by_prefix("playlists_v2:");
     let _ = state.cache.delete_by_prefix("playlists:");
     Ok(created)
@@ -650,16 +674,26 @@ pub async fn update_playlist_details(
     if trimmed.is_empty() {
         return Err("Çalma listesi adı boş olamaz".to_string());
     }
-    state
-        .spotify
-        .update_playlist_details(
-            &playlist_id,
-            trimmed,
-            description.as_deref().unwrap_or(""),
-            is_public,
-        )
+    let desc = description.as_deref().unwrap_or("");
+    if state
+        .audio
+        .spclient_update_playlist_details(&playlist_id, trimmed, desc)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_ok()
+    {
+        if is_public.is_some() {
+            let _ = state
+                .spotify
+                .update_playlist_details(&playlist_id, trimmed, desc, is_public)
+                .await;
+        }
+    } else {
+        state
+            .spotify
+            .update_playlist_details(&playlist_id, trimmed, desc, is_public)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     let _ = state.cache.delete_by_prefix("playlists_v2:");
     let _ = state.cache.delete_by_prefix("playlists:");
     Ok(())
