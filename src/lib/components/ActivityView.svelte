@@ -1,23 +1,30 @@
+<script module lang="ts">
+  import type { ListeningActivity } from "../ipc/commands";
+
+  let memActivity: ListeningActivity | null = null;
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import {
     cachedCoverUrl,
     getListeningActivity,
     type HistoryEntry,
-    type ListeningActivity,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
-  let activity = $state<ListeningActivity | null>(null);
+  let activity = $state<ListeningActivity | null>(memActivity);
 
   async function refresh() {
     if (!spotifyStore.isAuthenticated) return;
     loading = true;
     try {
-      activity = await getListeningActivity();
+      const res = await getListeningActivity();
+      activity = res;
+      memActivity = res;
     } catch {
       // keep previous state quietly
     } finally {

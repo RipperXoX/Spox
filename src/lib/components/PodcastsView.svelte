@@ -1,3 +1,11 @@
+<script module lang="ts">
+  import type { PodcastEpisode, PodcastShow } from "../ipc/commands";
+
+  let memShows: PodcastShow[] = [];
+  let memShowsLoadedWithEngine = false;
+  const memEpisodesByShow = new Map<string, PodcastEpisode[]>();
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import {
@@ -5,19 +13,17 @@
     getSavedShows,
     getShowEpisodes,
     playSpotify,
-    type PodcastEpisode,
-    type PodcastShow,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
 
-  let shows = $state<PodcastShow[]>([]);
+  let shows = $state<PodcastShow[]>(memShows);
   let selectedShow = $state<PodcastShow | null>(null);
   let episodes = $state<PodcastEpisode[]>([]);
   let loadingShows = $state(false);
   let loadingEpisodes = $state(false);
   let errorText = $state<string | null>(null);
-  let loadedWithEngine = $state(false);
+  let loadedWithEngine = $state(memShowsLoadedWithEngine);
   let episodesReqSeq = 0;
 
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
@@ -39,8 +45,11 @@
     errorText = null;
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
-      shows = await getSavedShows(30, 0, force);
+      const res = await getSavedShows(30, 0, force);
+      shows = res;
+      memShows = res;
       loadedWithEngine = withEngine;
+      memShowsLoadedWithEngine = withEngine;
     } catch (err) {
       loadedWithEngine = withEngine;
       errorText = String(err);
@@ -52,10 +61,18 @@
   async function openShow(show: PodcastShow, force = false) {
     const seq = ++episodesReqSeq;
     selectedShow = show;
+    const cached = !force ? memEpisodesByShow.get(show.id) : undefined;
+    if (cached && cached.length > 0) {
+      episodes = cached;
+      loadingEpisodes = false;
+      errorText = null;
+      return;
+    }
     loadingEpisodes = true;
     errorText = null;
     try {
       const res = await getShowEpisodes(show.id, 30, 0, force);
+      memEpisodesByShow.set(show.id, res);
       if (seq === episodesReqSeq && selectedShow?.id === show.id) {
         episodes = res;
       }

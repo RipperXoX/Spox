@@ -1,9 +1,19 @@
+<script module lang="ts">
+  import type { AlbumDetail } from "../ipc/commands";
+
+  const albumMemCache = new Map<string, AlbumDetail>();
+  function putAlbumCache(id: string, detail: AlbumDetail) {
+    if (albumMemCache.size >= 25) {
+      const firstKey = albumMemCache.keys().next().value;
+      if (firstKey) albumMemCache.delete(firstKey);
+    }
+    albumMemCache.set(id, detail);
+  }
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
-  import {
-    getAlbumDetail,
-    type AlbumDetail,
-  } from "../ipc/commands";
+  import { getAlbumDetail } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import TrackList from "./TrackList.svelte";
@@ -37,6 +47,15 @@
 
   async function load(id: string, force = false) {
     const seq = ++reqSeq;
+    const cached = !force ? albumMemCache.get(id) : undefined;
+    if (cached) {
+      album = cached;
+      loadedId = id;
+      loadedWithEngine = true;
+      loading = false;
+      errorText = null;
+      return;
+    }
     if (loadedId !== id) {
       album = null;
     }
@@ -45,6 +64,7 @@
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getAlbumDetail(id, force);
+      putAlbumCache(id, res);
       if (seq === reqSeq && albumId === id) {
         album = res;
         loadedId = id;

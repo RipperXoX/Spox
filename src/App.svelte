@@ -28,7 +28,10 @@
     extractCoverTint,
     getAudioQuality,
     getDiscordRpcEnabled,
+    getListeningActivity,
     getSystemHealth,
+    getTopArtistsMonth,
+    getUserProfileView,
     installUpdate,
     listenMediaKeys,
     listenPowerChanges,
@@ -133,6 +136,21 @@
         }
       }
     });
+  });
+
+  let warmedUpCache = false;
+  $effect(() => {
+    const auth = spotifyStore.isAuthenticated;
+    const ready = engineRunning;
+    if (!auth || !ready || warmedUpCache || appState.ecoMode) return;
+    warmedUpCache = true;
+    const timer = setTimeout(() => {
+      if (document.hidden || !spotifyStore.isAuthenticated) return;
+      void getUserProfileView(false);
+      void getTopArtistsMonth(14).catch(() => {});
+      void getListeningActivity().catch(() => {});
+    }, 2200);
+    return () => clearTimeout(timer);
   });
 
   // Extract subtle, soft album tint in Rust when cover changes (skipped in Eco Mode).

@@ -1,26 +1,39 @@
+<script module lang="ts">
+  import type { FriendActivityItem } from "../ipc/commands";
+
+  let memFriends: FriendActivityItem[] = [];
+  let memFriendNote: string | null = null;
+  let memFriendsLoadedAt = 0;
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import {
     cachedCoverUrl,
     getFriendActivity,
     playSpotify,
-    type FriendActivityItem,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
-  let items = $state<FriendActivityItem[]>([]);
-  let note = $state<string | null>(null);
+  let items = $state<FriendActivityItem[]>(memFriends);
+  let note = $state<string | null>(memFriendNote);
 
-  async function refresh() {
+  async function refresh(force = false) {
     if (!spotifyStore.isAuthenticated) return;
+    if (!force && memFriendsLoadedAt > 0 && Date.now() - memFriendsLoadedAt < 45_000) {
+      return;
+    }
     loading = true;
     try {
       const res = await getFriendActivity();
       items = res.items;
       note = res.note;
+      memFriends = res.items;
+      memFriendNote = res.note;
+      memFriendsLoadedAt = Date.now();
     } catch (err) {
       note = String(err);
     } finally {
@@ -63,7 +76,7 @@
     <span class="text-[11px] font-medium text-[#727783]">Arkadaş Etkinliği</span>
     <button
       type="button"
-      onclick={() => void refresh()}
+      onclick={() => void refresh(true)}
       disabled={loading}
       class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
     >
@@ -86,7 +99,7 @@
       </p>
       <button
         type="button"
-        onclick={() => void refresh()}
+        onclick={() => void refresh(true)}
         class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-[#d5d8e0] transition-colors hover:bg-white/[0.11]"
       >
         Tekrar Dene

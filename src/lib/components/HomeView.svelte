@@ -1,9 +1,15 @@
+<script module lang="ts">
+  import type { ArtistSummary } from "../ipc/commands";
+
+  let memHomeTopArtists: ArtistSummary[] = [];
+  let memHomeArtistsLoadedAt = 0;
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     getTopArtistsMonth,
-    type ArtistSummary,
     type PlaylistSummary,
     type SystemHealth,
   } from "../ipc/commands";
@@ -23,9 +29,9 @@
   let artistRowEl = $state<HTMLDivElement | null>(null);
   let allRowEl = $state<HTMLDivElement | null>(null);
 
-  let topArtists = $state<ArtistSummary[]>([]);
+  let topArtists = $state<ArtistSummary[]>(memHomeTopArtists);
   let artistsLoading = $state(false);
-  let artistsLoaded = $state(false);
+  let artistsLoaded = $state(memHomeTopArtists.length > 0);
 
   function readPlayCounts(): Record<string, number> {
     if (typeof localStorage === "undefined") return {};
@@ -63,11 +69,14 @@
     }
 
     untrack(() => {
-      if (artistsLoaded || artistsLoading) return;
+      const fresh = memHomeArtistsLoadedAt > 0 && Date.now() - memHomeArtistsLoadedAt < 300_000;
+      if ((artistsLoaded && fresh) || artistsLoading) return;
       artistsLoading = true;
       void getTopArtistsMonth(14)
         .then((res) => {
           topArtists = res;
+          memHomeTopArtists = res;
+          memHomeArtistsLoadedAt = Date.now();
           artistsLoaded = true;
         })
         .catch(() => {

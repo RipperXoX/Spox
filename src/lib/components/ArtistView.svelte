@@ -1,9 +1,21 @@
+<script module lang="ts">
+  import type { ArtistDetail } from "../ipc/commands";
+
+  const artistMemCache = new Map<string, ArtistDetail>();
+  function putArtistCache(id: string, detail: ArtistDetail) {
+    if (artistMemCache.size >= 25) {
+      const firstKey = artistMemCache.keys().next().value;
+      if (firstKey) artistMemCache.delete(firstKey);
+    }
+    artistMemCache.set(id, detail);
+  }
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     getArtistDetail,
-    type ArtistDetail,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -27,6 +39,15 @@
 
   async function load(id: string, force = false) {
     const seq = ++reqSeq;
+    const cached = !force ? artistMemCache.get(id) : undefined;
+    if (cached) {
+      artist = cached;
+      loadedId = id;
+      loadedWithEngine = true;
+      loading = false;
+      errorText = null;
+      return;
+    }
     if (loadedId !== id) {
       artist = null;
     }
@@ -35,6 +56,7 @@
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
       const res = await getArtistDetail(id, force);
+      putArtistCache(id, res);
       if (seq === reqSeq && artistId === id) {
         artist = res;
         loadedId = id;
