@@ -2051,13 +2051,13 @@ impl LocalAudioEngine {
             .ok_or_else(|| "uploadToken alınamadı".to_string())?;
 
         let set_url = format!(
-            "https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/image/{upload_token}"
+            "https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}/image"
         );
         let set_resp = client
             .post(&set_url)
             .bearer_auth(&token.access_token)
-            .header("Content-Length", "0")
-            .body(Vec::new())
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "uploadToken": upload_token }))
             .send()
             .await
             .map_err(|e| e.to_string())?;

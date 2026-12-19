@@ -33,6 +33,7 @@ const SPOTIFY_SCOPES: &str = concat!(
     "playlist-read-collaborative ",
     "playlist-modify-public ",
     "playlist-modify-private ",
+    "ugc-image-upload ",
     "user-read-playback-state ",
     "user-modify-playback-state ",
     "user-read-currently-playing ",
