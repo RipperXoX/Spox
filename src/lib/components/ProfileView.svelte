@@ -44,11 +44,16 @@
 
   const displayPublicPlaylists = $derived.by(() => {
     if (profileView && profileView.publicPlaylists.length > 0) {
-      // Enrich with trackCount/mosaic from library when available
+      // Prefer local library cover/mosaic metadata so mosaic playlists render crisply without 404s.
       return profileView.publicPlaylists.map((p) => {
         const local = spotifyStore.playlists.find((lp) => lp.id === p.id);
         return local
-          ? { ...p, trackCount: local.trackCount, mosaicUrls: local.mosaicUrls }
+          ? {
+              ...p,
+              imageUrl: local.imageUrl ?? (local.mosaicUrls?.length ? null : p.imageUrl),
+              trackCount: local.trackCount,
+              mosaicUrls: local.mosaicUrls,
+            }
           : p;
       });
     }

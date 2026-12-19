@@ -631,7 +631,9 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
             let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
             CloseHandle(handle);
             if ok != 0 {
-                counters.private_usage as u64
+                // Use WorkingSetSize (physical RAM actually resident in memory) rather than
+                // virtual commit (PrivateUsage), which over-reports reserved GPU/V8 virtual pages.
+                (counters.working_set_size as u64).min(counters.private_usage as u64)
             } else {
                 0
             }

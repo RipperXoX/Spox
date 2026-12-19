@@ -20,6 +20,14 @@
     iconSize = 14,
   }: Props = $props();
 
+  let singleFailed = $state(false);
+
+  $effect(() => {
+    const _u = imageUrl;
+    void _u;
+    singleFailed = false;
+  });
+
   const resolvedMosaic = $derived(
     mosaicUrls
       .slice(0, 4)
@@ -27,7 +35,11 @@
       .filter((u): u is string => Boolean(u))
   );
   const resolvedSingle = $derived(
-    cachedCoverUrl(imageUrl) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null)
+    !singleFailed
+      ? (cachedCoverUrl(imageUrl) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null))
+      : resolvedMosaic.length === 1
+        ? resolvedMosaic[0]
+        : null
   );
 </script>
 
@@ -37,6 +49,7 @@
     {alt}
     loading="lazy"
     decoding="async"
+    onerror={() => (singleFailed = true)}
     class="{sizeClass} {roundedClass} shrink-0 bg-white/[0.04] object-cover"
   />
 {:else if resolvedMosaic.length >= 2}
