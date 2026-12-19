@@ -10,7 +10,6 @@
   import ProfileView from "./lib/components/ProfileView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
-  import FriendActivityPanel from "./lib/components/FriendActivityPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
   import SearchView from "./lib/components/SearchView.svelte";
@@ -951,7 +950,7 @@
                     ? 'bg-[#38d9e8]/18 text-[#5eead4]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
-                  Parça
+                  Parça Bilgisi
                 </button>
                 <button
                   type="button"
@@ -961,15 +960,6 @@
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
                   Sıra
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (appState.rightPaneMode = "friends")}
-                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'friends'
-                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                >
-                  Arkadaşlar
                 </button>
               </div>
             {:else}
@@ -988,8 +978,6 @@
           {#if split.kind === "now-playing" || split.kind === "lyrics"}
             {#if appState.rightPaneMode === "queue"}
               <QueuePanel />
-            {:else if appState.rightPaneMode === "friends"}
-              <FriendActivityPanel />
             {:else}
               <NowPlayingInfoPanel />
             {/if}

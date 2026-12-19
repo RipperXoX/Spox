@@ -25,7 +25,6 @@
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
-  import { appState } from "../stores/app.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
@@ -231,17 +230,6 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
-      <button
-        type="button"
-        onclick={() => {
-          appState.rightPaneMode = "friends";
-          tabsStore.openNowPlayingSplit();
-        }}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3.5 py-2 text-xs font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/35 transition-colors hover:bg-[#38d9e8]/25"
-      >
-        <Icon name="users" size={14} />
-        <span>Arkadaş Etkinliği</span>
-      </button>
       <button
         type="button"
         disabled={loading}
