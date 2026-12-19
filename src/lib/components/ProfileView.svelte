@@ -36,10 +36,19 @@
   const isOtherUser = $derived(Boolean(userId && userId !== spotifyStore.user?.id));
 
   let loading = $state(false);
-  let profileView = $state<UserProfileView | null>(isOtherUser ? null : memProfile);
-  let topArtists = $state<ArtistSummary[]>(isOtherUser ? [] : memTopArtists);
-  let topTracks = $state<TrackItem[]>(isOtherUser ? [] : memTopTracks);
-  let followedArtists = $state<ArtistSummary[]>(isOtherUser ? [] : memFollowed);
+  let profileView = $state<UserProfileView | null>(null);
+  let topArtists = $state<ArtistSummary[]>([]);
+  let topTracks = $state<TrackItem[]>([]);
+  let followedArtists = $state<ArtistSummary[]>([]);
+
+  $effect(() => {
+    if (!isOtherUser) {
+      if (!profileView && memProfile) profileView = memProfile;
+      if (topArtists.length === 0 && memTopArtists.length > 0) topArtists = memTopArtists;
+      if (topTracks.length === 0 && memTopTracks.length > 0) topTracks = memTopTracks;
+      if (followedArtists.length === 0 && memFollowed.length > 0) followedArtists = memFollowed;
+    }
+  });
 
   let topArtistsRowEl = $state<HTMLDivElement | null>(null);
   let publicPlaylistsRowEl = $state<HTMLDivElement | null>(null);
@@ -411,11 +420,11 @@
             onclick={() => {
               if (person.isArtist) {
                 tabsStore.openArtistTab({ uri: person.uri, name: person.name });
+              } else {
+                tabsStore.openUserProfileTab({ id: person.uri, name: person.name });
               }
             }}
-            class="flex w-32 shrink-0 flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center transition-colors {person.isArtist
-              ? 'cursor-pointer hover:bg-white/[0.07]'
-              : 'cursor-default'}"
+            class="flex w-32 shrink-0 cursor-pointer flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center transition-colors hover:bg-white/[0.07]"
           >
             <div class="mb-2 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
               {#if person.imageUrl}
@@ -457,7 +466,11 @@
         class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1"
       >
         {#each displayFollowers as person (person.uri)}
-          <div class="flex w-32 shrink-0 flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center">
+          <button
+            type="button"
+            onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
+            class="flex w-32 shrink-0 cursor-pointer flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center transition-colors hover:bg-white/[0.07]"
+          >
             <div class="mb-2 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
               {#if person.imageUrl}
                 <img
@@ -475,7 +488,7 @@
             </div>
             <div class="w-full truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
             <div class="text-[10.5px] text-[#7d828e]">Takipçi</div>
-          </div>
+          </button>
         {/each}
       </div>
     </section>

@@ -134,7 +134,7 @@
           <button
             type="button"
             onclick={onCreatePlaylist}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/30 transition-colors hover:bg-[#38d9e8]/25"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] ring-1 ring-inset ring-[#38d9e8]/30 transition-colors hover:bg-[#38d9e8]/25"
           >
             <Icon name="plus" size={13} />
             <span>Yeni Liste</span>
