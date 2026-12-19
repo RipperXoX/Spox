@@ -31,6 +31,9 @@
   // If Spotify Web API queue is rate-limited or lags behind librespot, gracefully derive upcoming
   // tracks from the active playback context (playlist / liked songs) even when viewing Lyrics!
   const displayQueue = $derived.by(() => {
+    if (spotifyStore.audioEngineMode === "web-sdk" && spotifyStore.webSdkQueue.length > 0) {
+      return spotifyStore.webSdkQueue;
+    }
     if (remoteQueue.length > 0) return remoteQueue;
     const currentUri = spotifyStore.playback?.track?.uri;
     const ctx = spotifyStore.lastContextUri;

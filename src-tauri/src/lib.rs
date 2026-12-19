@@ -143,6 +143,8 @@ pub fn run() {
             commands::previous_track,
             commands::set_volume,
             commands::transfer_playback,
+            commands::get_sdk_oauth_token,
+            commands::play_on_device,
             commands::get_cache_stats,
             commands::clear_cache,
             commands::get_lyrics,

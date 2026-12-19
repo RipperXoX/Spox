@@ -1368,6 +1368,47 @@ pub async fn set_volume(
 }
 
 #[tauri::command]
+pub async fn get_sdk_oauth_token(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .auth
+        .get_valid_access_token()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn play_on_device(
+    state: State<'_, AppState>,
+    device_id: String,
+    context_uri: Option<String>,
+    uris: Option<Vec<String>>,
+    offset_uri: Option<String>,
+) -> Result<(), String> {
+    if state
+        .audio
+        .spclient_play_on_device(
+            &device_id,
+            context_uri.as_deref(),
+            uris.as_deref(),
+            offset_uri.as_deref(),
+        )
+        .await
+        .is_err()
+    {
+        let fallback_track = offset_uri
+            .as_deref()
+            .or_else(|| uris.as_ref().and_then(|v| v.first().map(String::as_str)));
+        state
+            .spotify
+            .play(context_uri.as_deref(), fallback_track, Some(&device_id))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    state.audio.mark_remote_active().await;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn transfer_playback(
     state: State<'_, AppState>,
     device_id: String,

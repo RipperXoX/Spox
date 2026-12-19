@@ -2187,6 +2187,76 @@ impl LocalAudioEngine {
         Ok(())
     }
 
+    /// Starts playback of a context or track on a specific Spotify Connect device (e.g. Web Playback SDK)
+    /// via zero-429 SpClient `connect-state/v1/player/command`.
+    pub async fn spclient_play_on_device(
+        &self,
+        target_device_id: &str,
+        context_uri: Option<&str>,
+        track_uris: Option<&[String]>,
+        offset_uri: Option<&str>,
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+        let from_id = session.device_id();
+        let url = format!(
+            "https://spclient.wg.spotify.com/connect-state/v1/player/command/from/{from_id}/to/{target_device_id}"
+        );
+
+        let command = if let Some(ctx) = context_uri {
+            let mut cmd = serde_json::json!({
+                "endpoint": "play",
+                "context": {
+                    "uri": ctx,
+                    "url": format!("context://{ctx}")
+                }
+            });
+            if let Some(off) = offset_uri {
+                cmd["options"] = serde_json::json!({
+                    "skip_to": { "track_uri": off }
+                });
+            }
+            cmd
+        } else if let Some(uris) = track_uris.filter(|u| !u.is_empty()) {
+            let tracks_arr: Vec<serde_json::Value> = uris
+                .iter()
+                .map(|u| serde_json::json!({ "uri": u }))
+                .collect();
+            serde_json::json!({
+                "endpoint": "play",
+                "context": {
+                    "uri": uris[0],
+                    "pages": [{ "tracks": tracks_arr }]
+                }
+            })
+        } else {
+            serde_json::json!({ "endpoint": "resume" })
+        };
+
+        let body = serde_json::json!({ "command": command });
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("connect-state play {st}: {txt}"));
+        }
+        Ok(())
+    }
+
     /// Toggles collaborative (katkıya açık) mode on a playlist via zero-429 SpClient `playlist4`.
     pub async fn spclient_set_playlist_collaborative(
         &self,
@@ -3694,15 +3764,23 @@ async fn apply_player_event(
             Some("track_changed")
         }
         PlayerEvent::Unavailable { .. } => {
+            let err_opt = last_librespot_error();
+            let is_audio_key = err_opt
+                .as_deref()
+                .is_some_and(|e| e.contains("audio key") || e.contains("audio_key"));
             let mut st = status.write().await;
             st.last_error = Some(
-                last_librespot_error()
+                err_opt
                     .map(|e| format!("Çalma hatası: {e}"))
                     .unwrap_or_else(|| {
                         "Bu parça bölgenizde veya mevcut hesapta çalınamıyor.".to_string()
                     }),
             );
-            Some("unavailable")
+            if is_audio_key {
+                Some("audio_key_blocked")
+            } else {
+                Some("unavailable")
+            }
         }
         _ => None,
     }

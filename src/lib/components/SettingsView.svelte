@@ -578,6 +578,45 @@
         <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.06]">
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-medium text-[#eceef2]">Ses Motoru Modu</span>
+                {#if spotifyStore.audioEngineMode === "web-sdk"}
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
+                    {spotifyStore.webSdkReady ? "Resmi DRM Hazır" : spotifyStore.webSdkBusy ? "Bağlanıyor..." : "Web SDK"}
+                  </span>
+                {/if}
+              </div>
+              <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                Spotify bazı hesaplarda yerel motora ses anahtarı vermediğinde Uyumlu (Resmi DRM) mod otomatik devreye girer.
+              </div>
+              {#if spotifyStore.webSdkError && spotifyStore.audioEngineMode === "web-sdk"}
+                <div class="mt-1 text-[11px] text-amber-300/90">{spotifyStore.webSdkError}</div>
+              {/if}
+            </div>
+            <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
+              <button
+                type="button"
+                onclick={() => void spotifyStore.setAudioEngineMode("native")}
+                class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {spotifyStore.audioEngineMode === 'native'
+                  ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                  : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+              >
+                Yerel (librespot)
+              </button>
+              <button
+                type="button"
+                onclick={() => void spotifyStore.setAudioEngineMode("web-sdk")}
+                class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {spotifyStore.audioEngineMode === 'web-sdk'
+                  ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                  : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+              >
+                Uyumlu (Resmi DRM)
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+            <div>
               <div class="text-[13px] font-medium text-[#eceef2]">Ses Kalitesi (Akış Bitrate)</div>
               <div class="text-[11.5px] text-[#787d89]">
                 Yerel ses motorunun akış kalitesi (değiştirince motor anında yenilenir).

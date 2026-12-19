@@ -382,6 +382,26 @@ export async function transferPlayback(deviceId: string, play = true): Promise<v
   return invoke("transfer_playback", { deviceId, play });
 }
 
+export async function getSdkOauthToken(): Promise<string> {
+  if (!isTauriRuntime()) throw new Error("Masaüstü uygulaması gerekli");
+  return invoke<string>("get_sdk_oauth_token");
+}
+
+export async function playOnDevice(params: {
+  deviceId: string;
+  contextUri?: string;
+  uris?: string[];
+  offsetUri?: string;
+}): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("play_on_device", {
+    deviceId: params.deviceId,
+    contextUri: params.contextUri ?? null,
+    uris: params.uris ?? null,
+    offsetUri: params.offsetUri ?? null,
+  });
+}
+
 export async function getCacheStats(): Promise<CacheStats> {
   if (!isTauriRuntime()) {
     return {

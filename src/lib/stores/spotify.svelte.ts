@@ -19,6 +19,7 @@ import {
   logoutSpotify,
   nextTrack,
   pauseSpotify,
+  playOnDevice,
   playSpotify,
   previousTrack,
   removeSavedTrack,
@@ -48,6 +49,9 @@ import {
 } from "../ipc/commands";
 import { appState } from "./app.svelte";
 import { tabsStore } from "./tabs.svelte";
+import { webSdkEngine } from "../audio/webSdk";
+
+export type AudioEngineMode = "native" | "web-sdk";
 
 interface PlaylistPageMeta {
   total: number;
@@ -112,6 +116,80 @@ class SpotifyStore {
   private sessionEpoch = 0;
   private pendingLikes = new Set<string>();
   private seekGuardUntil = 0;
+  private lastPlayIntent: { trackUri?: string; contextUri?: string; shuffled?: boolean } | null = null;
+  private autoFallbackInFlight = false;
+
+  audioEngineMode = $state<AudioEngineMode>(
+    typeof localStorage !== "undefined" && localStorage.getItem("spox:audioEngineMode") === "web-sdk"
+      ? "web-sdk"
+      : "native"
+  );
+  webSdkReady = $state(false);
+  webSdkBusy = $state(false);
+  webSdkError = $state<string | null>(null);
+  webSdkQueue = $state<TrackItem[]>([]);
+
+  get isWebSdkActive(): boolean {
+    return this.audioEngineMode === "web-sdk";
+  }
+
+  async setAudioEngineMode(mode: AudioEngineMode) {
+    this.audioEngineMode = mode;
+    try {
+      localStorage.setItem("spox:audioEngineMode", mode);
+    } catch {
+      // ignore
+    }
+    if (mode === "web-sdk") {
+      await this.ensureWebSdkReady();
+    } else {
+      webSdkEngine.stop();
+      this.webSdkReady = false;
+      this.webSdkError = null;
+      this.webSdkQueue = [];
+      if (!this.localEngine?.running && this.isAuthenticated) {
+        await this.startLocalAudio();
+      }
+    }
+  }
+
+  async ensureWebSdkReady(): Promise<string | null> {
+    if (webSdkEngine.ready && webSdkEngine.deviceId) {
+      this.webSdkReady = true;
+      return webSdkEngine.deviceId;
+    }
+    this.webSdkBusy = true;
+    this.webSdkError = null;
+    try {
+      const devId = await webSdkEngine.start(this.lastVolume || 70, {
+        onReady: () => {
+          this.webSdkReady = true;
+          this.webSdkError = null;
+        },
+        onStateChanged: (pb, nextQueue) => {
+          if (this.audioEngineMode !== "web-sdk") return;
+          if (pb) {
+            const inSeekGuard = performance.now() < this.seekGuardUntil;
+            this.playback = inSeekGuard && this.playback
+              ? { ...pb, progressMs: this.playback.progressMs }
+              : pb;
+          }
+          this.webSdkQueue = nextQueue;
+        },
+        onError: (msg) => {
+          this.webSdkError = msg;
+        },
+      });
+      this.webSdkReady = true;
+      return devId;
+    } catch (err) {
+      this.webSdkError = String(err);
+      this.webSdkReady = false;
+      return null;
+    } finally {
+      this.webSdkBusy = false;
+    }
+  }
 
   get isAuthenticated(): boolean {
     return Boolean(this.authStatus?.authenticated);
@@ -145,6 +223,41 @@ class SpotifyStore {
       this.shuffle = payload.status.shuffle;
       this.repeatMode = payload.status.repeatMode;
       this.syncVolumeState(payload.status.volumePercent);
+
+      // Automatic seamless fallback to Official Spotify Web Playback SDK when Spotify's servers
+      // refuse `audio_key` (`error audio key 0 1`) for this account on librespot.
+      if (
+        payload.eventType === "audio_key_blocked" &&
+        this.audioEngineMode === "native" &&
+        !this.autoFallbackInFlight &&
+        this.isAuthenticated
+      ) {
+        this.autoFallbackInFlight = true;
+        this.showToast("Uyumlu Ses Motoru (Resmi DRM) otomatik etkinleştiriliyor...");
+        void this.setAudioEngineMode("web-sdk")
+          .then(async () => {
+            const intent = this.lastPlayIntent;
+            if (intent && webSdkEngine.deviceId) {
+              await playOnDevice({
+                deviceId: webSdkEngine.deviceId,
+                contextUri: intent.contextUri,
+                uris: !intent.contextUri && intent.trackUri ? [intent.trackUri] : undefined,
+                offsetUri: intent.contextUri ? intent.trackUri : undefined,
+              });
+            }
+          })
+          .catch((e) => {
+            this.errorMessage = String(e);
+          })
+          .finally(() => {
+            this.autoFallbackInFlight = false;
+          });
+        return;
+      }
+
+      if (this.audioEngineMode === "web-sdk") {
+        return;
+      }
 
       const localTrack = payload.status.currentTrack;
       const inSeekGuard =
@@ -555,6 +668,9 @@ class SpotifyStore {
 
   async refreshDevices() {
     if (!this.isAuthenticated) return;
+    if (this.audioEngineMode === "web-sdk" && this.webSdkReady && this.playback) {
+      return;
+    }
     const epoch = this.sessionEpoch;
     try {
       const devices = await getDevices();
@@ -568,6 +684,9 @@ class SpotifyStore {
 
   async refreshPlayback() {
     if (!this.isAuthenticated) return;
+    if (this.audioEngineMode === "web-sdk" && this.webSdkReady && this.playback) {
+      return;
+    }
     const epoch = this.sessionEpoch;
     try {
       const playback = await getPlaybackState();
@@ -586,7 +705,20 @@ class SpotifyStore {
   async playTrack(track: TrackItem, contextUri?: string) {
     this.errorMessage = null;
     this.lastContextUri = contextUri ?? null;
+    this.lastPlayIntent = { trackUri: track.uri, contextUri };
     try {
+      if (this.audioEngineMode === "web-sdk") {
+        const devId = await this.ensureWebSdkReady();
+        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+        await playOnDevice({
+          deviceId: devId,
+          contextUri,
+          uris: contextUri ? undefined : [track.uri],
+          offsetUri: contextUri ? track.uri : undefined,
+        });
+        this.queueVersion += 1;
+        return;
+      }
       await playSpotify({
         contextUri,
         trackUri: track.uri,
@@ -602,8 +734,19 @@ class SpotifyStore {
     if (!contextUri) return;
     this.errorMessage = null;
     this.lastContextUri = contextUri;
+    this.lastPlayIntent = { contextUri, shuffled };
     try {
       this.shuffle = shuffled;
+      if (this.audioEngineMode === "web-sdk") {
+        const devId = await this.ensureWebSdkReady();
+        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+        await playOnDevice({ deviceId: devId, contextUri });
+        if (shuffled) {
+          void setShuffle(true).catch(() => {});
+        }
+        this.queueVersion += 1;
+        return;
+      }
       await playSpotify({ contextUri, shuffle: shuffled });
       await this.refreshPlayback();
       this.queueVersion += 1;
@@ -615,6 +758,10 @@ class SpotifyStore {
   async playExplicit() {
     this.errorMessage = null;
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.resume();
+        return;
+      }
       await playSpotify();
       await this.refreshPlayback();
     } catch (err) {
@@ -625,6 +772,10 @@ class SpotifyStore {
   async pauseExplicit() {
     this.errorMessage = null;
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.pause();
+        return;
+      }
       await pauseSpotify();
       await this.refreshPlayback();
     } catch (err) {
@@ -635,6 +786,10 @@ class SpotifyStore {
   async togglePlayPause() {
     this.errorMessage = null;
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.togglePlay();
+        return;
+      }
       if (this.playback?.isPlaying) {
         await pauseSpotify();
       } else {
@@ -648,6 +803,10 @@ class SpotifyStore {
 
   async next() {
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.next();
+        return;
+      }
       await nextTrack();
       await this.refreshPlayback();
     } catch (err) {
@@ -657,6 +816,10 @@ class SpotifyStore {
 
   async previous() {
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.previous();
+        return;
+      }
       await previousTrack();
       await this.refreshPlayback();
     } catch (err) {
@@ -714,6 +877,10 @@ class SpotifyStore {
     }
 
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.setVolume(clamped);
+        return;
+      }
       await setVolume(clamped);
     } catch (err) {
       this.muted = prevMuted;
@@ -1000,6 +1167,10 @@ class SpotifyStore {
       this.playback.progressMs = clamped;
     }
     try {
+      if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
+        await webSdkEngine.seek(clamped);
+        return;
+      }
       await seekLocal(clamped);
     } catch (err) {
       this.errorMessage = String(err);
