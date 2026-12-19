@@ -483,7 +483,7 @@
 
               <div class="text-[10.5px] text-[#6d727e]">
                 OBS → Kaynaklar (+) → Tarayıcı (Browser) → URL'yi yapıştır • Önerilen boyut:
-                {obsStyle === "compact" ? "440 × 86" : obsStyle === "minimal" ? "460 × 94" : "480 × 126"}
+                {obsStyle === "compact" ? "340 × 84" : obsStyle === "minimal" ? "380 × 94" : "380 × 120"}
               </div>
             </div>
           {/if}

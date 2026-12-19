@@ -231,14 +231,15 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
   }
   .widget {
     position: relative;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 14px;
-    width: 100%;
-    max-width: 460px;
-    padding: 12px 16px 12px 12px;
+    gap: 13px;
+    width: fit-content;
+    min-width: 280px;
+    max-width: 360px;
+    padding: 11px 18px 11px 11px;
     border-radius: 18px;
-    background: rgba(18, 20, 25, 0.86);
+    background: rgba(18, 20, 25, 0.88);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
@@ -321,14 +322,15 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
   .meta {
     position: relative;
     z-index: 1;
-    min-width: 0;
+    min-width: 175px;
+    max-width: 245px;
     flex: 1;
     display: flex;
     flex-direction: column;
     gap: 3px;
   }
   .title {
-    font-size: 17px;
+    font-size: 17.5px;
     font-weight: 700;
     letter-spacing: -0.015em;
     white-space: nowrap;
@@ -338,9 +340,9 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
   }
   .artist {
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 500;
-    color: rgba(226, 232, 240, 0.76);
+    color: rgba(226, 232, 240, 0.78);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -350,11 +352,11 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
     display: flex;
     align-items: center;
     gap: 8px;
-    max-width: 220px;
+    width: 100%;
   }
   .bar-track {
     flex: 1;
-    height: 4px;
+    height: 4.5px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.14);
     overflow: hidden;
@@ -375,11 +377,13 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
 
   /* Compact Style */
   body.style-compact .widget {
-    max-width: 420px;
-    padding: 8px 14px 10px 8px;
+    min-width: 230px;
+    max-width: 320px;
+    padding: 8px 15px 10px 8px;
     border-radius: 14px;
     gap: 11px;
   }
+  body.style-compact .meta { min-width: 145px; max-width: 225px; }
   body.style-compact .cover-wrap {
     width: 48px;
     height: 48px;
@@ -388,7 +392,7 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
   body.style-compact .eq-badge { display: none; }
   body.style-compact .title { font-size: 14.5px; }
   body.style-compact .artist { font-size: 12px; }
-  body.style-compact .bar-row { margin-top: 5px; max-width: 175px; }
+  body.style-compact .bar-row { margin-top: 5px; }
   body.style-compact .time { display: none; }
 
   /* Minimal Style (No background box, pure floating art + crisp text) */
