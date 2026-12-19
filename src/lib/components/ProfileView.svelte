@@ -1,3 +1,17 @@
+<script module lang="ts">
+  import type {
+    ArtistSummary,
+    TrackItem,
+    UserProfileView,
+  } from "../ipc/commands";
+
+  let memProfile: UserProfileView | null = null;
+  let memTopArtists: ArtistSummary[] = [];
+  let memTopTracks: TrackItem[] = [];
+  let memFollowed: ArtistSummary[] = [];
+  let memLoadedAt = 0;
+</script>
+
 <script lang="ts">
   import { onMount } from "svelte";
   import {
@@ -6,10 +20,7 @@
     getTopArtistsMonth,
     getTopTracksMonth,
     getUserProfileView,
-    type ArtistSummary,
     type ProfilePerson,
-    type TrackItem,
-    type UserProfileView,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -18,10 +29,10 @@
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
-  let profileView = $state<UserProfileView | null>(null);
-  let topArtists = $state<ArtistSummary[]>([]);
-  let topTracks = $state<TrackItem[]>([]);
-  let followedArtists = $state<ArtistSummary[]>([]);
+  let profileView = $state<UserProfileView | null>(memProfile);
+  let topArtists = $state<ArtistSummary[]>(memTopArtists);
+  let topTracks = $state<TrackItem[]>(memTopTracks);
+  let followedArtists = $state<ArtistSummary[]>(memFollowed);
 
   let topArtistsRowEl = $state<HTMLDivElement | null>(null);
   let publicPlaylistsRowEl = $state<HTMLDivElement | null>(null);
@@ -60,27 +71,61 @@
     return spotifyStore.playlists;
   });
 
-  async function loadProfile() {
+  async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
-    loading = true;
-    try {
-      const [pv, artists, tracks, followed] = await Promise.all([
-        getUserProfileView().catch(() => null),
-        getTopArtistsMonth(14).catch(() => []),
-        getTopTracksMonth(10).catch(() => []),
-        getFollowedArtists(24).catch(() => []),
-      ]);
-      profileView = pv;
-      topArtists = artists;
-      topTracks = tracks;
-      followedArtists = followed;
-    } finally {
-      loading = false;
+    // Instant 0ms render from in-memory cache if fresh (< 3 min) and not manually refreshed.
+    if (!force && memLoadedAt > 0 && Date.now() - memLoadedAt < 180_000 && memProfile) {
+      return;
     }
+
+    loading = true;
+    let pending = 4;
+    const doneOne = () => {
+      pending -= 1;
+      if (pending <= 0) {
+        loading = false;
+        memLoadedAt = Date.now();
+      }
+    };
+
+    // Progressive parallel loading: each section appears the instant its data arrives!
+    void getUserProfileView(force)
+      .then((pv) => {
+        if (pv) {
+          profileView = pv;
+          memProfile = pv;
+        }
+      })
+      .catch(() => {})
+      .finally(doneOne);
+
+    void getTopArtistsMonth(14)
+      .then((artists) => {
+        topArtists = artists;
+        memTopArtists = artists;
+      })
+      .catch(() => {})
+      .finally(doneOne);
+
+    void getTopTracksMonth(10)
+      .then((tracks) => {
+        topTracks = tracks;
+        memTopTracks = tracks;
+      })
+      .catch(() => {})
+      .finally(doneOne);
+
+    void getFollowedArtists(24)
+      .then((followed) => {
+        followedArtists = followed;
+        memFollowed = followed;
+      })
+      .catch(() => {})
+      .finally(doneOne);
   }
 
   onMount(() => {
-    void loadProfile();
+    void loadProfile(false);
   });
 
   function scrollRow(el: HTMLDivElement | null, dir: -1 | 1) {
@@ -186,7 +231,7 @@
       <button
         type="button"
         disabled={loading}
-        onclick={() => void loadProfile()}
+        onclick={() => void loadProfile(true)}
         class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
       >
         <Icon name="refresh" size={13} />

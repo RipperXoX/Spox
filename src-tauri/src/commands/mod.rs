@@ -1465,6 +1465,15 @@ pub async fn get_friend_activity(
 #[tauri::command]
 pub async fn get_user_profile_view(
     state: State<'_, AppState>,
+    force_refresh: Option<bool>,
 ) -> Result<UserProfileView, String> {
-    state.audio.fetch_spclient_user_profile().await
+    const CACHE_KEY: &str = "user_profile_view_v1";
+    if !force_refresh.unwrap_or(false) {
+        if let Ok(Some(cached)) = state.cache.get_cached_json::<UserProfileView>(CACHE_KEY) {
+            return Ok(cached);
+        }
+    }
+    let profile = state.audio.fetch_spclient_user_profile().await?;
+    let _ = state.cache.set_cached_json(CACHE_KEY, &profile, 600);
+    Ok(profile)
 }

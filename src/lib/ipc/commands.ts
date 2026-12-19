@@ -821,10 +821,10 @@ export interface UserProfileView {
   following: ProfilePerson[];
 }
 
-export async function getUserProfileView(): Promise<UserProfileView | null> {
+export async function getUserProfileView(forceRefresh = false): Promise<UserProfileView | null> {
   if (!isTauriRuntime()) return null;
   try {
-    return await invoke<UserProfileView>("get_user_profile_view");
+    return await invoke<UserProfileView>("get_user_profile_view", { forceRefresh });
   } catch {
     return null;
   }
