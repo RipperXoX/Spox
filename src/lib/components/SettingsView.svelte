@@ -6,7 +6,13 @@
     type SystemHealth,
     type UpdateInfo,
   } from "../ipc/commands";
-  import { appState, UI_SCALE_PRESETS, type LayoutProfile } from "../stores/app.svelte";
+  import {
+    ACCENT_PRESETS,
+    appState,
+    THEME_OPTIONS,
+    UI_SCALE_PRESETS,
+    type LayoutProfile,
+  } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import EqualizerPanel from "./EqualizerPanel.svelte";
   import GlobalShortcutsPanel from "./GlobalShortcutsPanel.svelte";
@@ -206,25 +212,64 @@
 
         <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
           <div>
-            <div class="text-[13px] font-medium text-[#eceef2]">Tema</div>
-            <div class="text-[11.5px] text-[#787d89]">Soft koyu veya göz yormayan açık görünüm.</div>
+            <div class="text-[13px] font-medium text-[#eceef2]">Ana Tema</div>
+            <div class="text-[11.5px] text-[#787d89]">
+              Koyu, Gece (AMOLED), Okyanus, Orman veya Açık görünüm.
+            </div>
           </div>
-          <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
-            {#each [
-              { id: "dark" as const, label: "Koyu" },
-              { id: "light" as const, label: "Açık" },
-            ] as t (t.id)}
+          <div class="flex flex-wrap justify-end gap-1 rounded-xl bg-[#111214] p-1">
+            {#each THEME_OPTIONS as t (t.id)}
               {@const active = appState.theme === t.id}
               <button
                 type="button"
                 onclick={(e) => appState.setTheme(t.id, { x: e.clientX, y: e.clientY })}
-                class="rounded-lg px-3 py-1 text-[11.5px] font-medium transition-colors {active
+                class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors {active
                   ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                   : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
               >
-                {t.label}
+                <span
+                  class="h-2.5 w-2.5 rounded-full ring-1 ring-white/20"
+                  style="background-color: {t.swatch};"
+                ></span>
+                <span>{t.label}</span>
               </button>
             {/each}
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div class="text-[13px] font-medium text-[#eceef2]">Özel Vurgu Rengi</div>
+            <div class="text-[11.5px] text-[#787d89]">
+              Çubuklar, aktif anahtarlar ve vurgular için hazır renk seç veya özel renk belirle.
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            {#each ACCENT_PRESETS as preset (preset.id)}
+              {@const active = appState.accentColor.toLowerCase() === preset.hex.toLowerCase()}
+              <button
+                type="button"
+                onclick={() => appState.setAccentColor(preset.hex)}
+                class="flex h-6 w-6 items-center justify-center rounded-full transition-transform hover:scale-110 {active
+                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[#15161a]'
+                  : 'ring-1 ring-white/15'}"
+                style="background-color: {preset.hex};"
+                title={preset.label}
+                aria-label={preset.label}
+              ></button>
+            {/each}
+            <label
+              class="ml-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#d5d8e0] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.11]"
+              title="İstediğin özel rengi seç"
+            >
+              <input
+                type="color"
+                value={appState.accentColor}
+                oninput={(e) => appState.setAccentColor((e.currentTarget as HTMLInputElement).value)}
+                class="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span>Özel</span>
+            </label>
           </div>
         </div>
 

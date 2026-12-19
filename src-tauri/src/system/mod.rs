@@ -542,7 +542,7 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
     }
 
     #[repr(C)]
-    struct ProcessMemoryCountersEx {
+    struct ProcessMemoryCountersEx2 {
         cb: u32,
         page_fault_count: u32,
         peak_working_set_size: usize,
@@ -554,6 +554,8 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
         pagefile_usage: usize,
         peak_pagefile_usage: usize,
         private_usage: usize,
+        private_working_set_size: usize,
+        shared_commit_usage: u64,
     }
 
     #[link(name = "kernel32")]
@@ -565,7 +567,7 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
         fn CloseHandle(hObject: *mut c_void) -> i32;
         fn K32GetProcessMemoryInfo(
             Process: *mut c_void,
-            ppsmemCounters: *mut ProcessMemoryCountersEx,
+            ppsmemCounters: *mut ProcessMemoryCountersEx2,
             cb: u32,
         ) -> i32;
     }
@@ -626,8 +628,8 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
             if handle.is_null() {
                 return 0;
             }
-            let mut counters = ProcessMemoryCountersEx {
-                cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
+            let mut counters = ProcessMemoryCountersEx2 {
+                cb: std::mem::size_of::<ProcessMemoryCountersEx2>() as u32,
                 page_fault_count: 0,
                 peak_working_set_size: 0,
                 working_set_size: 0,
@@ -638,13 +640,18 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
                 pagefile_usage: 0,
                 peak_pagefile_usage: 0,
                 private_usage: 0,
+                private_working_set_size: 0,
+                shared_commit_usage: 0,
             };
             let ok = K32GetProcessMemoryInfo(handle, &mut counters, counters.cb);
             CloseHandle(handle);
             if ok != 0 {
-                // Use WorkingSetSize (physical RAM actually resident in memory) rather than
-                // virtual commit (PrivateUsage), which over-reports reserved GPU/V8 virtual pages.
-                (counters.working_set_size as u64).min(counters.private_usage as u64)
+                // Exact Private Working Set — matches Windows Task Manager's "Bellek" column 1:1.
+                if counters.private_working_set_size > 0 {
+                    counters.private_working_set_size as u64
+                } else {
+                    (counters.working_set_size as u64).min(counters.private_usage as u64)
+                }
             } else {
                 0
             }

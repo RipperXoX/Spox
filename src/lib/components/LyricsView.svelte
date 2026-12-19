@@ -52,6 +52,7 @@
       errorText = null;
 
       void getLyrics({
+        trackId: current.id,
         trackName: current.name,
         artistName: current.artists[0] ?? "",
         albumName: current.albumName,

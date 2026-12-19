@@ -439,6 +439,7 @@ export async function listenLocalPlayerEvents(
 }
 
 export async function getLyrics(params: {
+  trackId?: string;
   trackName: string;
   artistName: string;
   albumName: string;

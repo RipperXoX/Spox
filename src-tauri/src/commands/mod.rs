@@ -1176,11 +1176,16 @@ pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 pub async fn get_lyrics(
     state: State<'_, AppState>,
+    track_id: Option<String>,
     track_name: String,
     artist_name: String,
     album_name: String,
     duration_ms: u64,
 ) -> Result<LyricsResult, String> {
+    let sp_lyrics = match track_id.as_deref() {
+        Some(id) if !id.is_empty() => state.audio.fetch_spclient_lyrics(id).await,
+        _ => None,
+    };
     extras::fetch_lyrics(
         &state.http,
         &state.cache,
@@ -1188,6 +1193,7 @@ pub async fn get_lyrics(
         &artist_name,
         &album_name,
         duration_ms,
+        sp_lyrics,
     )
     .await
 }

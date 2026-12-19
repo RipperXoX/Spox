@@ -11,6 +11,9 @@
   --text-secondary: #989da8;
   --text-muted: #656a75;
   --accent: #2ec26b;
+  --spox-accent: #38d9e8;
+  --spox-accent-rgb: 56, 217, 232;
+  --spox-accent-soft: #5eead4;
 }
 
 .eco-mode *,
@@ -104,14 +107,14 @@ body {
   animation: spox-diagonal-veil 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Clean custom sliders with light turquoise-blue filled progress track */
+/* Clean custom sliders with dynamic accent filled progress track */
 input[type="range"].spox-slider {
   -webkit-appearance: none;
   appearance: none;
   background: linear-gradient(
     to right,
-    #38d9e8 0%,
-    #5eead4 var(--progress, 0%),
+    var(--spox-accent, #38d9e8) 0%,
+    var(--spox-accent-soft, #5eead4) var(--progress, 0%),
     rgba(255, 255, 255, 0.14) var(--progress, 0%),
     rgba(255, 255, 255, 0.14) 100%
   );
@@ -129,11 +132,85 @@ input[type="range"].spox-slider:hover {
 html.light input[type="range"].spox-slider {
   background: linear-gradient(
     to right,
-    #0ea5b7 0%,
-    #22c7d6 var(--progress, 0%),
+    var(--spox-accent, #0ea5b7) 0%,
+    var(--spox-accent-soft, #22c7d6) var(--progress, 0%),
     rgba(15, 23, 42, 0.14) var(--progress, 0%),
     rgba(15, 23, 42, 0.14) 100%
   );
+}
+
+/* Dynamic custom accent overrides so switches, pills, and highlights match chosen accent color */
+.bg-\[\#38d9e8\] {
+  background-color: var(--spox-accent, #38d9e8) !important;
+}
+.bg-\[\#38d9e8\]\/18 {
+  background-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.18) !important;
+}
+.bg-\[\#38d9e8\]\/15 {
+  background-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.15) !important;
+}
+.text-\[\#38d9e8\] {
+  color: var(--spox-accent, #38d9e8) !important;
+}
+.text-\[\#5eead4\] {
+  color: var(--spox-accent-soft, #5eead4) !important;
+}
+.ring-\[\#38d9e8\] {
+  --tw-ring-color: var(--spox-accent, #38d9e8) !important;
+}
+.ring-\[\#38d9e8\]\/45 {
+  --tw-ring-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.45) !important;
+}
+.ring-\[\#38d9e8\]\/30 {
+  --tw-ring-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.3) !important;
+}
+
+/* Additional curated dark base themes: AMOLED (Gece), Ocean (Okyanus), Forest (Orman) */
+html.theme-amoled body,
+html.theme-amoled .bg-\[\#111214\] {
+  background-color: #050608 !important;
+}
+html.theme-amoled .bg-\[\#151619\],
+html.theme-amoled .bg-\[\#15161a\],
+html.theme-amoled .bg-\[\#16171b\] {
+  background-color: #0a0b0e !important;
+}
+html.theme-amoled .bg-\[\#191b1f\] {
+  background-color: #0e1014 !important;
+}
+
+html.theme-ocean body,
+html.theme-ocean .bg-\[\#111214\] {
+  background-color: #0a1019 !important;
+}
+html.theme-ocean .bg-\[\#151619\],
+html.theme-ocean .bg-\[\#15161a\],
+html.theme-ocean .bg-\[\#16171b\] {
+  background-color: #0f1724 !important;
+}
+html.theme-ocean .bg-\[\#191b1f\] {
+  background-color: #141e2e !important;
+}
+html.theme-ocean .bg-\[\#1a1c21\],
+html.theme-ocean .bg-\[\#1e2026\] {
+  background-color: #192436 !important;
+}
+
+html.theme-forest body,
+html.theme-forest .bg-\[\#111214\] {
+  background-color: #09110e !important;
+}
+html.theme-forest .bg-\[\#151619\],
+html.theme-forest .bg-\[\#15161a\],
+html.theme-forest .bg-\[\#16171b\] {
+  background-color: #0e1915 !important;
+}
+html.theme-forest .bg-\[\#191b1f\] {
+  background-color: #13211c !important;
+}
+html.theme-forest .bg-\[\#1a1c21\],
+html.theme-forest .bg-\[\#1e2026\] {
+  background-color: #182923 !important;
 }
 
 input[type="range"].spox-slider::-webkit-slider-thumb {

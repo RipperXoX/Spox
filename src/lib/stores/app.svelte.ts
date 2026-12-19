@@ -2,11 +2,29 @@ import { setUiZoom, type CoverTint } from "../ipc/commands";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "dark" | "amoled" | "ocean" | "forest" | "light";
 export type RightPaneMode = "info" | "queue";
+
+export const THEME_OPTIONS: { id: ThemeMode; label: string; swatch: string }[] = [
+  { id: "dark", label: "Koyu", swatch: "#191b1f" },
+  { id: "amoled", label: "Gece", swatch: "#07080a" },
+  { id: "ocean", label: "Okyanus", swatch: "#101a28" },
+  { id: "forest", label: "Orman", swatch: "#101d18" },
+  { id: "light", label: "Açık", swatch: "#eaecf0" },
+];
+
+export const ACCENT_PRESETS: { id: string; label: string; hex: string }[] = [
+  { id: "turquoise", label: "Turkuaz", hex: "#38d9e8" },
+  { id: "emerald", label: "Yeşil", hex: "#2ec26b" },
+  { id: "violet", label: "Ametist", hex: "#a78bfa" },
+  { id: "coral", label: "Mercan", hex: "#fb7185" },
+  { id: "amber", label: "Kehribar", hex: "#fbbf24" },
+  { id: "sky", label: "Buz Mavisi", hex: "#60a5fa" },
+];
 
 export const UI_SCALE_PRESETS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
 const DEFAULT_UI_SCALE = 1.1;
+const DEFAULT_ACCENT_HEX = "#38d9e8";
 
 const SETTINGS_KEY = "spox:ui-settings:v1";
 
@@ -14,6 +32,7 @@ interface PersistedSettings {
   layout: LayoutProfile;
   playerPosition: PlayerPosition;
   theme: ThemeMode;
+  accentColor: string;
   ecoMode: boolean;
   ambientTintEnabled: boolean;
   lyricsVisualizerEnabled: boolean;
@@ -32,16 +51,50 @@ function loadSettings(): Partial<PersistedSettings> {
   }
 }
 
+function hexToRgbTuple(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  return [56, 217, 232];
+}
+
 function applyThemeClass(theme: ThemeMode) {
   if (typeof document === "undefined") return;
-  document.documentElement.classList.toggle("light", theme === "light");
-  document.documentElement.classList.toggle("dark", theme === "dark");
+  const el = document.documentElement;
+  el.classList.remove("dark", "light", "theme-amoled", "theme-ocean", "theme-forest");
+  if (theme === "light") {
+    el.classList.add("light");
+  } else {
+    el.classList.add("dark");
+    if (theme === "amoled") el.classList.add("theme-amoled");
+    else if (theme === "ocean") el.classList.add("theme-ocean");
+    else if (theme === "forest") el.classList.add("theme-forest");
+  }
+}
+
+function applyAccentColor(hex: string) {
+  if (typeof document === "undefined") return;
+  const normalized = /^#[0-9a-f]{6}$/i.test(hex) ? hex : DEFAULT_ACCENT_HEX;
+  const [r, g, b] = hexToRgbTuple(normalized);
+  const softR = Math.min(255, Math.round(r * 0.78 + 255 * 0.22));
+  const softG = Math.min(255, Math.round(g * 0.78 + 255 * 0.22));
+  const softB = Math.min(255, Math.round(b * 0.78 + 255 * 0.22));
+  const root = document.documentElement.style;
+  root.setProperty("--spox-accent", normalized);
+  root.setProperty("--spox-accent-rgb", `${r}, ${g}, ${b}`);
+  root.setProperty("--spox-accent-soft", `rgb(${softR}, ${softG}, ${softB})`);
 }
 
 class AppSettingsStore {
   layout = $state<LayoutProfile>("classic");
   playerPosition = $state<PlayerPosition>("bottom");
   theme = $state<ThemeMode>("dark");
+  accentColor = $state<string>(DEFAULT_ACCENT_HEX);
   ecoMode = $state(false);
   ambientTintEnabled = $state(true);
   lyricsVisualizerEnabled = $state(true);
@@ -61,8 +114,17 @@ class AppSettingsStore {
     if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
       this.playerPosition = saved.playerPosition;
     }
-    if (saved.theme === "dark" || saved.theme === "light") {
+    if (
+      saved.theme === "dark" ||
+      saved.theme === "amoled" ||
+      saved.theme === "ocean" ||
+      saved.theme === "forest" ||
+      saved.theme === "light"
+    ) {
       this.theme = saved.theme;
+    }
+    if (typeof saved.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.accentColor)) {
+      this.accentColor = saved.accentColor;
     }
     if (typeof saved.ecoMode === "boolean") {
       this.ecoMode = saved.ecoMode;
@@ -83,6 +145,7 @@ class AppSettingsStore {
       this.splitWidth = Math.max(260, Math.min(520, saved.splitWidth));
     }
     applyThemeClass(this.theme);
+    applyAccentColor(this.accentColor);
   }
 
   private persist() {
@@ -92,6 +155,7 @@ class AppSettingsStore {
         layout: this.layout,
         playerPosition: this.playerPosition,
         theme: this.theme,
+        accentColor: this.accentColor,
         ecoMode: this.ecoMode,
         ambientTintEnabled: this.ambientTintEnabled,
         lyricsVisualizerEnabled: this.lyricsVisualizerEnabled,
@@ -103,6 +167,13 @@ class AppSettingsStore {
     } catch {
       // ignore storage quota errors
     }
+  }
+
+  setAccentColor(hex: string) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
+    this.accentColor = hex.toLowerCase();
+    applyAccentColor(this.accentColor);
+    this.persist();
   }
 
   applyUiScale() {
