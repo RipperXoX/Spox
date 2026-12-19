@@ -1520,13 +1520,8 @@ impl LocalAudioEngine {
     }
 
     /// Saves or removes a track from the user's Liked Songs ("collection") via zero-rate-limit
-    /// internal SpClient `playlist4` protobuf (`POST /playlist/v2/user/{username}/collection/changes`).
+    /// internal SpClient `/collection/v2/write`.
     pub async fn spclient_set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
-        use librespot_protocol::playlist4_external::{
-            op::Kind as OpKind, Add, Delta, Item, ItemAttributes, ListChanges, Op, Rem,
-        };
-        use protobuf::Message as _;
-
         let session = self
             .session()
             .await
@@ -1538,68 +1533,55 @@ impl LocalAudioEngine {
 
         let clean_id = track_id.rsplit(':').next().unwrap_or(track_id);
         let uri = format!("spotify:track:{clean_id}");
-        let now_ms = chrono::Utc::now().timestamp_millis();
-
-        let mut item = Item::new();
-        item.uri = Some(uri);
-        if liked {
-            let mut attrs = ItemAttributes::new();
-            attrs.timestamp = Some(now_ms);
-            item.attributes = protobuf::MessageField::some(attrs);
-        }
-
-        let mut op = Op::new();
-        if liked {
-            op.kind = Some(OpKind::ADD.into());
-            let mut add = Add::new();
-            add.add_first = Some(true);
-            add.items.push(item);
-            op.add = protobuf::MessageField::some(add);
-        } else {
-            op.kind = Some(OpKind::REM.into());
-            let mut rem = Rem::new();
-            rem.items.push(item);
-            rem.items_as_key = Some(true);
-            op.rem = protobuf::MessageField::some(rem);
-        }
-
-        let mut delta = Delta::new();
-        delta.ops.push(op);
-
-        let mut changes = ListChanges::new();
-        changes.deltas.push(delta);
-        changes.want_resulting_revisions = Some(false);
-        changes.want_sync_result = Some(false);
-
-        let req_buf = changes.write_to_bytes().map_err(|e| e.to_string())?;
-
-        let mut headers = http::HeaderMap::new();
-        headers.insert(
-            http::header::CONTENT_TYPE,
-            http::HeaderValue::from_static("application/x-protobuf"),
-        );
-        headers.insert(
-            http::header::ACCEPT,
-            http::HeaderValue::from_static("application/x-protobuf"),
+        let now_secs = chrono::Utc::now().timestamp().max(1) as i32;
+        let update_id = format!(
+            "{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}",
+            rand::random::<u32>(),
+            rand::random::<u16>(),
+            rand::random::<u16>() & 0x0fff,
+            rand::random::<u16>() & 0x0fff,
+            rand::random::<u64>() & 0xffff_ffff_ffff
         );
 
-        let endpoint = format!("/playlist/v2/user/{username}/collection/changes");
-        session
-            .spclient()
-            .request(
-                &http::Method::POST,
-                &endpoint,
-                Some(headers),
-                Some(&req_buf),
-            )
+        let token = session
+            .login5()
+            .auth_token()
             .await
-            .map_err(|e| {
-                eprintln!("[Spox] SpClient {endpoint} failed: {e}");
-                e.to_string()
-            })?;
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
 
-        self.invalidate_liked_cache().await;
-        Ok(())
+        let http_client = reqwest::Client::new();
+        let url = "https://spclient.wg.spotify.com/collection/v2/write";
+
+        // 1. Try JSON payload with exact `spotify.collection.proto.v2.WriteRequest` field names
+        let json_body = serde_json::json!({
+            "username": username,
+            "set": "collection",
+            "items": [{
+                "uri": uri,
+                "added_at": now_secs,
+                "is_removed": !liked
+            }],
+            "client_update_id": update_id
+        });
+
+        let resp = http_client
+            .post(url)
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&json_body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if resp.status().is_success() {
+            self.invalidate_liked_cache().await;
+            return Ok(());
+        }
+
+        let status = resp.status();
+        let body_text = resp.text().await.unwrap_or_default();
+        eprintln!("[Spox] SpClient /collection/v2/write JSON failed ({status}): {body_text}");
+        Err(format!("SpClient /collection/v2/write {status}: {body_text}"))
     }
 
     /// Fetches Spotify Desktop's live Friend Activity by combining:
