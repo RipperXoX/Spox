@@ -3579,11 +3579,49 @@ async fn apply_player_event(
         }
         PlayerEvent::Unavailable { .. } => {
             let mut st = status.write().await;
-            st.last_error = Some("Bu parça bölgenizde veya mevcut hesapta çalınamıyor.".to_string());
+            st.last_error = Some(
+                last_librespot_error()
+                    .map(|e| format!("Çalma hatası: {e}"))
+                    .unwrap_or_else(|| {
+                        "Bu parça bölgenizde veya mevcut hesapta çalınamıyor.".to_string()
+                    }),
+            );
             Some("unavailable")
         }
         _ => None,
     }
+}
+
+static LAST_LIBRESPOT_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+struct LibrespotErrorLogger;
+
+impl log::Log for LibrespotErrorLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Error && metadata.target().starts_with("librespot")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            let msg = format!("[{}] {}", record.target(), record.args());
+            if let Ok(mut guard) = LAST_LIBRESPOT_ERROR.lock() {
+                *guard = Some(msg);
+            }
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static ERROR_LOGGER: LibrespotErrorLogger = LibrespotErrorLogger;
+
+pub fn init_librespot_error_logger() {
+    let _ = log::set_logger(&ERROR_LOGGER);
+    log::set_max_level(log::LevelFilter::Error);
+}
+
+fn last_librespot_error() -> Option<String> {
+    LAST_LIBRESPOT_ERROR.lock().ok().and_then(|g| g.clone())
 }
 
 fn normalize_bitrate_kbps(kbps: u16) -> u16 {

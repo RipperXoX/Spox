@@ -16,6 +16,7 @@ use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    audio::init_librespot_error_logger();
     let app_state = AppState::initialize().expect("Spox çekirdek durumu başlatılamadı");
 
     let app = tauri::Builder::default()
