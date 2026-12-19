@@ -53,9 +53,9 @@
             : [];
     }
 
-    if (!currentUri) return pool.slice(0, 20);
+    if (!currentUri) return [];
     const idx = pool.findIndex((t) => t.uri === currentUri);
-    return idx >= 0 ? pool.slice(idx + 1, idx + 25) : pool.slice(0, 20);
+    return idx >= 0 ? pool.slice(idx + 1, idx + 25) : [];
   });
 
   async function refresh() {
