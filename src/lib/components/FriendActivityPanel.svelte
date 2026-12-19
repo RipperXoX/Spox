@@ -9,9 +9,11 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import {
     cachedCoverUrl,
     getFriendActivity,
+    isTauriRuntime,
     playSpotify,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -53,12 +55,28 @@
 
   onMount(() => {
     void refresh();
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    if (isTauriRuntime()) {
+      void listen("spox://friend-activity", () => {
+        if (!disposed && spotifyStore.isAuthenticated) {
+          void refresh(true);
+        }
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    }
     const id = setInterval(() => {
       if (!document.hidden && spotifyStore.isAuthenticated) {
-        void refresh();
+        void refresh(true);
       }
     }, 60000);
-    return () => clearInterval(id);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+      unlisten?.();
+    };
   });
 
   function formatAgo(tsMs: number): { label: string; live: boolean } {

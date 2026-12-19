@@ -4845,6 +4845,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "discord-rich-presence",
+ "futures-util",
  "http",
  "image",
  "keyring",

@@ -5,6 +5,8 @@ pub mod eq;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::cache::CacheStore;
+use futures_util::StreamExt;
+use std::collections::HashMap;
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, PagedTracks,
     PlaylistSummary, PodcastEpisode, PodcastShow, ProfilePerson, SearchResults, SpotifyUser,
@@ -17,6 +19,7 @@ use librespot_connect::{
 use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
 use librespot_core::config::DeviceType;
+use librespot_core::dealer::protocol::PayloadValue;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_core::{Session, SessionConfig, SpotifyUri};
 use librespot_metadata::audio::{AudioItem, UniqueFields};
@@ -137,6 +140,7 @@ pub struct LocalAudioEngine {
     cache: Option<Arc<CacheStore>>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     local_queue: Arc<RwLock<Vec<TrackItem>>>,
+    friend_activity: Arc<RwLock<HashMap<String, FriendActivityItem>>>,
 }
 
 impl Default for LocalAudioEngine {
@@ -164,6 +168,7 @@ impl LocalAudioEngine {
             cache,
             liked_uris_cache: RwLock::new(None),
             local_queue: Arc::new(RwLock::new(Vec::new())),
+            friend_activity: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -349,6 +354,45 @@ impl LocalAudioEngine {
         {
             let mut tr = self.tracking.write().await;
             *tr = PlaybackTracking::default();
+        }
+
+        // Subscribe to live Spotify Dealer presence pushes (`hm://presence2/user/`).
+        if let Ok(mut presence_sub) = session.dealer().add_listen_for("hm://presence2/user/") {
+            let gen_for_friends = Arc::clone(&self.generation);
+            let friends_map = Arc::clone(&self.friend_activity);
+            let app_for_friends = app_handle.clone();
+            tokio::spawn(async move {
+                while let Some(msg) = presence_sub.next().await {
+                    if gen_for_friends.load(Ordering::Acquire) != my_gen {
+                        break;
+                    }
+                    let parsed_json: Option<serde_json::Value> = match msg.payload {
+                        PayloadValue::Json(s) => serde_json::from_str(&s).ok(),
+                        PayloadValue::Raw(b) => serde_json::from_slice(&b).ok(),
+                        PayloadValue::Empty => None,
+                    };
+                    if let Some(val) = parsed_json {
+                        if let Some(item) = parse_single_friend_json(&val) {
+                            let key = if item.user_uri.is_empty() {
+                                item.user_name.clone()
+                            } else {
+                                item.user_uri.clone()
+                            };
+                            let mut guard = friends_map.write().await;
+                            let replace = guard
+                                .get(&key)
+                                .is_none_or(|old| item.timestamp_ms >= old.timestamp_ms);
+                            if replace {
+                                guard.insert(key, item);
+                            }
+                            drop(guard);
+                            if let Some(ref handle) = app_for_friends {
+                                let _ = handle.emit("spox://friend-activity", ());
+                            }
+                        }
+                    }
+                }
+            });
         }
 
         *self.runtime.write().await = Some(ActiveRuntime {
@@ -1535,13 +1579,14 @@ impl LocalAudioEngine {
         Ok(())
     }
 
-    /// Fetches Spotify Desktop's live Friend Activity.
-    /// Tries Spotify's modern `/presence-view/v2/init-friend-feed` first (used by current Spotify Desktop),
-    /// then falls back to `/presence-view/v1/buddylist`, returning whichever yields the richest live list.
+    /// Fetches Spotify Desktop's live Friend Activity by combining:
+    /// 1. `PUT /presence-view/v2/init-friend-feed/{connection_id}` (registers live Dealer pushes)
+    /// 2. `GET /presence-view/v1/user/{friend}` in parallel for all followed user profiles
+    /// 3. `GET /presence-view/v1/buddylist` + live Dealer presence updates already cached.
     pub async fn fetch_spclient_friend_activity(
         &self,
-        http: &reqwest::Client,
-        access_token: Option<&str>,
+        _http: &reqwest::Client,
+        _access_token: Option<&str>,
     ) -> Result<Vec<FriendActivityItem>, String> {
         let session = self
             .session()
@@ -1558,144 +1603,119 @@ impl LocalAudioEngine {
             http::HeaderValue::from_static("no-cache"),
         );
 
-        let parse_friends = |bytes: &[u8]| -> Vec<FriendActivityItem> {
-            let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
-                return Vec::new();
+        let mut merged: HashMap<String, FriendActivityItem> =
+            self.friend_activity.read().await.clone();
+
+        let mut upsert = |item: FriendActivityItem| {
+            let key = if item.user_uri.is_empty() {
+                item.user_name.clone()
+            } else {
+                item.user_uri.clone()
             };
-            let friends = json
-                .get("friends")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-
-            let mut out: Vec<FriendActivityItem> = friends
-                .into_iter()
-                .filter_map(|f| {
-                    let ts = f.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);
-                    let user = f.get("user")?;
-                    let track = f.get("track")?;
-                    let user_name = user
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Arkadaş")
-                        .to_string();
-                    let user_uri = user
-                        .get("uri")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let user_image_url = user
-                        .get("imageUrl")
-                        .and_then(|v| v.as_str())
-                        .and_then(normalize_spotify_image_url);
-                    let track_name = track.get("name")?.as_str()?.to_string();
-                    let track_uri = track
-                        .get("uri")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let track_image_url = track
-                        .get("imageUrl")
-                        .and_then(|v| v.as_str())
-                        .and_then(normalize_spotify_image_url);
-                    let artist_name = track
-                        .pointer("/artist/name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let artist_uri = track
-                        .pointer("/artist/uri")
-                        .and_then(|v| v.as_str())
-                        .map(ToString::to_string);
-                    let album_name = track
-                        .pointer("/album/name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let album_uri = track
-                        .pointer("/album/uri")
-                        .and_then(|v| v.as_str())
-                        .map(ToString::to_string);
-                    let context_name = track
-                        .pointer("/context/name")
-                        .and_then(|v| v.as_str())
-                        .map(ToString::to_string);
-                    let context_uri = track
-                        .pointer("/context/uri")
-                        .and_then(|v| v.as_str())
-                        .map(ToString::to_string);
-
-                    Some(FriendActivityItem {
-                        timestamp_ms: ts,
-                        user_name,
-                        user_uri,
-                        user_image_url,
-                        track_name,
-                        track_uri,
-                        track_image_url,
-                        artist_name,
-                        artist_uri,
-                        album_name,
-                        album_uri,
-                        context_name,
-                        context_uri,
-                    })
-                })
-                .collect();
-            out.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
-            out
+            let replace = merged
+                .get(&key)
+                .is_none_or(|old| item.timestamp_ms >= old.timestamp_ms);
+            if replace {
+                merged.insert(key, item);
+            }
         };
 
-        // 1. Modern Spotify Desktop v2 friend-feed endpoint (via authenticated SpClient)
+        // 1. Register active Dealer connection_id on v2 init-friend-feed so Spotify pushes live updates.
+        let conn_id = session.connection_id();
+        if !conn_id.is_empty() {
+            let v2_path = format!(
+                "/presence-view/v2/init-friend-feed/{}",
+                encode_path_segment(&conn_id)
+            );
+            if let Ok(bytes) = session
+                .spclient()
+                .request(&http::Method::PUT, &v2_path, Some(headers.clone()), None)
+                .await
+            {
+                for item in parse_friends_payload(&bytes) {
+                    upsert(item);
+                }
+            }
+        }
+
+        // 2. Fetch buddylist baseline
         if let Ok(bytes) = session
             .spclient()
             .request(
                 &http::Method::GET,
-                "/presence-view/v2/init-friend-feed",
+                "/presence-view/v1/buddylist",
                 Some(headers.clone()),
                 None,
             )
             .await
         {
-            let v2_items = parse_friends(&bytes);
-            if !v2_items.is_empty() {
-                return Ok(v2_items);
+            for item in parse_friends_payload(&bytes) {
+                upsert(item);
             }
         }
 
-        // 2. Fallback: v1 buddylist via guc-spclient or regional SpClient
-        if let Some(token) = access_token {
-            if let Ok(resp) = http
-                .get("https://guc-spclient.spotify.com/presence-view/v2/init-friend-feed")
-                .bearer_auth(token)
-                .header("Accept", "application/json")
-                .header("Cache-Control", "no-cache")
-                .send()
-                .await
-            {
-                if resp.status().is_success() {
-                    if let Ok(b) = resp.bytes().await {
-                        let items = parse_friends(&b);
-                        if !items.is_empty() {
-                            return Ok(items);
+        // 3. Query per-friend live presence for every followed user profile (not artists).
+        if let Ok(profile) = self.fetch_spclient_user_profile().await {
+            let friend_users: Vec<ProfilePerson> = profile
+                .following
+                .into_iter()
+                .filter(|p| !p.is_artist && p.uri.starts_with("spotify:user:"))
+                .take(25)
+                .collect();
+
+            for chunk in friend_users.chunks(6) {
+                let mut tasks = Vec::with_capacity(chunk.len());
+                for person in chunk {
+                    let sess = session.clone();
+                    let hdrs = headers.clone();
+                    let uname = person
+                        .uri
+                        .rsplit(':')
+                        .next()
+                        .unwrap_or(&person.uri)
+                        .to_string();
+                    let fallback_name = person.name.clone();
+                    let fallback_uri = person.uri.clone();
+                    let fallback_img = person.image_url.clone();
+                    tasks.push(tokio::spawn(async move {
+                        let path = format!(
+                            "/presence-view/v1/user/{}",
+                            encode_path_segment(&uname)
+                        );
+                        let bytes = sess
+                            .spclient()
+                            .request(&http::Method::GET, &path, Some(hdrs), None)
+                            .await
+                            .ok()?;
+                        let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                        let mut item = parse_single_friend_json(&json)?;
+                        if item.user_name.is_empty() || item.user_name == "Arkadaş" {
+                            item.user_name = fallback_name;
                         }
+                        if item.user_uri.is_empty() {
+                            item.user_uri = fallback_uri;
+                        }
+                        if item.user_image_url.is_none() {
+                            item.user_image_url = fallback_img;
+                        }
+                        Some(item)
+                    }));
+                }
+
+                for handle in tasks {
+                    if let Ok(Some(item)) = handle.await {
+                        upsert(item);
                     }
                 }
             }
         }
 
-        let bytes = session
-            .spclient()
-            .request(
-                &http::Method::GET,
-                "/presence-view/v1/buddylist",
-                Some(headers),
-                None,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+        // Persist merged live state back into cache
+        *self.friend_activity.write().await = merged.clone();
 
-        Ok(parse_friends(&bytes))
+        let mut items: Vec<FriendActivityItem> = merged.into_values().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
+        Ok(items)
     }
 
     /// Fetches Spotify Desktop's rich User Profile (followers count, following count, followers list,
@@ -2976,4 +2996,89 @@ fn decode_collection_item_uri(bytes: &[u8]) -> Option<String> {
     } else {
         uri.filter(|u| !u.is_empty())
     }
+}
+
+fn parse_single_friend_json(f: &serde_json::Value) -> Option<FriendActivityItem> {
+    let ts = f.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);
+    let user = f.get("user")?;
+    let track = f.get("track")?;
+    let user_name = user
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Arkadaş")
+        .to_string();
+    let user_uri = user
+        .get("uri")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let user_image_url = user
+        .get("imageUrl")
+        .and_then(|v| v.as_str())
+        .and_then(normalize_spotify_image_url);
+    let track_name = track.get("name")?.as_str()?.to_string();
+    let track_uri = track
+        .get("uri")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let track_image_url = track
+        .get("imageUrl")
+        .and_then(|v| v.as_str())
+        .and_then(normalize_spotify_image_url);
+    let artist_name = track
+        .pointer("/artist/name")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let artist_uri = track
+        .pointer("/artist/uri")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let album_name = track
+        .pointer("/album/name")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let album_uri = track
+        .pointer("/album/uri")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let context_name = track
+        .pointer("/context/name")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let context_uri = track
+        .pointer("/context/uri")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+
+    Some(FriendActivityItem {
+        timestamp_ms: ts,
+        user_name,
+        user_uri,
+        user_image_url,
+        track_name,
+        track_uri,
+        track_image_url,
+        artist_name,
+        artist_uri,
+        album_name,
+        album_uri,
+        context_name,
+        context_uri,
+    })
+}
+
+fn parse_friends_payload(bytes: &[u8]) -> Vec<FriendActivityItem> {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Vec::new();
+    };
+    if let Some(arr) = json.get("friends").and_then(|v| v.as_array()) {
+        return arr.iter().filter_map(parse_single_friend_json).collect();
+    }
+    if let Some(single) = parse_single_friend_json(&json) {
+        return vec![single];
+    }
+    Vec::new()
 }
