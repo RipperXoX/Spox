@@ -350,6 +350,7 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
     display: flex;
     align-items: center;
     gap: 8px;
+    max-width: 220px;
   }
   .bar-track {
     flex: 1;
@@ -387,7 +388,7 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
   body.style-compact .eq-badge { display: none; }
   body.style-compact .title { font-size: 14.5px; }
   body.style-compact .artist { font-size: 12px; }
-  body.style-compact .bar-row { margin-top: 5px; }
+  body.style-compact .bar-row { margin-top: 5px; max-width: 175px; }
   body.style-compact .time { display: none; }
 
   /* Minimal Style (No background box, pure floating art + crisp text) */
