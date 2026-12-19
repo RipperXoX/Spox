@@ -99,7 +99,15 @@ pub struct AuthManager {
 
 impl AuthManager {
     pub fn new(http: Client) -> Self {
-        let initial = load_tokens_from_keyring().ok().flatten();
+        let initial = match load_tokens_from_keyring().ok().flatten() {
+            Some(t) if t.client_id != DEFAULT_SPOTIFY_CLIENT_ID => {
+                // Auto-purge legacy custom Developer Client ID tokens from OS Keyring
+                // so librespot playback never gets stuck on old credentials.
+                let _ = delete_tokens_from_keyring();
+                None
+            }
+            other => other,
+        };
         Self {
             http,
             tokens: RwLock::new(initial),
