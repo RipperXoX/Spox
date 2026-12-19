@@ -1199,6 +1199,9 @@ pub async fn search_spotify(
 
 #[tauri::command]
 pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice>, String> {
+    if let Ok(devs) = state.audio.fetch_spclient_devices().await {
+        return Ok(devs);
+    }
     state.spotify.get_devices().await.map_err(|e| e.to_string())
 }
 
@@ -1370,11 +1373,18 @@ pub async fn transfer_playback(
     device_id: String,
     play: bool,
 ) -> Result<(), String> {
-    state
-        .spotify
-        .transfer_playback(&device_id, play)
+    if state
+        .audio
+        .spclient_transfer_playback(&device_id, play)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_err()
+    {
+        state
+            .spotify
+            .transfer_playback(&device_id, play)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     if device_id != "local-spox" {
         state.audio.mark_remote_active().await;
     }

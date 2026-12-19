@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::spotify::{
     AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, FriendActivityItem, NotificationItem,
     PagedTracks, PlaylistSummary, PodcastEpisode, PodcastShow, ProfilePerson, SearchResults,
-    SpotifyUser, TrackItem, UserProfileView,
+    SpotifyDevice, SpotifyUser, TrackItem, UserProfileView,
 };
 use librespot_connect::{
     ConnectConfig, LoadContextOptions, LoadRequest, LoadRequestOptions,
@@ -2067,6 +2067,122 @@ impl LocalAudioEngine {
             let txt = set_resp.text().await.unwrap_or_default();
             eprintln!("[Spox] spclient set playlist image failed ({st}): {txt}");
             return Err(format!("spclient set image {st}: {txt}"));
+        }
+        Ok(())
+    }
+
+    /// Fetches all active Spotify Connect devices (Phone, PC Spotify, Web Player, TV, etc.)
+    /// via zero-429 internal SpClient `connect-state/v1/cluster`.
+    pub async fn fetch_spclient_devices(&self) -> Result<Vec<SpotifyDevice>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let resp = reqwest::Client::new()
+            .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            return Err(format!("connect-state cluster {}", resp.status()));
+        }
+
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let active_id = json
+            .get("active_device_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let our_id = session.device_id();
+
+        let mut out = Vec::new();
+        if let Some(devices_obj) = json.get("devices").and_then(|v| v.as_object()) {
+            for (dev_id, dev) in devices_obj {
+                if dev_id == our_id {
+                    continue;
+                }
+                let name = dev
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Spotify Cihazı")
+                    .to_string();
+                if name.eq_ignore_ascii_case(LOCAL_DEVICE_NAME) {
+                    continue;
+                }
+                let raw_type = dev
+                    .get("device_type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("COMPUTER");
+                let device_type = match raw_type.to_ascii_uppercase().as_str() {
+                    "SMARTPHONE" | "PHONE" => "Telefon",
+                    "TABLET" => "Tablet",
+                    "COMPUTER" => "Bilgisayar",
+                    "SPEAKER" | "CAST_AUDIO" => "Hoparlör",
+                    "TV" | "CAST_VIDEO" => "TV",
+                    "GAME_CONSOLE" => "Konsol",
+                    _ => raw_type,
+                }
+                .to_string();
+                let vol_raw = dev
+                    .get("volume")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| ((v * 100) / 65535).min(100) as u8);
+
+                out.push(SpotifyDevice {
+                    id: Some(dev_id.clone()),
+                    name,
+                    device_type,
+                    is_active: dev_id == active_id,
+                    volume_percent: vol_raw,
+                });
+            }
+        }
+        out.sort_by(|a, b| b.is_active.cmp(&a.is_active).then_with(|| a.name.cmp(&b.name)));
+        Ok(out)
+    }
+
+    /// Transfers active Spotify Connect playback to another device via zero-429 SpClient.
+    pub async fn spclient_transfer_playback(
+        &self,
+        target_device_id: &str,
+        play: bool,
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+        let from_id = session.device_id();
+        let url = format!(
+            "https://spclient.wg.spotify.com/connect-state/v1/connect/transfer/from/{from_id}/to/{target_device_id}"
+        );
+        let body = serde_json::json!({
+            "transfer_options": {
+                "restore_paused": if play { "resume" } else { "pause" }
+            }
+        });
+        let resp = reqwest::Client::new()
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("connect-state transfer {}", resp.status()));
         }
         Ok(())
     }

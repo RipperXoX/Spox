@@ -1167,7 +1167,16 @@
       onclick={(e) => e.stopPropagation()}
       onkeydown={(e) => e.key === "Escape" && (devicesPanelOpen = false)}
     >
-      <div class="px-2.5 py-1.5 text-[11px] font-medium text-[#7c818d]">Çalma Cihazı</div>
+      <div class="flex items-center justify-between px-2.5 py-1.5">
+        <span class="text-[11px] font-medium text-[#7c818d]">Çalma Cihazı</span>
+        <button
+          type="button"
+          onclick={() => void spotifyStore.refreshDevices()}
+          class="text-[10.5px] text-[#8e939f] transition-colors hover:text-white"
+        >
+          Yenile
+        </button>
+      </div>
 
       <button
         type="button"
