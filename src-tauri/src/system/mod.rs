@@ -72,6 +72,9 @@ impl SystemManager {
         audio: Arc<LocalAudioEngine>,
     ) {
         #[cfg(target_os = "windows")]
+        set_windows_smtc_app_name("Spox");
+
+        #[cfg(target_os = "windows")]
         let hwnd = window
             .hwnd()
             .ok()
@@ -660,4 +663,16 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
 #[cfg(not(target_os = "windows"))]
 fn measure_process_tree_bytes() -> (u64, u64, u32) {
     (0, 0, 1)
+}
+
+#[cfg(target_os = "windows")]
+fn set_windows_smtc_app_name(name: &str) {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(AppID: *const u16) -> i32;
+    }
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
 }
