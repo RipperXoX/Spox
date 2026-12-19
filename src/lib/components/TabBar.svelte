@@ -540,9 +540,9 @@
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
-        class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'profile'
-          ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-          : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+        class="flex h-8 items-center gap-2 rounded-full pl-1 pr-2.5 text-[12px] font-medium transition-colors {tabsStore.activeTab?.kind === 'profile'
+          ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+          : 'bg-white/[0.045] text-[#c5c9d2] ring-1 ring-white/[0.06] hover:bg-white/[0.09] hover:text-white'}"
         title={spotifyStore.user?.displayName ? `Profil (${spotifyStore.user.displayName})` : "Profil"}
         aria-label="Profil"
       >
@@ -550,30 +550,23 @@
           <img
             src={cachedCoverUrl(spotifyStore.user.avatarUrl)}
             alt=""
-            class="h-4.5 w-4.5 rounded-full object-cover"
+            class="h-6 w-6 rounded-full object-cover"
           />
         {:else}
-          <Icon name="user" size={14} />
+          <span class="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.08] text-[#eceef2]">
+            <Icon name="user" size={14} />
+          </span>
         {/if}
+        <span class="hidden max-w-24 truncate sm:inline">
+          {spotifyStore.user?.displayName ?? "Profil"}
+        </span>
       </button>
     {/if}
 
     <button
       type="button"
-      onclick={() => tabsStore.toggleSplit()}
-      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.splitTabId
-        ? 'bg-white/[0.09] text-[#eceef2]'
-        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
-      title="Parça Bilgisi & Sıra paneli (Ctrl+\)"
-    >
-      <Icon name="split" size={14} />
-      <span class="hidden lg:inline">Böl</span>
-    </button>
-
-    <button
-      type="button"
       onclick={() => appState.toggleEcoMode()}
-      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {appState.ecoMode
+      class="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {appState.ecoMode
         ? 'bg-[#252822] text-[#b8d4a3]'
         : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
       title="Eco / Güç Tasarrufu Modu"
@@ -592,7 +585,7 @@
           tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" });
         }
       }}
-      class="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'settings'
+      class="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'settings'
         ? 'bg-white/[0.1] text-[#eceef2]'
         : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
       title="Ayarlar"
@@ -600,16 +593,6 @@
     >
       <Icon name="settings" size={14} />
       <span class="hidden xl:inline">Ayarlar</span>
-    </button>
-
-    <button
-      type="button"
-      onclick={() => appState.toggleCommandPalette()}
-      class="flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2 text-[11px] text-[#8b909c] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-      title="Komut Paleti (Ctrl+K)"
-    >
-      <Icon name="command" size={12} />
-      <span class="hidden md:inline">Ctrl K</span>
     </button>
   </div>
 
