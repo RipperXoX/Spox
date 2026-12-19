@@ -226,6 +226,16 @@ class SpotifyStore {
       await this.ensureLocalPlayerListener();
       if (status.authenticated) {
         await this.refreshPlayback();
+        void getLikedTrackIds()
+          .then((ids) => {
+            if (ids.length === 0) return;
+            const next: Record<string, boolean> = { ...this.likedIds };
+            for (const id of ids) {
+              next[id] = true;
+            }
+            this.likedIds = next;
+          })
+          .catch(() => {});
       }
     } catch {
       // silent
@@ -747,6 +757,14 @@ class SpotifyStore {
         this.likedTracks = [track, ...this.likedTracks.filter((t) => t.id !== track.id)];
         this.likedTotal += 1;
         this.showToast("Beğenilenlere eklendi");
+      }
+      try {
+        localStorage.setItem(
+          "spox:likeSync",
+          JSON.stringify({ id: track.id, liked: !currentlyLiked, ts: Date.now() })
+        );
+      } catch {
+        // ignore storage quota
       }
     } catch (err) {
       this.likedIds = { ...this.likedIds, [track.id]: currentlyLiked };

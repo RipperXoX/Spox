@@ -92,6 +92,11 @@ pub fn run() {
                 .unwrap_or_default();
             apply_global_shortcuts_best_effort(handle, &shortcuts_cfg);
 
+            // Auto-start OBS local Browser Source server if user enabled it previously.
+            if state.obs.status().enabled {
+                let _ = state.obs.start(Arc::clone(&state.audio));
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -132,6 +137,8 @@ pub fn run() {
             commands::set_eq_config,
             commands::get_discord_rpc_enabled,
             commands::set_discord_rpc_enabled,
+            commands::get_obs_overlay_status,
+            commands::set_obs_overlay_enabled,
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_artist_detail,
@@ -180,6 +187,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             let state = app_handle.state::<AppState>();
+            state.obs.stop();
             state.discord.disconnect();
             tauri::async_runtime::block_on(state.audio.shutdown());
         }

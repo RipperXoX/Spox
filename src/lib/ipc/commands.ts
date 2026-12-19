@@ -589,6 +589,27 @@ export async function setGlobalShortcuts(
   return invoke<GlobalShortcutsConfig>("set_global_shortcuts", { config });
 }
 
+export interface ObsOverlayStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  baseUrl: string;
+}
+
+export async function getObsOverlayStatus(): Promise<ObsOverlayStatus> {
+  if (!isTauriRuntime()) {
+    return { enabled: false, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492" };
+  }
+  return invoke<ObsOverlayStatus>("get_obs_overlay_status");
+}
+
+export async function setObsOverlayEnabled(enabled: boolean): Promise<ObsOverlayStatus> {
+  if (!isTauriRuntime()) {
+    return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492" };
+  }
+  return invoke<ObsOverlayStatus>("set_obs_overlay_enabled", { enabled });
+}
+
 export async function setShuffle(enabled: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("set_shuffle", { enabled });

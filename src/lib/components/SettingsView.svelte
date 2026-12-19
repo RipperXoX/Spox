@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
+    getObsOverlayStatus,
     getResourceUsage,
+    openExternalUrl,
+    setObsOverlayEnabled,
+    type ObsOverlayStatus,
     type ResourceUsage,
     type SystemHealth,
     type UpdateInfo,
@@ -51,6 +55,50 @@
   }: Props = $props();
 
   let usage = $state<ResourceUsage | null>(null);
+  let obsStatus = $state<ObsOverlayStatus | null>(null);
+  let obsBusy = $state(false);
+  let obsStyle = $state<"card" | "compact" | "minimal">("card");
+  let obsHidePaused = $state(false);
+  let obsCopied = $state(false);
+
+  const obsWidgetUrl = $derived.by(() => {
+    const base = obsStatus?.baseUrl ?? "http://127.0.0.1:17492";
+    const accentHex = appState.accentColor.replace("#", "");
+    const params = new URLSearchParams();
+    params.set("style", obsStyle);
+    params.set("accent", accentHex);
+    if (obsHidePaused) params.set("hidePaused", "1");
+    return `${base}/obs?${params.toString()}`;
+  });
+
+  async function handleToggleObs() {
+    if (obsBusy) return;
+    obsBusy = true;
+    try {
+      const next = !(obsStatus?.enabled ?? false);
+      obsStatus = await setObsOverlayEnabled(next);
+      spotifyStore.showToast(
+        obsStatus.enabled ? "OBS Yayın Widget'ı başlatıldı" : "OBS Yayın Widget'ı kapatıldı"
+      );
+    } catch (err) {
+      spotifyStore.showToast(`OBS sunucusu başlatılamadı: ${String(err)}`);
+    } finally {
+      obsBusy = false;
+    }
+  }
+
+  async function copyObsUrl() {
+    try {
+      await navigator.clipboard.writeText(obsWidgetUrl);
+      obsCopied = true;
+      spotifyStore.showToast("OBS Tarayıcı Kaynağı bağlantısı kopyalandı");
+      setTimeout(() => {
+        obsCopied = false;
+      }, 2000);
+    } catch {
+      spotifyStore.showToast("Bağlantı kopyalanamadı");
+    }
+  }
 
   const layouts: { id: LayoutProfile; label: string }[] = [
     { id: "classic", label: "Klasik" },
@@ -61,6 +109,9 @@
   // Live RAM & Power Monitor — polls every 3s ONLY while Settings is mounted (0% CPU when closed).
   onMount(() => {
     let disposed = false;
+    void getObsOverlayStatus().then((st) => {
+      if (!disposed) obsStatus = st;
+    });
     const poll = () => {
       if (document.hidden || disposed) return;
       void getResourceUsage().then((res) => {
@@ -352,6 +403,90 @@
             </div>
           </div>
           {@render toggleSwitch(discordRpcEnabled, onToggleDiscordRpc, "Discord Rich Presence")}
+        </div>
+
+        <div class="px-4 py-3.5">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-medium text-[#eceef2]">OBS Yayın Widget'ı (Browser Source)</span>
+                {#if obsStatus?.enabled}
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
+                    Aktif • :{obsStatus.port}
+                  </span>
+                {/if}
+              </div>
+              <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                Eklentisiz, şeffaf arka planlı canlı şarkı kartı. OBS'te Tarayıcı (Browser) kaynağı olarak ekle.
+              </div>
+            </div>
+            {@render toggleSwitch(Boolean(obsStatus?.enabled), () => void handleToggleObs(), "OBS Yayın Widget'ı")}
+          </div>
+
+          {#if obsStatus?.enabled}
+            <div class="spox-view-enter mt-3 space-y-2.5 rounded-xl bg-[#111214] p-3 ring-1 ring-white/[0.06]">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex gap-1 rounded-lg bg-[#191b1f] p-0.5">
+                  {#each [
+                    { id: "card", label: "Modern Kart" },
+                    { id: "compact", label: "Kompakt Şerit" },
+                    { id: "minimal", label: "Minimal" },
+                  ] as st (st.id)}
+                    <button
+                      type="button"
+                      onclick={() => (obsStyle = st.id as "card" | "compact" | "minimal")}
+                      class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {obsStyle === st.id
+                        ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                        : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                    >
+                      {st.label}
+                    </button>
+                  {/each}
+                </div>
+
+                <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-[#a2a7b2]">
+                  <input
+                    type="checkbox"
+                    bind:checked={obsHidePaused}
+                    class="h-3.5 w-3.5 accent-[#38d9e8]"
+                  />
+                  <span>Duraklatınca gizle</span>
+                </label>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  readonly
+                  value={obsWidgetUrl}
+                  onclick={(e) => (e.currentTarget as HTMLInputElement).select()}
+                  class="h-8 min-w-0 flex-1 rounded-lg bg-[#191b1f] px-2.5 font-mono text-[11px] text-[#c5c9d2] ring-1 ring-white/[0.06] outline-none"
+                  aria-label="OBS Tarayıcı Kaynağı URL"
+                />
+                <button
+                  type="button"
+                  onclick={() => void copyObsUrl()}
+                  class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#38d9e8] px-3 text-[11.5px] font-semibold text-[#111214] transition-opacity hover:opacity-90"
+                >
+                  <Icon name={obsCopied ? "check" : "copy"} size={12} />
+                  <span>{obsCopied ? "Kopyalandı" : "Kopyala"}</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => void openExternalUrl(obsWidgetUrl)}
+                  class="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-white/[0.07] px-2.5 text-[11.5px] font-medium text-[#d5d8e0] transition-colors hover:bg-white/[0.12] hover:text-white"
+                  title="Tarayıcıda canlı önizle"
+                >
+                  <span>Önizle</span>
+                </button>
+              </div>
+
+              <div class="text-[10.5px] text-[#6d727e]">
+                OBS → Kaynaklar (+) → Tarayıcı (Browser) → URL'yi yapıştır • Önerilen boyut:
+                {obsStyle === "compact" ? "440 × 86" : obsStyle === "minimal" ? "460 × 94" : "480 × 126"}
+              </div>
+            </div>
+          {/if}
         </div>
 
         <div class="flex items-center justify-between gap-4 px-4 py-3.5">

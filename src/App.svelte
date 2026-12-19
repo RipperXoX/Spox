@@ -296,6 +296,20 @@
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
+    const onStorageSync = (e: StorageEvent) => {
+      if (e.key === "spox:likeSync" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue) as { id?: string; liked?: boolean };
+          if (parsed.id && typeof parsed.liked === "boolean") {
+            spotifyStore.likedIds = { ...spotifyStore.likedIds, [parsed.id]: parsed.liked };
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener("storage", onStorageSync);
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -337,6 +351,7 @@
     return () => {
       disposed = true;
       clearTimeout(updateCheckTimer);
+      window.removeEventListener("storage", onStorageSync);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       unlistenPower?.();

@@ -3,6 +3,7 @@ use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
+use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::spotify::{
     AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
@@ -32,6 +33,7 @@ pub struct AppState {
     pub audio: Arc<LocalAudioEngine>,
     pub system: Arc<SystemManager>,
     pub discord: Arc<DiscordRpcManager>,
+    pub obs: Arc<ObsOverlayManager>,
 }
 
 impl AppState {
@@ -80,6 +82,13 @@ impl AppState {
             .map(|v| v == "true")
             .unwrap_or(false);
         let discord = Arc::new(DiscordRpcManager::new(discord_initial));
+        let obs_initial = cache
+            .get_setting(SETTING_OBS_ENABLED)
+            .ok()
+            .flatten()
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let obs = Arc::new(ObsOverlayManager::new(obs_initial));
 
         Ok(Self {
             http,
@@ -89,6 +98,7 @@ impl AppState {
             audio,
             system,
             discord,
+            obs,
         })
     }
 }
@@ -204,8 +214,10 @@ pub async fn install_update(
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    if !trimmed.starts_with("https://") {
-        return Err("Yalnızca güvenli HTTPS bağlantıları açılabilir.".to_string());
+    let allowed = trimmed.starts_with("https://")
+        || trimmed.starts_with("http://127.0.0.1:17492/");
+    if !allowed {
+        return Err("Yalnızca güvenli HTTPS veya yerel OBS önizleme bağlantıları açılabilir.".to_string());
     }
     open::that(trimmed).map_err(|e| format!("Tarayıcı açılamadı: {e}"))
 }
@@ -230,6 +242,16 @@ pub fn sync_os_media(
         duration_ms,
         is_playing,
     );
+
+    state.obs.update_now_playing(ObsNowPlaying {
+        is_playing,
+        title: title.clone(),
+        artist: artist.clone(),
+        album: album.clone(),
+        cover_url: cover_url.clone(),
+        progress_ms: position_ms.unwrap_or(0),
+        duration_ms: duration_ms.unwrap_or(0),
+    });
 
     if state.discord.is_enabled() {
         let discord = Arc::clone(&state.discord);
@@ -268,6 +290,24 @@ pub fn set_eq_config(state: State<'_, AppState>, config: EqConfig) -> Result<EqC
 #[tauri::command]
 pub fn get_discord_rpc_enabled(state: State<'_, AppState>) -> bool {
     state.discord.is_enabled()
+}
+
+#[tauri::command]
+pub fn get_obs_overlay_status(state: State<'_, AppState>) -> ObsOverlayStatus {
+    state.obs.status()
+}
+
+#[tauri::command]
+pub fn set_obs_overlay_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<ObsOverlayStatus, String> {
+    let status = state.obs.set_enabled(enabled, Arc::clone(&state.audio))?;
+    state
+        .cache
+        .set_setting(SETTING_OBS_ENABLED, if enabled { "true" } else { "false" })
+        .map_err(|e| e.to_string())?;
+    Ok(status)
 }
 
 #[tauri::command]

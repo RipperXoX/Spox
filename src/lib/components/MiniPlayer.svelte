@@ -84,12 +84,21 @@
     };
     window.addEventListener("resize", onResize);
 
-    // Sync theme & accent color live if changed from main window
+    // Sync theme, accent color, and liked tracks live if changed from main window
     const onStorage = (e: StorageEvent) => {
       if (e.key === "spox:theme" && e.newValue) {
         appState.setTheme(e.newValue as Parameters<typeof appState.setTheme>[0]);
       } else if (e.key === "spox:accentColor" && e.newValue) {
         appState.setAccentColor(e.newValue);
+      } else if (e.key === "spox:likeSync" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue) as { id?: string; liked?: boolean };
+          if (parsed.id && typeof parsed.liked === "boolean") {
+            spotifyStore.likedIds = { ...spotifyStore.likedIds, [parsed.id]: parsed.liked };
+          }
+        } catch {
+          // ignore
+        }
       }
     };
     window.addEventListener("storage", onStorage);
