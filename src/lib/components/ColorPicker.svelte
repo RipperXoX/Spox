@@ -172,7 +172,7 @@
 
   {#if open}
     <div
-      class="absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-[#1a1c22] p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
+      class="spox-pop-enter absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-[#1a1c22] p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
     >
       <div class="mb-2.5 flex items-center justify-between">
         <span class="text-[11.5px] font-medium text-[#eceef2]">Özel Vurgu Rengi</span>

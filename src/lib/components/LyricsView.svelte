@@ -203,7 +203,7 @@
   <div
     role="region"
     aria-label="Şarkı sözleri"
-    class="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-8 py-10 sm:px-14"
+    class="no-scrollbar spox-lyrics-mask relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-8 py-10 sm:px-14"
     onwheel={pauseAutoScrollBriefly}
     ontouchstart={pauseAutoScrollBriefly}
   >
@@ -247,11 +247,11 @@
             type="button"
             bind:this={lineEls[idx]}
             onclick={() => handleSeekLine(line.timeMs)}
-            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.35] tracking-tight transition-all duration-300 hover:bg-white/[0.05] sm:text-[28px] lg:text-[32px] {isCurrent
-              ? 'scale-[1.02] text-white'
+            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.38] tracking-tight transition-all duration-500 ease-out hover:bg-white/[0.05] sm:text-[28px] lg:text-[32px] {isCurrent
+              ? 'scale-[1.025] text-white'
               : isPast
-                ? 'text-white/35 hover:text-white/70'
-                : 'text-white/60 hover:text-white/90'}"
+                ? 'text-white/32 hover:text-white/68'
+                : 'text-white/56 hover:text-white/88'}"
           >
             {line.text || "···"}
           </button>

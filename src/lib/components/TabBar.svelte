@@ -360,7 +360,7 @@
 
       {#if dropdownOpen && quickQuery.trim().length === 0 && recentSearches.length > 0}
         <div
-          class="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           <div class="flex items-center justify-between px-3.5 pt-2.5 pb-1">
             <span class="text-[10.5px] font-medium text-[#6f7480]">Son Aramalar</span>
@@ -435,7 +435,7 @@
         </div>
       {:else if dropdownOpen && quickQuery.trim().length > 0}
         <div
-          class="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           {#if quickLoading && quickTracks.length === 0}
             <div class="px-4 py-5 text-center text-xs text-[#7c818d]">Aranıyor...</div>

@@ -768,7 +768,10 @@
           </div>
         {:else if !spotifyStore.isAuthenticated && tabsStore.activeTab?.kind !== "settings"}
           <LoginView />
-        {:else if tabsStore.activeTab?.kind === "liked"}
+        {:else}
+          {#key tabsStore.activeTabId}
+          <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
+        {#if tabsStore.activeTab?.kind === "liked"}
           <div class="mb-5 flex items-center justify-between">
             <div>
               <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Beğenilen Şarkılar</h1>
@@ -925,6 +928,9 @@
         {:else}
           <HomeView {health} />
         {/if}
+          </div>
+          {/key}
+        {/if}
       </section>
 
       {#if tabsStore.splitTab}
@@ -938,7 +944,7 @@
         ></button>
         <section
           style="width: {appState.splitWidth}px;"
-          class="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
+          class="spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
         >
           <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
@@ -976,11 +982,15 @@
           </div>
 
           {#if split.kind === "now-playing" || split.kind === "lyrics"}
-            {#if appState.rightPaneMode === "queue"}
-              <QueuePanel />
-            {:else}
-              <NowPlayingInfoPanel />
-            {/if}
+            {#key appState.rightPaneMode}
+              <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
+                {#if appState.rightPaneMode === "queue"}
+                  <QueuePanel />
+                {:else}
+                  <NowPlayingInfoPanel />
+                {/if}
+              </div>
+            {/key}
           {:else if split.kind === "liked"}
             {#key "liked-split"}
               <TrackList
@@ -1040,7 +1050,7 @@
 
 {#if spotifyStore.toastMessage}
   <div
-    class="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#22242a] px-4 py-2 text-xs text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.08]"
+    class="spox-toast-enter pointer-events-none fixed bottom-22 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#22242a] px-4 py-2 text-xs text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.08]"
   >
     {spotifyStore.toastMessage}
   </div>
@@ -1053,8 +1063,8 @@
     onclick={() => (devicesPanelOpen = false)}
   >
     <div
-      class="fixed right-4 {appState.playerPosition === 'bottom'
-        ? 'bottom-20'
+      class="spox-pop-enter fixed right-4 {appState.playerPosition === 'bottom'
+        ? 'bottom-22'
         : 'top-28'} w-64 rounded-2xl bg-[#202228] p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
       role="menu"
       tabindex="-1"
@@ -1179,7 +1189,7 @@
         <button
           type="button"
           onclick={() => spotifyStore.toggleLikeTrack(currentTrack)}
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] {likedCurrent
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-150 hover:bg-white/[0.06] active:scale-90 {likedCurrent
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-[#eceef2]'}"
           title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
@@ -1219,7 +1229,7 @@
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.togglePlayPause()}
-          class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:bg-white active:scale-95 disabled:opacity-40"
+          class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-all duration-150 hover:scale-[1.06] hover:bg-white active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
           aria-label="Oynat / Duraklat"
         >
           <Icon name={playing ? "pause" : "play"} size={14} />
