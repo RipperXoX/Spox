@@ -199,11 +199,11 @@
           <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">En Çok Dinlediğin Listeler</h2>
           <p class="text-[11px] text-[#787d89]">Sık dinlediğin ve öne çıkan çalma listelerin</p>
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1.5">
           <button
             type="button"
             onclick={() => scrollRow(topRowEl, -1)}
-            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
             aria-label="Sola kaydır"
           >
             <Icon name="chevron-left" size={14} />
@@ -211,7 +211,7 @@
           <button
             type="button"
             onclick={() => scrollRow(topRowEl, 1)}
-            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
             aria-label="Sağa kaydır"
           >
             <Icon name="chevron-right" size={14} />
@@ -222,7 +222,7 @@
       <div
         bind:this={topRowEl}
         onwheel={(e) => handleRowWheel(e, topRowEl)}
-        class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
       >
         {#each mostPlayedPlaylists as pl (pl.id)}
           <div
@@ -230,7 +230,7 @@
             tabindex="0"
             onclick={() => tabsStore.openPlaylistTab(pl)}
             onkeydown={(e) => e.key === "Enter" && tabsStore.openPlaylistTab(pl)}
-            class="group flex w-40 shrink-0 cursor-pointer flex-col rounded-2xl bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.07] sm:w-44"
+            class="group flex w-40 shrink-0 cursor-pointer flex-col overflow-hidden rounded-2xl bg-white/[0.035] p-3 text-left ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11] sm:w-44"
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
@@ -251,8 +251,8 @@
                 <Icon name="play" size={14} />
               </button>
             </div>
-            <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
-            <div class="mt-0.5 truncate text-[11.5px] text-[#7d828e]">
+            <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
+            <div class="mt-0.5 w-full min-w-0 truncate text-[11.5px] text-[#7d828e]">
               {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.ownerName || "Çalma Listesi")}
             </div>
           </div>
@@ -270,11 +270,11 @@
         </h2>
         <p class="text-[11px] text-[#787d89]">Son 4 haftada en çok dinlediğin sanatçılar</p>
       </div>
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1.5">
         <button
           type="button"
           onclick={() => scrollRow(artistRowEl, -1)}
-          class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+          class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
           aria-label="Sola kaydır"
         >
           <Icon name="chevron-left" size={14} />
@@ -282,7 +282,7 @@
         <button
           type="button"
           onclick={() => scrollRow(artistRowEl, 1)}
-          class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+          class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
           aria-label="Sağa kaydır"
         >
           <Icon name="chevron-right" size={14} />
@@ -293,7 +293,7 @@
     {#if artistsLoading && topArtists.length === 0}
       <div class="flex gap-3.5 overflow-hidden">
         {#each [1, 2, 3, 4, 5, 6] as n (n)}
-          <div class="flex w-36 shrink-0 flex-col items-center rounded-2xl bg-white/[0.03] p-3.5 sm:w-40">
+          <div class="flex w-36 shrink-0 flex-col items-center rounded-2xl bg-white/[0.035] p-3.5 ring-1 ring-white/[0.05] sm:w-40">
             <div class="mb-2.5 aspect-square w-full rounded-full bg-white/[0.05]"></div>
             <div class="h-3.5 w-2/3 rounded bg-white/[0.05]"></div>
           </div>
@@ -303,14 +303,14 @@
       <div
         bind:this={artistRowEl}
         onwheel={(e) => handleRowWheel(e, artistRowEl)}
-        class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
       >
         {#each topArtists as artist (artist.id)}
           <button
             type="button"
             onclick={() =>
               tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
-            class="group flex w-36 shrink-0 flex-col items-center rounded-2xl bg-white/[0.03] p-3.5 text-center transition-colors hover:bg-white/[0.07] sm:w-40"
+            class="group flex w-36 shrink-0 flex-col items-center overflow-hidden rounded-2xl bg-white/[0.035] p-3.5 text-center ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11] sm:w-40"
           >
             <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05] shadow-md">
               {#if artist.imageUrl}
@@ -348,11 +348,11 @@
             Tüm Çalma Listelerin ({spotifyStore.playlists.length})
           </h2>
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1.5">
           <button
             type="button"
             onclick={() => scrollRow(allRowEl, -1)}
-            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
             aria-label="Sola kaydır"
           >
             <Icon name="chevron-left" size={14} />
@@ -360,7 +360,7 @@
           <button
             type="button"
             onclick={() => scrollRow(allRowEl, 1)}
-            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
             aria-label="Sağa kaydır"
           >
             <Icon name="chevron-right" size={14} />
@@ -371,13 +371,13 @@
       <div
         bind:this={allRowEl}
         onwheel={(e) => handleRowWheel(e, allRowEl)}
-        class="no-scrollbar flex gap-2.5 overflow-x-auto scroll-smooth pb-1"
+        class="no-scrollbar spox-scroll-x-mask flex gap-2.5 overflow-x-auto scroll-smooth pr-6 pb-1"
       >
         {#each spotifyStore.playlists as pl (pl.id)}
           <button
             type="button"
             onclick={() => tabsStore.openPlaylistTab(pl)}
-            class="flex w-56 shrink-0 items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.07]"
+            class="flex w-56 shrink-0 items-center gap-3 overflow-hidden rounded-xl bg-white/[0.035] p-2.5 text-left ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11]"
           >
             <PlaylistCover
               imageUrl={pl.imageUrl}
