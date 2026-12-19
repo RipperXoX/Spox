@@ -1534,6 +1534,7 @@ impl LocalAudioEngine {
         let clean_id = track_id.rsplit(':').next().unwrap_or(track_id);
         let uri = format!("spotify:track:{clean_id}");
         let now_secs = chrono::Utc::now().timestamp().max(1) as i32;
+        let update_id = format!("spox-{}", chrono::Utc::now().timestamp_millis());
 
         // Encode `spotify.collection.proto.v2.CollectionItem`
         let mut item_buf = Vec::with_capacity(uri.len() + 16);
@@ -1546,13 +1547,15 @@ impl LocalAudioEngine {
         }
 
         // Encode `spotify.collection.proto.v2.WriteRequest`
-        let mut req_buf = Vec::with_capacity(username.len() + item_buf.len() + 32);
+        let mut req_buf = Vec::with_capacity(username.len() + item_buf.len() + update_id.len() + 36);
         encode_proto_string(&mut req_buf, 1, &username);
         encode_proto_string(&mut req_buf, 2, "collection");
         // field 3 = repeated CollectionItem (length-delimited wire type 2)
         encode_proto_varint(&mut req_buf, (3 << 3) | 2);
         encode_proto_varint(&mut req_buf, item_buf.len() as u64);
         req_buf.extend_from_slice(&item_buf);
+        // field 4 = client_update_id (required by Spotify collection/v2/write)
+        encode_proto_string(&mut req_buf, 4, &update_id);
 
         let mut headers = http::HeaderMap::new();
         headers.insert(
@@ -1564,7 +1567,7 @@ impl LocalAudioEngine {
             http::HeaderValue::from_static("application/x-protobuf"),
         );
 
-        session
+        let proto_res = session
             .spclient()
             .request(
                 &http::Method::POST,
@@ -1572,8 +1575,46 @@ impl LocalAudioEngine {
                 Some(headers),
                 Some(&req_buf),
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+
+        if let Err(proto_err) = proto_res {
+            // Secondary zero-429 SpClient attempt using JSON payload format
+            let json_body = serde_json::json!({
+                "username": username,
+                "set": "collection",
+                "items": [{
+                    "uri": uri,
+                    "added_at": now_secs,
+                    "removed": !liked
+                }],
+                "client_update_id": update_id
+            })
+            .to_string();
+            let mut json_headers = http::HeaderMap::new();
+            json_headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("application/json"),
+            );
+            json_headers.insert(
+                http::header::ACCEPT,
+                http::HeaderValue::from_static("application/json"),
+            );
+            session
+                .spclient()
+                .request(
+                    &http::Method::POST,
+                    "/collection/v2/write",
+                    Some(json_headers),
+                    Some(json_body.as_bytes()),
+                )
+                .await
+                .map_err(|json_err| {
+                    eprintln!(
+                        "[Spox] SpClient /collection/v2/write failed (proto: {proto_err}; json: {json_err})"
+                    );
+                    json_err.to_string()
+                })?;
+        }
 
         self.invalidate_liked_cache().await;
         Ok(())

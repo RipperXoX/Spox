@@ -638,6 +638,25 @@
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-medium text-[#eceef2]">İstemci Kimliği (Client ID)</span>
+                <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
+                  {spotifyStore.authStatus?.usingCustomClientId ? "Özel" : "Yerleşik Masaüstü"}
+                </span>
+              </div>
+              <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                Spox, yerel ses motorunun tüm hesaplarda sorunsuz çalışması için Spotify'ın yerleşik masaüstü kimliğini otomatik kullanır.
+              </div>
+            </div>
+            <div class="rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]">
+              {spotifyStore.authStatus?.usingCustomClientId && spotifyStore.authStatus.customClientId
+                ? `${spotifyStore.authStatus.customClientId.slice(0, 6)}…${spotifyStore.authStatus.customClientId.slice(-5)}`
+                : "65b708…a87bd"}
+            </div>
+          </div>
+
           <div class="flex items-center justify-between gap-4 px-4 py-3.5">
             <div>
               <div class="text-[13px] font-medium text-[#eceef2]">{spotifyStore.user?.displayName}</div>
