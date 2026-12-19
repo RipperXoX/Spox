@@ -4,6 +4,7 @@
   let memFriends: FriendActivityItem[] = [];
   let memFriendNote: string | null = null;
   let memFriendsLoadedAt = 0;
+  let memFriendsUserId: string | null = null;
 </script>
 
 <script lang="ts">
@@ -23,6 +24,15 @@
 
   async function refresh(force = false) {
     if (!spotifyStore.isAuthenticated) return;
+    const uid = spotifyStore.user?.id ?? null;
+    if (memFriendsUserId && uid && memFriendsUserId !== uid) {
+      memFriends = [];
+      memFriendNote = null;
+      memFriendsLoadedAt = 0;
+      items = [];
+      note = null;
+    }
+    memFriendsUserId = uid;
     if (!force && memFriendsLoadedAt > 0 && Date.now() - memFriendsLoadedAt < 45_000) {
       return;
     }

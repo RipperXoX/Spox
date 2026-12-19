@@ -10,6 +10,7 @@
   let memTopTracks: TrackItem[] = [];
   let memFollowed: ArtistSummary[] = [];
   let memLoadedAt = 0;
+  let memUserId: string | null = null;
 </script>
 
 <script lang="ts">
@@ -73,6 +74,19 @@
 
   async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
+    const currentUid = spotifyStore.user?.id ?? null;
+    if (memUserId && currentUid && memUserId !== currentUid) {
+      memProfile = null;
+      memTopArtists = [];
+      memTopTracks = [];
+      memFollowed = [];
+      memLoadedAt = 0;
+      profileView = null;
+      topArtists = [];
+      topTracks = [];
+      followedArtists = [];
+    }
+    memUserId = currentUid;
     // Instant 0ms render from in-memory cache if fresh (< 3 min) and not manually refreshed.
     if (!force && memLoadedAt > 0 && Date.now() - memLoadedAt < 180_000 && memProfile) {
       return;

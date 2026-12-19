@@ -426,14 +426,22 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
 
-    let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Spox")
         .inner_size(1180.0, 760.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
         .center()
-        .resizable(true)
-        .build()?;
+        .resizable(true);
+
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-background-networking --disable-component-update --disable-sync --js-flags=--max-old-space-size=96",
+        );
+    }
+
+    let win = builder.build()?;
 
     let state = app.state::<crate::commands::AppState>();
     state
