@@ -174,7 +174,7 @@ async fn handle_connection(
 
             let body = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".to_string());
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
@@ -183,7 +183,7 @@ async fn handle_connection(
         "/" | "/obs" | "/obs/" => {
             let body = OBS_WIDGET_HTML;
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
@@ -502,9 +502,10 @@ const OBS_WIDGET_HTML: &str = r##"<!DOCTYPE html>
         elTitle.textContent = data.title;
         elArtist.textContent = data.artist || "";
       }
-      if (data.coverUrl && data.coverUrl !== state.coverUrl) {
-        elCover.src = data.coverUrl;
-        elGlow.style.backgroundImage = "url('" + data.coverUrl.replace(/'/g, "\\'") + "')";
+      if (data.coverUrl && data.coverUrl.startsWith("https://") && data.coverUrl !== state.coverUrl) {
+        const safeUrl = data.coverUrl.replace(/['"()\\\r\n]/g, "");
+        elCover.src = safeUrl;
+        elGlow.style.backgroundImage = "url('" + safeUrl + "')";
       }
 
       state = data;

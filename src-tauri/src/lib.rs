@@ -37,7 +37,20 @@ pub fn run() {
                     .ok()
                     .and_then(|bytes| String::from_utf8(bytes).ok());
 
-                let Some(image_url) = decoded_url.filter(|u| u.starts_with("https://")) else {
+                let Some(image_url) = decoded_url.filter(|u| {
+                    url::Url::parse(u)
+                        .ok()
+                        .filter(|parsed| parsed.scheme() == "https")
+                        .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+                        .is_some_and(|host| {
+                            host == "scdn.co"
+                                || host.ends_with(".scdn.co")
+                                || host == "spotifycdn.com"
+                                || host.ends_with(".spotifycdn.com")
+                                || host == "fbsbx.com"
+                                || host.ends_with(".fbsbx.com")
+                        })
+                }) else {
                     let resp = tauri::http::Response::builder()
                         .status(400)
                         .body(Vec::new())
