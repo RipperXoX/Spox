@@ -945,26 +945,15 @@ pub fn save_spotify_client_id(
 pub async fn login_spotify(
     app: AppHandle,
     state: State<'_, AppState>,
-    client_id: Option<String>,
+    _client_id: Option<String>,
 ) -> Result<SpotifyUser, String> {
-    let custom_id = match client_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        Some(id) => {
-            state
-                .cache
-                .set_setting(SETTING_SPOTIFY_CLIENT_ID, &id)
-                .map_err(|e| e.to_string())?;
-            Some(id)
-        }
-        None => state
-            .cache
-            .get_setting(SETTING_SPOTIFY_CLIENT_ID)
-            .map_err(|e| e.to_string())?
-            .filter(|s| !s.trim().is_empty()),
-    };
+    // Always clear any legacy custom Developer Client ID from SQLite so librespot audio
+    // works reliably on every account using Spotify's built-in desktop Client ID.
+    let _ = state.cache.set_setting(SETTING_SPOTIFY_CLIENT_ID, "");
 
     let tokens = state
         .auth
-        .start_pkce_login(custom_id.as_deref())
+        .start_pkce_login(None)
         .await
         .map_err(|e| e.to_string())?;
 
