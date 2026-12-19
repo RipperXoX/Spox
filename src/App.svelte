@@ -864,9 +864,21 @@
               <div class="flex items-center gap-2 text-[11px] font-medium text-[#7d828e]">
                 <span>Çalma Listesi</span>
                 {#if plSummary?.collaborative}
-                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
-                    Ortak Liste • Katkıya Açık
-                  </span>
+                  {#if canEditPl}
+                    <button
+                      type="button"
+                      onclick={() => void spotifyStore.togglePlaylistCollaborative(pid, false)}
+                      class="inline-flex items-center gap-1 rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4] transition-colors hover:bg-red-500/20 hover:text-red-300"
+                      title="Ortak çalma listesini (katkıya açık) kapat"
+                    >
+                      <span>Ortak Liste • Katkıya Açık</span>
+                      <Icon name="close" size={10} />
+                    </button>
+                  {:else}
+                    <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
+                      Ortak Liste • Katkıya Açık
+                    </span>
+                  {/if}
                 {/if}
               </div>
               <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
