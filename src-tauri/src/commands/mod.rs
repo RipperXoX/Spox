@@ -1484,12 +1484,34 @@ pub async fn transfer_playback(
     device_id: String,
     play: bool,
 ) -> Result<(), String> {
-    if state
+    let mut transferred = state
         .audio
         .spclient_transfer_playback(&device_id, play)
         .await
-        .is_err()
-    {
+        .is_ok();
+
+    // Zero-429 fallback using personal Web SDK token if connected.
+    if !transferred {
+        if let Ok(sdk_tok) = state.auth.get_valid_websdk_access_token().await {
+            if let Ok(resp) = state
+                .http
+                .put("https://api.spotify.com/v1/me/player")
+                .bearer_auth(&sdk_tok)
+                .json(&serde_json::json!({
+                    "device_ids": [&device_id],
+                    "play": play
+                }))
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    transferred = true;
+                }
+            }
+        }
+    }
+
+    if !transferred {
         state
             .spotify
             .transfer_playback(&device_id, play)
