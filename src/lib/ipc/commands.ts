@@ -969,6 +969,19 @@ export async function setAlbumSaved(albumId: string, saved: boolean): Promise<vo
   return invoke("set_album_saved", { albumId, saved });
 }
 
+export interface UpdateProgressPayload {
+  downloaded: number;
+  total: number | null;
+  stage: "downloading" | "installing";
+}
+
+export async function listenUpdateProgress(
+  cb: (payload: UpdateProgressPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<UpdateProgressPayload>("spox://update-progress", (e) => cb(e.payload));
+}
+
 export async function setPlaylistFollowed(playlistId: string, followed: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("set_playlist_followed", { playlistId, followed });

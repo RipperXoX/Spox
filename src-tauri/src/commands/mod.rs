@@ -1,3 +1,4 @@
+use tauri::Emitter;
 use crate::audio::eq::{AudioLevels, EqConfig};
 use crate::audio::{LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
@@ -200,8 +201,42 @@ pub async fn install_update(
         return Ok(false);
     };
 
+    let downloaded = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let dl_for_cb = std::sync::Arc::clone(&downloaded);
+    let app_for_dl = app.clone();
+    let app_for_fin = app.clone();
+
+    let _ = app.emit(
+        "spox://update-progress",
+        serde_json::json!({ "downloaded": 0u64, "total": Option::<u64>::None, "stage": "downloading" }),
+    );
+
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk_len, content_len| {
+                let acc = dl_for_cb
+                    .fetch_add(chunk_len as u64, std::sync::atomic::Ordering::Relaxed)
+                    + chunk_len as u64;
+                let _ = app_for_dl.emit(
+                    "spox://update-progress",
+                    serde_json::json!({
+                        "downloaded": acc,
+                        "total": content_len,
+                        "stage": "downloading"
+                    }),
+                );
+            },
+            move || {
+                let _ = app_for_fin.emit(
+                    "spox://update-progress",
+                    serde_json::json!({
+                        "downloaded": 100u64,
+                        "total": Some(100u64),
+                        "stage": "installing"
+                    }),
+                );
+            },
+        )
         .await
         .map_err(|e| format!("Güncelleme kurulamadı: {e}"))?;
 

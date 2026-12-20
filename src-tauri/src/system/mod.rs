@@ -452,6 +452,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(1180.0, 760.0)
         .min_inner_size(720.0, 500.0)
         .decorations(false)
+        .background_color(tauri::window::Color(21, 22, 25, 255))
         .center()
         .resizable(true);
 
@@ -490,6 +491,7 @@ pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
     .max_inner_size(680.0, 560.0)
     .resizable(true)
     .decorations(false)
+    .background_color(tauri::window::Color(21, 22, 25, 255))
     .always_on_top(true)
     .skip_taskbar(true);
 

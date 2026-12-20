@@ -16,6 +16,7 @@
   import ArtistView from "./lib/components/ArtistView.svelte";
   import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
+  import UpdateModal from "./lib/components/UpdateModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import AddToPlaylistMenu from "./lib/components/AddToPlaylistMenu.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
@@ -110,6 +111,8 @@
   let checkingUpdate = $state(false);
   let installingUpdate = $state(false);
   let updateDismissed = $state(false);
+  let updateModalOpen = $state(false);
+  let updateErrorText = $state<string | null>(null);
 
   const likedContextUri = $derived(
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
@@ -563,11 +566,14 @@
 
   async function handleInstallUpdate() {
     if (installingUpdate) return;
+    updateModalOpen = true;
+    updateErrorText = null;
     installingUpdate = true;
     try {
       await installUpdate();
     } catch (err) {
       installingUpdate = false;
+      updateErrorText = String(err);
       spotifyStore.errorMessage = String(err);
     }
   }
@@ -1294,6 +1300,17 @@
   </div>
 {/if}
 
+<UpdateModal
+  open={updateModalOpen}
+  update={availableUpdate}
+  installing={installingUpdate}
+  errorText={updateErrorText}
+  onInstall={() => void handleInstallUpdate()}
+  onClose={() => {
+    if (!installingUpdate) updateModalOpen = false;
+  }}
+/>
+
 {#if sleepPanelOpen}
   <div
     class="fixed inset-0 z-40"
@@ -1420,7 +1437,7 @@
   {@const currentTrack = spotifyStore.playback?.track}
   {@const activeDevice = spotifyStore.playback?.device}
   {@const playing = spotifyStore.isAuthenticated ? Boolean(spotifyStore.playback?.isPlaying) : appState.isPlaying}
-  <footer class="grid h-[82px] shrink-0 grid-cols-[minmax(180px,1fr)_minmax(300px,460px)_minmax(180px,1fr)] items-center gap-3 border-t border-white/[0.045] bg-[#151619] px-4 py-2">
+  <footer class="grid h-[82px] shrink-0 grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] items-center gap-2 overflow-hidden border-t border-white/[0.045] bg-[#151619] px-3.5 py-2 sm:gap-3 sm:px-4">
     <div class="flex min-w-0 items-center gap-3">
       {#if currentTrack?.albumImageUrl}
         <button
@@ -1503,7 +1520,7 @@
               `https://open.spotify.com/track/${currentTrack.id}`,
               "Parça"
             )}
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-all duration-150 hover:bg-white/[0.06] hover:text-[#eceef2] active:scale-90"
+          class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-all duration-150 hover:bg-white/[0.06] hover:text-[#eceef2] active:scale-90 lg:flex"
           title="Parça bağlantısını kopyala"
           aria-label="Parça bağlantısını kopyala"
         >
@@ -1637,7 +1654,7 @@
         <button
           type="button"
           onclick={() => (sleepPanelOpen = !sleepPanelOpen)}
-          class="flex h-8 items-center gap-1 rounded-xl px-2 text-[11px] transition-colors {spotifyStore.sleepTimerEndsAt
+          class="hidden h-8 items-center gap-1 rounded-xl px-2 text-[11px] transition-colors lg:flex {spotifyStore.sleepTimerEndsAt
             ? 'bg-[#38d9e8]/15 text-[#5eead4] ring-1 ring-[#38d9e8]/35'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Uyku Zamanlayıcısı"
@@ -1690,7 +1707,7 @@
               tabsStore.openNowPlayingSplit();
             }
           }}
-          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'info'
+          class="hidden h-8 w-8 items-center justify-center rounded-xl transition-colors lg:flex {splitIsNowPlaying && appState.rightPaneMode === 'info'
             ? 'bg-white/[0.1] text-[#38d9e8]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Parça ve Albüm Bilgisi"
@@ -1710,7 +1727,7 @@
           title="Çalma Cihazı"
         >
           <Icon name="device" size={14} />
-          <span class="hidden max-w-28 truncate md:inline">
+          <span class="hidden max-w-24 truncate xl:inline">
             {activeDevice?.name ?? (spotifyStore.localEngine?.running ? "Spox" : "Cihazlar")}
           </span>
         </button>
@@ -1755,7 +1772,7 @@
             onpointercancel={() => {
               isDraggingVolume = false;
             }}
-            class="spox-slider w-24"
+            class="spox-slider w-16 xl:w-24"
             aria-label="Ses seviyesi"
           />
         </div>

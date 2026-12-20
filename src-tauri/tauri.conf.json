@@ -21,6 +21,7 @@
         "resizable": true,
         "decorations": false,
         "center": true,
+        "backgroundColor": "#151619",
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-sync --autoplay-policy=no-user-gesture-required --js-flags=--max-old-space-size=128"
       }
     ],
@@ -44,7 +45,10 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["Turkish", "English"],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "icons/nsis-header.bmp",
+        "sidebarImage": "icons/nsis-sidebar.bmp"
       }
     }
   },
