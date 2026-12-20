@@ -124,6 +124,8 @@ class SpotifyStore {
   private sessionEpoch = 0;
   private pendingLikes = new Set<string>();
   private seekGuardUntil = 0;
+  private volumeGuardUntil = 0;
+  private volumeSeq = 0;
   private lastPlayIntent: { trackUri?: string; contextUri?: string; shuffled?: boolean } | null = null;
   private autoFallbackInFlight = false;
 
@@ -278,10 +280,16 @@ class SpotifyStore {
   private async ensureLocalPlayerListener() {
     if (this.unlistenLocal) return;
     this.unlistenLocal = await listenLocalPlayerEvents((payload) => {
-      this.localEngine = payload.status;
+      const inVolGuard = performance.now() < this.volumeGuardUntil;
+      const resolvedVol = inVolGuard
+        ? this.muted
+          ? 0
+          : this.lastVolume
+        : payload.status.volumePercent;
+      this.localEngine = { ...payload.status, volumePercent: resolvedVol };
       this.shuffle = payload.status.shuffle;
       this.repeatMode = payload.status.repeatMode;
-      if (this.audioEngineMode === "native" && payload.eventType === "volume_changed") {
+      if (!inVolGuard && this.audioEngineMode === "native" && payload.eventType === "volume_changed") {
         this.syncVolumeState(payload.status.volumePercent);
       }
 
@@ -338,7 +346,7 @@ class SpotifyStore {
             name: payload.status.deviceName,
             deviceType: "Computer",
             isActive: true,
-            volumePercent: payload.status.volumePercent,
+            volumePercent: resolvedVol,
           },
           track: localTrack,
         };
@@ -948,6 +956,8 @@ class SpotifyStore {
     const prevLast = this.lastVolume;
     const prevDeviceVol = this.playback?.device?.volumePercent;
     const prevEngineVol = this.localEngine?.volumePercent;
+    const seq = ++this.volumeSeq;
+    this.volumeGuardUntil = performance.now() + 900;
 
     // Optimistic synchronous update prevents rapid wheel nudges from reading stale volume.
     if (clamped > 0) {
@@ -976,6 +986,7 @@ class SpotifyStore {
       }
       await setVolume(clamped);
     } catch (err) {
+      if (seq !== this.volumeSeq) return;
       this.muted = prevMuted;
       this.lastVolume = prevLast;
       if (this.playback?.device && prevDeviceVol !== undefined) {
@@ -992,14 +1003,14 @@ class SpotifyStore {
     if (this.muted) {
       await this.changeVolume(this.lastVolume || 70);
     } else {
-      const current = this.playback?.device?.volumePercent ?? this.localEngine?.volumePercent ?? 70;
+      const current = this.lastVolume || 70;
       if (current > 0) this.lastVolume = current;
       await this.changeVolume(0);
     }
   }
 
   async nudgeVolume(delta: number) {
-    const current = this.playback?.device?.volumePercent ?? this.localEngine?.volumePercent ?? 70;
+    const current = this.muted ? 0 : this.lastVolume;
     await this.changeVolume(current + delta);
   }
 
