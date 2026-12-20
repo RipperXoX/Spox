@@ -98,8 +98,16 @@ class SpotifyStore {
 
   shuffle = $state(false);
   repeatMode = $state<RepeatMode>("off");
-  muted = $state(false);
-  lastVolume = $state(70);
+  muted = $state(
+    typeof localStorage !== "undefined" && localStorage.getItem("spox:muted") === "1"
+  );
+  lastVolume = $state(
+    (() => {
+      if (typeof localStorage === "undefined") return 70;
+      const raw = Number(localStorage.getItem("spox:volume"));
+      return Number.isFinite(raw) && raw > 0 && raw <= 100 ? Math.round(raw) : 70;
+    })()
+  );
   lastContextUri = $state<string | null>(null);
   queueVersion = $state(0);
 
@@ -134,14 +142,19 @@ class SpotifyStore {
   }
 
   async setAudioEngineMode(mode: AudioEngineMode) {
+    const prevMode = this.audioEngineMode;
     this.audioEngineMode = mode;
     try {
       localStorage.setItem("spox:audioEngineMode", mode);
     } catch {
       // ignore
     }
+    const targetVol = this.muted ? 0 : this.lastVolume;
     if (mode === "web-sdk") {
       const devId = await this.ensureWebSdkReady();
+      if (devId) {
+        void webSdkEngine.setVolume(targetVol).catch(() => {});
+      }
       if (devId && this.playback?.track) {
         const currentTrack = this.playback.track;
         const shouldPlay = this.playback.isPlaying;
@@ -154,12 +167,46 @@ class SpotifyStore {
         }
       }
     } else {
+      const prevTrack = this.playback?.track ?? null;
+      const wasPlaying = Boolean(this.playback?.isPlaying);
       webSdkEngine.stop();
       this.webSdkReady = false;
       this.webSdkError = null;
       this.webSdkQueue = [];
-      if (!this.localEngine?.running && this.isAuthenticated) {
-        await this.startLocalAudio();
+
+      if (this.isAuthenticated) {
+        // Reclaim a fresh active Connect session for librespot when leaving Web SDK
+        // so playback never gets stuck on a deactivated Spirc state.
+        if (prevMode === "web-sdk" && this.localEngine?.running) {
+          this.localEngineBusy = true;
+          try {
+            await stopLocalEngine();
+            this.localEngine = await startLocalEngine();
+          } catch (e) {
+            this.errorMessage = String(e);
+          } finally {
+            this.localEngineBusy = false;
+          }
+        } else if (!this.localEngine?.running) {
+          await this.startLocalAudio();
+        }
+        void setVolume(targetVol).catch(() => {});
+        if (this.playback?.device) {
+          this.playback = {
+            ...this.playback,
+            isPlaying: wasPlaying,
+            device: {
+              id: "local-spox",
+              name: this.localEngine?.deviceName ?? "Spox",
+              deviceType: "Computer",
+              isActive: true,
+              volumePercent: targetVol,
+            },
+          };
+        }
+        if (prevTrack && wasPlaying) {
+          void playSpotify({ trackUri: prevTrack.uri }).catch(() => {});
+        }
       }
     }
   }
@@ -172,7 +219,7 @@ class SpotifyStore {
     this.webSdkBusy = true;
     this.webSdkError = null;
     try {
-      const devId = await webSdkEngine.start(this.lastVolume || 70, {
+      const devId = await webSdkEngine.start(this.muted ? 0 : this.lastVolume, {
         onReady: () => {
           this.webSdkReady = true;
           this.webSdkError = null;
@@ -234,7 +281,9 @@ class SpotifyStore {
       this.localEngine = payload.status;
       this.shuffle = payload.status.shuffle;
       this.repeatMode = payload.status.repeatMode;
-      this.syncVolumeState(payload.status.volumePercent);
+      if (this.audioEngineMode === "native" && payload.eventType === "volume_changed") {
+        this.syncVolumeState(payload.status.volumePercent);
+      }
 
       // Automatic seamless fallback to Official Spotify Web Playback SDK when Spotify's servers
       // refuse `audio_key` (`error audio key 0 1`) for this account on librespot.
@@ -323,13 +372,17 @@ class SpotifyStore {
       this.localEngine = engine;
       this.shuffle = engine.shuffle;
       this.repeatMode = engine.repeatMode;
-      this.syncVolumeState(engine.volumePercent);
 
       await this.ensureLocalPlayerListener();
 
       if (status.authenticated) {
         if (!engine.running) {
           await this.startLocalAudio();
+        }
+        const savedVol = this.muted ? 0 : this.lastVolume;
+        void setVolume(savedVol).catch(() => {});
+        if (this.localEngine) {
+          this.localEngine.volumePercent = savedVol;
         }
         if (this.audioEngineMode === "web-sdk") {
           void this.ensureWebSdkReady();
@@ -902,6 +955,12 @@ class SpotifyStore {
       this.muted = false;
     } else {
       this.muted = true;
+    }
+    try {
+      if (clamped > 0) localStorage.setItem("spox:volume", String(clamped));
+      localStorage.setItem("spox:muted", clamped === 0 ? "1" : "0");
+    } catch {
+      // ignore
     }
     if (this.playback?.device) {
       this.playback.device.volumePercent = clamped;

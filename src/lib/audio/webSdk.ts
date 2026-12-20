@@ -143,6 +143,13 @@ function ensureSdkLoaded(): Promise<void> {
   return sdkScriptPromise;
 }
 
+function sliderToSdkVolume(percent: number): number {
+  const norm = Math.max(0, Math.min(100, percent)) / 100;
+  // Perceptual power curve (~2.2) matches librespot's logarithmic mixer loudness
+  // so switching between Yerel and Uyumlu keeps consistent volume.
+  return Math.pow(norm, 2.2);
+}
+
 export class WebPlaybackSdkEngine {
   private player: SpotifyPlayerInstance | null = null;
   private initPromise: Promise<string> | null = null;
@@ -215,7 +222,7 @@ export class WebPlaybackSdkEngine {
 
         const player = new window.Spotify!.Player({
           name: "Spox Web",
-          volume: this.volumePercent / 100,
+          volume: sliderToSdkVolume(this.volumePercent),
           getOAuthToken: (cb) => {
             void getSdkOauthToken()
               .then((tok) => cb(tok))
@@ -331,7 +338,7 @@ export class WebPlaybackSdkEngine {
 
   async setVolume(percent: number) {
     this.volumePercent = Math.max(0, Math.min(100, Math.round(percent)));
-    await this.player?.setVolume(this.volumePercent / 100);
+    await this.player?.setVolume(sliderToSdkVolume(this.volumePercent));
   }
 }
 
