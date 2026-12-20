@@ -1341,36 +1341,28 @@
           style="width: {appState.splitWidth}px;"
           class="spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
         >
-          <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
+          <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
-              <div class="flex gap-0.5 rounded-xl bg-[#111214] p-0.5">
-                <button
-                  type="button"
-                  onclick={() => (appState.rightPaneMode = "info")}
-                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'info'
-                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                >
-                  Parça Bilgisi
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (appState.rightPaneMode = "queue")}
-                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'queue'
-                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                >
-                  Sıra
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (appState.rightPaneMode = "recent")}
-                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'recent'
-                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
-                >
-                  Son Çalınanlar
-                </button>
+              <div class="flex min-w-0 items-center gap-4">
+                {#each [
+                  { id: "info", label: "Bilgi" },
+                  { id: "queue", label: "Sıra" },
+                  { id: "recent", label: "Son Çalınanlar" },
+                ] as tab (tab.id)}
+                  {@const active = appState.rightPaneMode === tab.id}
+                  <button
+                    type="button"
+                    onclick={() => (appState.rightPaneMode = tab.id as "info" | "queue" | "recent")}
+                    class="relative whitespace-nowrap pb-1 text-[12px] transition-colors {active
+                      ? 'font-semibold text-[#eceef2]'
+                      : 'font-medium text-[#7a7f8b] hover:text-[#c7cbd4]'}"
+                  >
+                    {tab.label}
+                    {#if active}
+                      <span class="absolute right-0 -bottom-[9px] left-0 h-[2px] rounded-full bg-[#38d9e8]"></span>
+                    {/if}
+                  </button>
+                {/each}
               </div>
             {:else}
               <h2 class="truncate text-[13px] font-medium text-[#eceef2]">{split.title}</h2>
