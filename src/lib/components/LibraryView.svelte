@@ -1,0 +1,431 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    cachedCoverUrl,
+    getDownloadsState,
+    getFollowedArtists,
+    type ArtistSummary,
+    type DownloadsState,
+  } from "../ipc/commands";
+  import { appState } from "../stores/app.svelte";
+  import { spotifyStore } from "../stores/spotify.svelte";
+  import { tabsStore } from "../stores/tabs.svelte";
+  import PlaylistCover from "./PlaylistCover.svelte";
+  import Icon from "./Icon.svelte";
+
+  interface Props {
+    onCreatePlaylist: () => void;
+  }
+
+  let { onCreatePlaylist }: Props = $props();
+
+  type FilterTab = "all" | "playlists" | "downloads" | "artists";
+  let activeFilter = $state<FilterTab>("all");
+  let searchQuery = $state("");
+  let downloadsState = $state<DownloadsState | null>(null);
+  let followedArtists = $state<ArtistSummary[]>([]);
+  let loadingArtists = $state(false);
+
+  const likedContextUri = $derived(
+    spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
+  );
+
+  const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
+
+  const filteredPlaylists = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return spotifyStore.playlists;
+    return spotifyStore.playlists.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.ownerName.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredDownloads = $derived.by(() => {
+    const items = downloadsState?.items ?? [];
+    const q = normalizedQuery;
+    if (!q) return items;
+    return items.filter(
+      (d) =>
+        d.track.name.toLowerCase().includes(q) ||
+        d.track.artists.some((a) => a.toLowerCase().includes(q)) ||
+        d.track.albumName.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredArtists = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return followedArtists;
+    return followedArtists.filter((a) => a.name.toLowerCase().includes(q));
+  });
+
+  function formatMb(bytes: number): string {
+    if (bytes <= 0) return "0 MB";
+    const mb = bytes / (1024 * 1024);
+    return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+  }
+
+  async function loadLibraryExtras() {
+    void getDownloadsState()
+      .then((st) => {
+        downloadsState = st;
+      })
+      .catch(() => {});
+
+    loadingArtists = true;
+    void getFollowedArtists(30)
+      .then((list) => {
+        followedArtists = list;
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingArtists = false;
+      });
+  }
+
+  onMount(() => {
+    void loadLibraryExtras();
+  });
+</script>
+
+<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-8">
+  <!-- Header -->
+  <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight text-[#eceef2]">Kitaplığın</h1>
+      <p class="mt-0.5 text-xs text-[#7d828e]">
+        Çalma listelerin, indirilenler kütüphanen, beğendiklerin ve takip ettiğin sanatçılar.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex w-56 items-center gap-2 rounded-xl bg-[#131418] px-3 py-1.5 ring-1 ring-white/[0.06] focus-within:ring-white/[0.16]">
+        <Icon name="search" size={13} class="text-[#727783]" />
+        <input
+          type="text"
+          bind:value={searchQuery}
+          placeholder="Kitaplığında ara..."
+          class="w-full bg-transparent text-xs text-[#eceef2] placeholder-[#656a75] outline-none"
+        />
+        {#if searchQuery}
+          <button
+            type="button"
+            onclick={() => (searchQuery = "")}
+            class="text-[#727783] hover:text-white"
+            aria-label="Aramayı temizle"
+          >
+            <Icon name="close" size={11} />
+          </button>
+        {/if}
+      </div>
+
+      <button
+        type="button"
+        onclick={onCreatePlaylist}
+        class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
+      >
+        <Icon name="plus" size={13} />
+        <span>Yeni Liste</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Quick-Access Pinned Hubs (Beğenilenler, İndirilenler Kütüphanesi, Podcastler) -->
+  {#if !normalizedQuery && activeFilter === "all"}
+    <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div
+        role="button"
+        tabindex="0"
+        onclick={() => tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" })}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" });
+          }
+        }}
+        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+      >
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#38d9e8]/15 text-[#5eead4]">
+          <Icon name="heart-filled" size={20} />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">Beğenilen Parçalar</div>
+          <div class="text-[11.5px] text-[#7d828e]">
+            {spotifyStore.likedTracks.length > 0
+              ? `${spotifyStore.likedTracks.length}${spotifyStore.likedHasMore ? "+" : ""} parça`
+              : "Beğendiğin tüm parçalar"}
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={(e) => {
+            e.stopPropagation();
+            if (likedContextUri) void spotifyStore.playContext(likedContextUri, false);
+          }}
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 transition-opacity group-hover:opacity-100"
+          title="Beğenilenleri çal"
+          aria-label="Beğenilenleri çal"
+        >
+          <Icon name="play" size={14} />
+        </button>
+      </div>
+
+      <div
+        role="button"
+        tabindex="0"
+        onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" });
+          }
+        }}
+        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+      >
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+          <Icon name="download" size={20} />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">İndirilenler Kütüphanesi</div>
+          <div class="text-[11.5px] text-[#7d828e]">
+            {downloadsState
+              ? `${downloadsState.items.length} parça • ${formatMb(downloadsState.totalBytes)}`
+              : "Çevrimdışı önbellek"}
+          </div>
+        </div>
+        <Icon name="chevron-right" size={15} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+      </div>
+
+      <div
+        role="button"
+        tabindex="0"
+        onclick={() => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" })}
+        onkeydown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" });
+          }
+        }}
+        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+      >
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
+          <Icon name="podcast" size={20} />
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">Podcastler</div>
+          <div class="text-[11.5px] text-[#7d828e]">Takip ettiğin yayınlar ve bölümler</div>
+        </div>
+        <Icon name="chevron-right" size={15} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+      </div>
+    </div>
+  {/if}
+
+  <!-- Filter Pills -->
+  <div class="mb-5 flex flex-wrap items-center gap-1.5">
+    {#each [
+      { id: "all", label: "Tümü" },
+      { id: "playlists", label: `Çalma Listeleri (${spotifyStore.playlists.length})` },
+      { id: "downloads", label: `İndirilenler (${downloadsState?.items.length ?? 0})` },
+      { id: "artists", label: `Sanatçılar (${followedArtists.length})` },
+    ] as tab (tab.id)}
+      {@const active = activeFilter === tab.id}
+      <button
+        type="button"
+        onclick={() => (activeFilter = tab.id as FilterTab)}
+        class="rounded-xl px-3 py-1.5 text-xs font-medium transition-colors {active
+          ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/40'
+          : 'bg-white/[0.04] text-[#989da8] hover:bg-white/[0.08] hover:text-white'}"
+      >
+        {tab.label}
+      </button>
+    {/each}
+  </div>
+
+  <!-- Playlists Section -->
+  {#if activeFilter === "all" || activeFilter === "playlists"}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          Çalma Listeleri ({filteredPlaylists.length})
+        </h2>
+      </div>
+
+      {#if filteredPlaylists.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+          {normalizedQuery ? "Aramanla eşleşen çalma listesi bulunamadı." : "Henüz çalma listen yok."}
+        </div>
+      {:else}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {#each filteredPlaylists as pl (pl.id)}
+            <div
+              role="button"
+              tabindex="0"
+              onclick={() => tabsStore.openPlaylistTab(pl)}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  tabsStore.openPlaylistTab(pl);
+                }
+              }}
+              class="group flex cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-full w-full"
+                  roundedClass="rounded-xl"
+                  iconSize={22}
+                />
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void spotifyStore.playContext(pl.uri, false);
+                  }}
+                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  title="Listeyi çal"
+                  aria-label="{pl.name} listesini çal"
+                >
+                  <Icon name="play" size={15} />
+                </button>
+              </div>
+              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
+                {pl.trackCount > 0 ? `${pl.trackCount} parça` : pl.ownerName}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <!-- Downloads Section -->
+  {#if activeFilter === "downloads"}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          İndirilen Parçalar ({filteredDownloads.length})
+        </h2>
+        <button
+          type="button"
+          onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+          class="text-xs text-[#5eead4] hover:underline"
+        >
+          Önbellek Yönetimine Git →
+        </button>
+      </div>
+
+      {#if filteredDownloads.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Henüz indirilmiş parça yok. Herhangi bir liste veya şarkı satırındaki İndir butonuna tıklayarak çevrimdışı önbelleğe alabilirsin.
+        </div>
+      {:else}
+        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+          {#each filteredDownloads as item (item.track.id)}
+            {@const active = spotifyStore.playback?.track?.uri === item.track.uri}
+            <button
+              type="button"
+              onclick={() => void spotifyStore.playTrack(item.track)}
+              class="spox-cv-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+            >
+              {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                {#if item.track.albumImageUrl}
+                  <img
+                    src={cachedCoverUrl(item.track.albumImageUrl)}
+                    alt={item.track.albumName}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-9 w-9 shrink-0 rounded-lg object-cover"
+                  />
+                {:else}
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                    <Icon name="music" size={14} />
+                  </div>
+                {/if}
+              {/if}
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                    {item.track.name}
+                  </span>
+                  {#if item.hasLyrics}
+                    <span class="shrink-0 rounded bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]">
+                      Sözler
+                    </span>
+                  {/if}
+                </div>
+                <div class="truncate text-[11.5px] text-[#7d828e]">
+                  {item.track.artists.join(", ")} • {item.track.albumName}
+                </div>
+              </div>
+              <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
+                {formatMb(item.fileSizeBytes)}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <!-- Followed Artists Section -->
+  {#if activeFilter === "all" || activeFilter === "artists"}
+    <section>
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          Takip Edilen Sanatçılar ({filteredArtists.length})
+        </h2>
+      </div>
+
+      {#if loadingArtists && filteredArtists.length === 0}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+          {#each [1, 2, 3, 4, 5] as s (s)}
+            <div class="h-36 animate-pulse rounded-2xl bg-white/[0.03]"></div>
+          {/each}
+        </div>
+      {:else if filteredArtists.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+          {normalizedQuery ? "Aramanla eşleşen sanatçı bulunamadı." : "Takip edilen sanatçı bulunamadı."}
+        </div>
+      {:else}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {#each filteredArtists as artist (artist.id)}
+            <button
+              type="button"
+              onclick={() =>
+                tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
+              class="group flex flex-col items-center rounded-2xl bg-[#16181d] px-3 py-3.5 text-center ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="h-16 w-16 overflow-hidden rounded-full bg-white/[0.05] ring-2 ring-white/[0.07] transition-transform duration-200 group-hover:scale-[1.05]">
+                {#if artist.imageUrl}
+                  <img
+                    src={cachedCoverUrl(artist.imageUrl)}
+                    alt={artist.name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-cover"
+                  />
+                {:else}
+                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                    <Icon name="music" size={20} />
+                  </div>
+                {/if}
+              </div>
+              <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">
+                {artist.name}
+              </div>
+              <span class="mt-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                Sanatçı
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+</div>

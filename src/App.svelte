@@ -6,6 +6,7 @@
   import TrackList from "./lib/components/TrackList.svelte";
   import LyricsView from "./lib/components/LyricsView.svelte";
   import HomeView from "./lib/components/HomeView.svelte";
+  import LibraryView from "./lib/components/LibraryView.svelte";
   import ActivityView from "./lib/components/ActivityView.svelte";
   import DownloadsView from "./lib/components/DownloadsView.svelte";
   import ProfileView from "./lib/components/ProfileView.svelte";
@@ -761,6 +762,7 @@
 
   function navIcon(kind: string): IconName {
     if (kind === "home") return "home";
+    if (kind === "library") return "disc";
     if (kind === "liked") return "heart";
     if (kind === "downloads") return "download";
     if (kind === "activity") return "activity";
@@ -794,6 +796,7 @@
         <nav class="flex w-full flex-col gap-0.5">
           {#each [
             { id: "home", title: "Ana Sayfa", kind: "home" as const },
+            { id: "library", title: "Kitaplığın", kind: "library" as const },
             { id: "liked", title: "Beğenilenler", kind: "liked" as const },
             { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
             { id: "activity", title: "Etkinlik", kind: "activity" as const },
@@ -1270,6 +1273,8 @@
           {/key}
         {:else if tabsStore.activeTab?.kind === "downloads"}
           <DownloadsView />
+        {:else if tabsStore.activeTab?.kind === "library"}
+          <LibraryView onCreatePlaylist={openCreatePlaylistModal} />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
           <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}

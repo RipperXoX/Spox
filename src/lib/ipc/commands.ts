@@ -987,6 +987,11 @@ export async function setArtistFollowed(artistId: string, followed: boolean): Pr
   return invoke("set_artist_followed", { artistId, followed });
 }
 
+export async function setUserFollowed(userId: string, followed: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_user_followed", { userId, followed });
+}
+
 export async function setAlbumSaved(albumId: string, saved: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("set_album_saved", { albumId, saved });

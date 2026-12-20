@@ -21,6 +21,8 @@
     getTopArtistsMonth,
     getTopTracksMonth,
     getUserProfileView,
+    setPlaylistFollowed,
+    setUserFollowed,
     type ProfilePerson,
   } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
@@ -46,6 +48,97 @@
   let followingFilter = $state<"all" | "users" | "artists">("all");
   let expandFollowing = $state(false);
   let expandFollowers = $state(false);
+  let userFollowBusy = $state(false);
+  let userFollowedOverride = $state<boolean | null>(null);
+  let playlistSaveBusyId = $state<string | null>(null);
+
+  const cleanTargetUserId = $derived.by(() => {
+    if (!userId) return "";
+    return userId.split(":").pop() ?? userId;
+  });
+
+  const isTargetUserFollowed = $derived.by(() => {
+    if (userFollowedOverride !== null) return userFollowedOverride;
+    if (!isOtherUser || !cleanTargetUserId) return false;
+    const ownFollowing = memProfile?.following ?? [];
+    return ownFollowing.some((p) => {
+      const pid = p.uri.split(":").pop() ?? p.uri;
+      return !p.isArtist && pid === cleanTargetUserId;
+    });
+  });
+
+  $effect(() => {
+    const _uid = userId;
+    void _uid;
+    userFollowedOverride = null;
+  });
+
+  async function toggleFollowUser() {
+    if (!isOtherUser || !cleanTargetUserId || userFollowBusy) return;
+    const next = !isTargetUserFollowed;
+    userFollowBusy = true;
+    userFollowedOverride = next;
+    try {
+      await setUserFollowed(cleanTargetUserId, next);
+      // Keep own in-memory profile following list in sync.
+      if (memProfile) {
+        const targetUri = `spotify:user:${cleanTargetUserId}`;
+        if (next) {
+          if (!memProfile.following.some((p) => p.uri === targetUri)) {
+            memProfile = {
+              ...memProfile,
+              followingCount: memProfile.followingCount + 1,
+              following: [
+                {
+                  uri: targetUri,
+                  name: displayName,
+                  imageUrl: avatarSrc,
+                  isArtist: false,
+                },
+                ...memProfile.following,
+              ],
+            };
+          }
+        } else {
+          memProfile = {
+            ...memProfile,
+            followingCount: Math.max(0, memProfile.followingCount - 1),
+            following: memProfile.following.filter((p) => (p.uri.split(":").pop() ?? p.uri) !== cleanTargetUserId),
+          };
+        }
+      }
+      spotifyStore.showToast(next ? `${displayName} takip ediliyor` : `${displayName} takipten çıkarıldı`);
+    } catch (err) {
+      userFollowedOverride = !next;
+      spotifyStore.showToast(`Takip güncellenemedi: ${String(err)}`);
+    } finally {
+      userFollowBusy = false;
+    }
+  }
+
+  function isPlaylistInLibrary(playlistId: string): boolean {
+    return spotifyStore.playlists.some((p) => p.id === playlistId);
+  }
+
+  async function toggleSavePlaylist(pl: { id: string; name: string }) {
+    if (playlistSaveBusyId === pl.id) return;
+    const currentlySaved = isPlaylistInLibrary(pl.id);
+    playlistSaveBusyId = pl.id;
+    try {
+      await setPlaylistFollowed(pl.id, !currentlySaved);
+      if (currentlySaved) {
+        spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pl.id);
+        spotifyStore.showToast(`"${pl.name}" kitaplıktan kaldırıldı`);
+      } else {
+        spotifyStore.showToast(`"${pl.name}" kitaplığına eklendi`);
+        void spotifyStore.loadAuthenticatedData(true);
+      }
+    } catch (err) {
+      spotifyStore.showToast(`Liste güncellenemedi: ${String(err)}`);
+    } finally {
+      playlistSaveBusyId = null;
+    }
+  }
 
   $effect(() => {
     if (!isOtherUser) {
@@ -266,20 +359,11 @@
   <button
     type="button"
     onclick={() => openPerson(person)}
-    class="spox-cv-card group relative flex flex-col items-center overflow-hidden rounded-2xl bg-[#16181d] pb-3.5 text-center ring-1 ring-white/[0.06] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#1c1f26] hover:ring-white/[0.12] {compactGrid
+    class="group flex flex-col items-center rounded-2xl bg-[#16181d] px-3 py-3.5 text-center ring-1 ring-white/[0.06] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1c1f26] hover:ring-white/[0.12] {compactGrid
       ? 'w-full'
-      : 'w-40 shrink-0'}"
+      : 'w-36 shrink-0'}"
   >
-    <!-- Subtle per-account ambient header strip -->
-    <div
-      class="h-12 w-full shrink-0"
-      style={appState.ecoMode
-        ? "background: rgba(255,255,255,0.03);"
-        : `background: linear-gradient(135deg, hsla(${hue}, 62%, 52%, 0.22) 0%, hsla(${(hue + 38) % 360}, 58%, 44%, 0.08) 100%);`}
-    ></div>
-
-    <!-- Overlapping crisp circular avatar -->
-    <div class="-mt-8 mb-2.5 h-16 w-16 overflow-hidden rounded-full bg-[#111317] shadow-md ring-[3px] ring-[#16181d] transition-transform duration-200 group-hover:scale-[1.04]">
+    <div class="h-16 w-16 overflow-hidden rounded-full bg-[#111317] shadow-md ring-2 ring-white/[0.08] transition-transform duration-200 group-hover:scale-[1.05]">
       {#if person.imageUrl}
         <img
           src={cachedCoverUrl(person.imageUrl)}
@@ -298,20 +382,16 @@
       {/if}
     </div>
 
-    <div class="w-full px-3">
-      <div class="truncate text-[12.5px] font-medium text-[#eceef2] group-hover:text-white">
-        {person.name}
-      </div>
-      <div class="mt-1.5 flex items-center justify-center">
-        <span
-          class="rounded-full px-2 py-0.5 text-[10px] font-medium {person.isArtist
-            ? 'bg-emerald-500/12 text-emerald-300'
-            : 'bg-[#38d9e8]/12 text-[#5eead4]'}"
-        >
-          {roleLabel}
-        </span>
-      </div>
+    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2] group-hover:text-white">
+      {person.name}
     </div>
+    <span
+      class="mt-1 rounded-full px-2 py-0.5 text-[10px] font-medium {person.isArtist
+        ? 'bg-emerald-500/12 text-emerald-300'
+        : 'bg-white/[0.06] text-[#989da8]'}"
+    >
+      {roleLabel}
+    </span>
   </button>
 {/snippet}
 
@@ -399,8 +479,20 @@
         {#if isOtherUser}
           <button
             type="button"
+            disabled={userFollowBusy}
+            onclick={() => void toggleFollowUser()}
+            class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {isTargetUserFollowed
+              ? 'bg-white/[0.08] text-[#eceef2] ring-1 ring-white/[0.12] hover:bg-red-500/15 hover:text-red-300'
+              : 'bg-[#38d9e8] text-[#0d1014] hover:opacity-90'}"
+          >
+            <Icon name={isTargetUserFollowed ? "check" : "plus"} size={13} />
+            <span>{isTargetUserFollowed ? "Takip Ediliyor" : "Takip Et"}</span>
+          </button>
+
+          <button
+            type="button"
             onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/14 px-3 py-2 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/22"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white"
           >
             <Icon name="user" size={13} />
             <span>Profilim</span>
@@ -616,8 +708,28 @@
                 </button>
               </div>
               <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
-              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
-                {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.description || pl.ownerName)}
+              <div class="mt-0.5 flex items-center justify-between gap-1.5">
+                <span class="truncate text-[11px] text-[#7d828e]">
+                  {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.description || pl.ownerName)}
+                </span>
+                {#if isOtherUser}
+                  {@const saved = isPlaylistInLibrary(pl.id)}
+                  <button
+                    type="button"
+                    disabled={playlistSaveBusyId === pl.id}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void toggleSavePlaylist(pl);
+                    }}
+                    class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 {saved
+                      ? 'bg-[#38d9e8]/18 text-[#5eead4] hover:bg-red-500/15 hover:text-red-300'
+                      : 'bg-white/[0.06] text-[#a5aab5] hover:bg-white/[0.14] hover:text-white'}"
+                    title={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+                    aria-label={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+                  >
+                    <Icon name={saved ? "check" : "plus"} size={12} />
+                  </button>
+                {/if}
               </div>
             </div>
           {/each}

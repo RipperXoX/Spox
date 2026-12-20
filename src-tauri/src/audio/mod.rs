@@ -1863,6 +1863,69 @@ impl LocalAudioEngine {
         Err(format!("SpClient collection write {status}: {txt}"))
     }
 
+    /// Follows or unfollows a Spotify user via zero-429 SpClient `/socialgraph/v2/following`.
+    pub async fn spclient_set_user_followed(
+        &self,
+        user_id: &str,
+        followed: bool,
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let clean_id = user_id.rsplit(':').next().unwrap_or(user_id).trim();
+        let uri = format!("spotify:user:{clean_id}");
+        let url = "https://spclient.wg.spotify.com/socialgraph/v2/following?format=json";
+        let body = serde_json::json!({ "target_uris": [uri] });
+
+        let req = if followed {
+            self.http.post(url)
+        } else {
+            self.http.delete(url)
+        };
+
+        let resp = req
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if resp.status().is_success() {
+            return Ok(());
+        }
+
+        // Fallback to standard Web API endpoint if socialgraph rejects.
+        let api_url = format!(
+            "https://api.spotify.com/v1/me/following?type=user&ids={}",
+            url::form_urlencoded::byte_serialize(clean_id.as_bytes()).collect::<String>()
+        );
+        let api_req = if followed {
+            self.http.put(&api_url)
+        } else {
+            self.http.delete(&api_url)
+        };
+        let api_resp = api_req
+            .bearer_auth(&token.access_token)
+            .header("Content-Length", "0")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if api_resp.status().is_success() {
+            return Ok(());
+        }
+        let status = api_resp.status();
+        let text = api_resp.text().await.unwrap_or_default();
+        Err(format!("Kullanıcı takip güncellenemedi ({status}): {text}"))
+    }
+
     /// Adds or removes (follows / unfollows / deletes) a playlist from the user's rootlist
     /// via zero-429 SpClient `playlist4`.
     pub async fn spclient_set_playlist_followed(

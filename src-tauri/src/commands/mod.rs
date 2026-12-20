@@ -2091,6 +2091,20 @@ pub async fn set_artist_followed(
 }
 
 #[tauri::command]
+pub async fn set_user_followed(
+    state: State<'_, AppState>,
+    user_id: String,
+    followed: bool,
+) -> Result<(), String> {
+    state
+        .audio
+        .spclient_set_user_followed(&user_id, followed)
+        .await?;
+    let _ = state.cache.delete_by_prefix("user_profile_view_v1");
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_album_saved(
     state: State<'_, AppState>,
     album_id: String,

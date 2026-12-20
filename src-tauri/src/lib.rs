@@ -197,6 +197,7 @@ pub fn run() {
             commands::login_websdk_client,
             commands::clear_websdk_client,
             commands::set_artist_followed,
+            commands::set_user_followed,
             commands::set_album_saved,
             commands::set_playlist_followed,
             commands::get_downloads_state,

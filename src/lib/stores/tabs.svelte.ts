@@ -1,5 +1,6 @@
 export type TabKind =
   | "home"
+  | "library"
   | "liked"
   | "search"
   | "podcasts"
