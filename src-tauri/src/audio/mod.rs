@@ -2379,8 +2379,20 @@ impl LocalAudioEngine {
             .send()
             .await
             .map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!("connect-state transfer {}", resp.status()));
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        // Retry once with minimal payload (some mobile Spotify Connect clients reject restore_paused).
+        let retry = client
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "transfer_options": {} }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !retry.status().is_success() {
+            return Err(format!("connect-state transfer {}", retry.status()));
         }
         Ok(())
     }

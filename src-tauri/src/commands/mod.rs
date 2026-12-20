@@ -1613,7 +1613,14 @@ pub async fn transfer_playback(
             .spotify
             .transfer_playback(&device_id, play)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                let msg = e.to_string();
+                if msg.contains("500") || msg.contains("404") {
+                    "Cihaza aktarılamadı — hedef cihazda Spotify'ın açık ve aktif olduğundan emin olun.".to_string()
+                } else {
+                    msg
+                }
+            })?;
     }
     if device_id != "local-spox" {
         state.audio.mark_remote_active().await;
