@@ -1769,11 +1769,27 @@ pub async fn set_audio_quality(
         .cache
         .set_setting(SETTING_AUDIO_BITRATE, &normalized.to_string());
 
-    // If local audio engine is running, seamlessly restart it so the new bitrate applies immediately.
+    // If local audio engine is running, seamlessly restart it and resume active track if playing.
     if state.audio.is_running().await {
+        let prev = state.audio.status().await;
+        let resume_uri = if prev.is_playing {
+            prev.current_track_uri.clone()
+        } else {
+            None
+        };
+        let resume_pos = prev.position_ms;
+
         state.audio.shutdown().await;
         if let Ok(token) = state.auth.get_valid_access_token().await {
-            let _ = state.audio.start(&token, Some(app)).await;
+            if state.audio.start(&token, Some(app)).await.is_ok() {
+                if let Some(uri) = resume_uri {
+                    if state.audio.load_and_play(None, Some(&uri), None).await.is_ok()
+                        && resume_pos > 1500
+                    {
+                        let _ = state.audio.seek(resume_pos).await;
+                    }
+                }
+            }
         }
     }
     Ok(normalized)
@@ -2265,7 +2281,8 @@ pub async fn set_audio_cache_limit_mb(
             &clamped.to_string(),
         )
         .map_err(|e| e.to_string())?;
-    if state.audio.is_running().await {
+    // Only restart librespot immediately when idle so changing the cache limit never interrupts playback.
+    if state.audio.is_running().await && !state.audio.status().await.is_playing {
         state.audio.shutdown().await;
         if let Ok(token) = state.auth.get_valid_access_token().await {
             let _ = state.audio.start(&token, Some(app)).await;
