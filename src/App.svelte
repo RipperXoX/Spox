@@ -1420,8 +1420,8 @@
   {@const currentTrack = spotifyStore.playback?.track}
   {@const activeDevice = spotifyStore.playback?.device}
   {@const playing = spotifyStore.isAuthenticated ? Boolean(spotifyStore.playback?.isPlaying) : appState.isPlaying}
-  <footer class="flex h-[76px] shrink-0 items-center justify-between bg-[#151619] px-4 py-1.5">
-    <div class="flex min-w-0 flex-1 items-center gap-3">
+  <footer class="grid h-[82px] shrink-0 grid-cols-[minmax(180px,1fr)_minmax(300px,460px)_minmax(180px,1fr)] items-center gap-3 border-t border-white/[0.045] bg-[#151619] px-4 py-2">
+    <div class="flex min-w-0 items-center gap-3">
       {#if currentTrack?.albumImageUrl}
         <button
           type="button"
@@ -1429,17 +1429,17 @@
             appState.rightPaneMode = "info";
             tabsStore.openNowPlayingSplit();
           }}
-          class="shrink-0 overflow-hidden rounded-lg transition-transform hover:scale-[1.04]"
+          class="shrink-0 overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(0,0,0,0.4)] ring-1 ring-white/[0.08] transition-transform duration-150 hover:scale-[1.04]"
           title="Parça ve albüm bilgisini aç"
         >
           <img
             src={cachedCoverUrl(currentTrack.albumImageUrl)}
             alt={currentTrack.albumName}
-            class="h-10 w-10 object-cover bg-white/[0.05]"
+            class="h-11 w-11 object-cover bg-white/[0.05]"
           />
         </button>
       {:else}
-        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#202228] text-[#6d727e]">
+        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#202228] text-[#6d727e] ring-1 ring-white/[0.05]">
           <Icon name="music" size={16} />
         </div>
       {/if}
@@ -1512,67 +1512,76 @@
       {/if}
     </div>
 
-    <div class="flex flex-col items-center gap-1.5">
-      <div class="flex items-center gap-2">
+    <div class="flex w-full flex-col items-center gap-1.5">
+      <div class="flex items-center gap-2.5">
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.toggleShuffle()}
-          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.shuffle
-            ? 'text-[#2ec26b]'
-            : 'text-[#7d828e] hover:text-[#eceef2]'}"
-          title="Karıştır"
+          class="relative flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 hover:bg-white/[0.07] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.shuffle
+            ? 'text-[#38d9e8]'
+            : 'text-[#848996] hover:text-[#eceef2]'}"
+          title="Karıştır (Ctrl+S)"
           aria-label="Karıştır"
         >
-          <Icon name="shuffle" size={13} />
+          <Icon name="shuffle" size={14} />
+          {#if spotifyStore.shuffle}
+            <span class="absolute bottom-0.5 h-1 w-1 rounded-full bg-[#38d9e8]"></span>
+          {/if}
         </button>
 
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-35 disabled:hover:bg-transparent"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
+          title="Önceki parça (Ctrl+Sol)"
           aria-label="Önceki parça"
         >
-          <Icon name="prev" size={14} />
+          <Icon name="prev" size={15} />
         </button>
 
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.togglePlayPause()}
-          class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-all duration-150 hover:scale-[1.06] hover:bg-white active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
+          class="flex h-9 w-9 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] shadow-[0_4px_16px_rgba(255,255,255,0.16)] transition-all duration-150 hover:scale-[1.07] hover:bg-white active:scale-95 disabled:opacity-40 disabled:shadow-none disabled:hover:scale-100"
+          title="Oynat / Duraklat (Boşluk)"
           aria-label="Oynat / Duraklat"
         >
-          <Icon name={playing ? "pause" : "play"} size={14} />
+          <Icon name={playing ? "pause" : "play"} size={15} />
         </button>
 
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
-          class="flex h-7 w-7 items-center justify-center rounded-full text-[#9a9fa8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-35 disabled:hover:bg-transparent"
+          class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
+          title="Sonraki parça (Ctrl+Sağ)"
           aria-label="Sonraki parça"
         >
-          <Icon name="next" size={14} />
+          <Icon name="next" size={15} />
         </button>
 
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.cycleRepeat()}
-          class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.repeatMode !==
+          class="relative flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 hover:bg-white/[0.07] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.repeatMode !==
           'off'
-            ? 'text-[#2ec26b]'
-            : 'text-[#7d828e] hover:text-[#eceef2]'}"
+            ? 'text-[#38d9e8]'
+            : 'text-[#848996] hover:text-[#eceef2]'}"
           title={spotifyStore.repeatMode === "track"
             ? "Tek parça tekrarı"
             : spotifyStore.repeatMode === "context"
               ? "Liste tekrarı"
-              : "Tekrarla"}
+              : "Tekrarla (Ctrl+Shift+R)"}
           aria-label="Tekrarla"
         >
-          <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={13} />
+          <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={14} />
+          {#if spotifyStore.repeatMode !== "off"}
+            <span class="absolute bottom-0.5 h-1 w-1 rounded-full bg-[#38d9e8]"></span>
+          {/if}
         </button>
       </div>
 
@@ -1581,8 +1590,8 @@
         {@const seekPct = currentTrack.durationMs > 0
           ? Math.min(100, Math.max(0, (displayedProgress / currentTrack.durationMs) * 100))
           : 0}
-        <div class="flex items-center gap-2">
-          <span class="w-8 text-right text-[10.5px] tabular-nums text-[#6d727e]">
+        <div class="flex w-full items-center gap-2.5">
+          <span class="w-9 shrink-0 text-right text-[10.5px] tabular-nums text-[#7c818d]">
             {formatTime(displayedProgress)}
           </span>
           <input
@@ -1604,17 +1613,17 @@
             onpointercancel={() => {
               isSeeking = false;
             }}
-            class="spox-slider w-48 sm:w-64"
+            class="spox-slider flex-1"
             aria-label="Parça konumu"
           />
-          <span class="w-8 text-[10.5px] tabular-nums text-[#6d727e]">
+          <span class="w-9 shrink-0 text-[10.5px] tabular-nums text-[#7c818d]">
             {formatTime(currentTrack.durationMs)}
           </span>
         </div>
       {/if}
     </div>
 
-    <div class="flex flex-1 items-center justify-end gap-1.5">
+    <div class="flex min-w-0 items-center justify-end gap-1.5">
       {#if spotifyStore.isAuthenticated}
         {@const lyricsOpen = tabsStore.activeTab?.kind === "lyrics"}
         {@const splitIsNowPlaying =
