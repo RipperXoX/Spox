@@ -1,7 +1,7 @@
 {
   "name": "spox",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Ultra-lightweight, low-power Spotify desktop client built with Tauri v2, Rust (librespot), and Svelte 5.",
   "type": "module",
   "scripts": {
