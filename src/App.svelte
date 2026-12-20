@@ -1151,15 +1151,16 @@
                   : ""}
               </p>
 
-              <div class="mt-3 flex items-center gap-3">
+              <div class="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
-                  class="flex h-10 w-10 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] shadow-md transition-transform duration-150 hover:scale-105 hover:opacity-95 active:scale-95"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-semibold text-[#111214] transition-colors hover:bg-white active:scale-95"
                   title="Oynat"
                   aria-label="Listeyi oynat"
                 >
-                  <Icon name="play" size={16} />
+                  <Icon name="play" size={12} />
+                  <span>Oynat</span>
                 </button>
 
                 <button
