@@ -1591,10 +1591,6 @@
             max={currentTrack.durationMs}
             value={displayedProgress}
             style="--progress: {seekPct}%;"
-            onpointerdown={(e) => {
-              isSeeking = true;
-              seekDraftMs = Number((e.currentTarget as HTMLInputElement).value);
-            }}
             oninput={(e) => {
               isSeeking = true;
               seekDraftMs = Number((e.currentTarget as HTMLInputElement).value);
@@ -1627,7 +1623,7 @@
           ? volumeDraft
           : spotifyStore.muted
             ? 0
-            : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
+            : spotifyStore.lastVolume}
 
         <button
           type="button"
@@ -1732,10 +1728,6 @@
             max="100"
             value={displayedVolume}
             style="--progress: {displayedVolume}%;"
-            onpointerdown={() => {
-              isDraggingVolume = true;
-              volumeDraft = displayedVolume;
-            }}
             oninput={(e) => {
               const nextVol = Number((e.currentTarget as HTMLInputElement).value);
               isDraggingVolume = true;
@@ -1744,6 +1736,7 @@
             }}
             onchange={(e) => {
               const nextVol = Number((e.currentTarget as HTMLInputElement).value);
+              volumeDraft = nextVol;
               isDraggingVolume = false;
               void spotifyStore.changeVolume(nextVol);
             }}

@@ -1324,7 +1324,7 @@ class SpotifyStore {
 
   async seekTo(positionMs: number) {
     const clamped = Math.max(0, Math.round(positionMs));
-    this.seekGuardUntil = performance.now() + 700;
+    this.seekGuardUntil = performance.now() + 1500;
     if (this.playback) {
       this.playback.progressMs = clamped;
     }
