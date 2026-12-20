@@ -126,6 +126,47 @@ class SpotifyStore {
   private seekGuardUntil = 0;
   private volumeGuardUntil = 0;
   private volumeSeq = 0;
+  private sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+  private sleepTickHandle: ReturnType<typeof setInterval> | null = null;
+  sleepTimerEndsAt = $state<number | null>(null);
+  sleepTimerRemainingMin = $state<number>(0);
+
+  setSleepTimer(minutes: number | null) {
+    if (this.sleepTimerHandle) {
+      clearTimeout(this.sleepTimerHandle);
+      this.sleepTimerHandle = null;
+    }
+    if (this.sleepTickHandle) {
+      clearInterval(this.sleepTickHandle);
+      this.sleepTickHandle = null;
+    }
+    if (!minutes || minutes <= 0) {
+      this.sleepTimerEndsAt = null;
+      this.sleepTimerRemainingMin = 0;
+      this.showToast("Uyku zamanlayıcısı kapatıldı");
+      return;
+    }
+    const ms = minutes * 60_000;
+    this.sleepTimerEndsAt = Date.now() + ms;
+    this.sleepTimerRemainingMin = minutes;
+    this.showToast(`Uyku zamanlayıcısı: ${minutes} dk`);
+    this.sleepTickHandle = setInterval(() => {
+      if (!this.sleepTimerEndsAt) return;
+      const left = Math.max(0, Math.ceil((this.sleepTimerEndsAt - Date.now()) / 60_000));
+      this.sleepTimerRemainingMin = left;
+    }, 30_000);
+    this.sleepTimerHandle = setTimeout(() => {
+      this.sleepTimerEndsAt = null;
+      this.sleepTimerRemainingMin = 0;
+      if (this.sleepTickHandle) {
+        clearInterval(this.sleepTickHandle);
+        this.sleepTickHandle = null;
+      }
+      this.sleepTimerHandle = null;
+      void this.pauseExplicit();
+      this.showToast("Uyku zamanlayıcısı doldu — oynatma duraklatıldı");
+    }, ms);
+  }
   private lastPlayIntent: { trackUri?: string; contextUri?: string; shuffled?: boolean } | null = null;
   private autoFallbackInFlight = false;
 

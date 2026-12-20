@@ -15,6 +15,22 @@
   let lineEls = $state<(HTMLButtonElement | null)[]>([]);
   let lyricsSeq = 0;
   let userScrollPausedUntil = 0;
+  let syncOffsetMs = $state(0);
+
+  async function copyLyricsText() {
+    if (!lyrics) return;
+    const text =
+      lyrics.synced.length > 0
+        ? lyrics.synced.map((l) => l.text).filter(Boolean).join("\n")
+        : (lyrics.plain ?? "");
+    if (!text.trim()) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      spotifyStore.showToast("Şarkı sözleri kopyalandı");
+    } catch {
+      spotifyStore.showToast("Sözler kopyalanamadı");
+    }
+  }
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
@@ -23,7 +39,7 @@
     if (!lyrics || lyrics.synced.length === 0) return -1;
     let idx = -1;
     for (let i = 0; i < lyrics.synced.length; i++) {
-      if (lyrics.synced[i].timeMs <= progressMs + 180) {
+      if (lyrics.synced[i].timeMs <= progressMs + 180 + syncOffsetMs) {
         idx = i;
       } else {
         break;
@@ -181,6 +197,43 @@
           position="down"
           triggerClass="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.04] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
         />
+      {/if}
+      {#if lyrics && (lyrics.synced.length > 0 || lyrics.plain)}
+        {#if lyrics.synced.length > 0}
+          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] md:flex" title="Senkron zaman kaydırma">
+            <button
+              type="button"
+              onclick={() => (syncOffsetMs -= 500)}
+              class="rounded px-1.5 py-0.5 hover:bg-white/[0.08] hover:text-white"
+            >
+              -0.5s
+            </button>
+            <button
+              type="button"
+              onclick={() => (syncOffsetMs = 0)}
+              class="px-1 tabular-nums text-[10.5px] text-[#c5c9d2]"
+              title="Sıfırla"
+            >
+              {syncOffsetMs === 0 ? "0s" : `${syncOffsetMs > 0 ? "+" : ""}${(syncOffsetMs / 1000).toFixed(1)}s`}
+            </button>
+            <button
+              type="button"
+              onclick={() => (syncOffsetMs += 500)}
+              class="rounded px-1.5 py-0.5 hover:bg-white/[0.08] hover:text-white"
+            >
+              +0.5s
+            </button>
+          </div>
+        {/if}
+        <button
+          type="button"
+          onclick={() => void copyLyricsText()}
+          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 text-xs text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
+          title="Şarkı sözlerini panoya kopyala"
+        >
+          <Icon name="link" size={13} />
+          <span class="hidden lg:inline">Kopyala</span>
+        </button>
       {/if}
       <button
         type="button"

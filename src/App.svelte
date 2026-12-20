@@ -52,6 +52,8 @@
   let audioQualityKbps = $state<number>(320);
   let audioQualityBusy = $state(false);
   let devicesPanelOpen = $state(false);
+  let sleepPanelOpen = $state(false);
+  let isOffline = $state(typeof navigator !== "undefined" ? !navigator.onLine : false);
   let dragOverPlaylistId = $state<string | null>(null);
   let confirmRemovePlaylistId = $state<string | null>(null);
 
@@ -355,6 +357,19 @@
     };
     window.addEventListener("storage", onStorageSync);
 
+    const onOnline = () => {
+      isOffline = false;
+      spotifyStore.showToast("İnternet bağlantısı geri geldi");
+      if (spotifyStore.isAuthenticated) {
+        void spotifyStore.refreshPlayback();
+      }
+    };
+    const onOffline = () => {
+      isOffline = true;
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -381,21 +396,62 @@
         e.preventDefault();
         appState.resetUiScale();
         spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
-      } else if (e.code === "Space" && !isTyping && !modalOpen && !devicesPanelOpen) {
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowRight") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.next();
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.previous();
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowUp") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.nudgeVolume(5);
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowDown") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.nudgeVolume(-5);
+      } else if (!isTyping && !modalOpen && e.shiftKey && e.key === "ArrowRight") {
+        e.preventDefault();
+        if (spotifyStore.playback?.track) {
+          const cur = spotifyStore.playback.progressMs ?? 0;
+          void spotifyStore.seekTo(Math.min(spotifyStore.playback.track.durationMs, cur + 10_000));
+        }
+      } else if (!isTyping && !modalOpen && e.shiftKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (spotifyStore.playback?.track) {
+          const cur = spotifyStore.playback.progressMs ?? 0;
+          void spotifyStore.seekTo(Math.max(0, cur - 10_000));
+        }
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.toggleShuffle();
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.cycleRepeat();
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        if (spotifyStore.isAuthenticated) void spotifyStore.toggleMute();
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        if (tabsStore.activeTab && !tabsStore.activeTab.pinned) {
+          tabsStore.closeTab(tabsStore.activeTab.id);
+        }
+      } else if (e.code === "Space" && !isTyping && !modalOpen && !devicesPanelOpen && !sleepPanelOpen) {
         e.preventDefault();
         if (spotifyStore.isAuthenticated) {
           void spotifyStore.togglePlayPause();
         } else {
           appState.togglePlayback();
         }
-      } else if (e.key === "Escape" && devicesPanelOpen) {
+      } else if (e.key === "Escape" && (devicesPanelOpen || sleepPanelOpen)) {
         devicesPanelOpen = false;
+        sleepPanelOpen = false;
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       disposed = true;
       clearTimeout(updateCheckTimer);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
       window.removeEventListener("storage", onStorageSync);
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -795,6 +851,12 @@
         class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
         style={mainAmbientStyle}
       >
+        {#if isOffline}
+          <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 ring-1 ring-amber-400/20">
+            <span>İnternet bağlantısı yok — bağlantı geri geldiğinde Spox otomatik yenilenecek.</span>
+          </div>
+        {/if}
+
         {#if availableUpdate && !updateDismissed}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#22262b] px-3.5 py-2.5 text-xs text-[#eceef2] ring-1 ring-white/[0.08]">
             <span>
@@ -1232,6 +1294,53 @@
   </div>
 {/if}
 
+{#if sleepPanelOpen}
+  <div
+    class="fixed inset-0 z-40"
+    role="presentation"
+    onclick={() => (sleepPanelOpen = false)}
+  >
+    <div
+      class="spox-pop-enter fixed right-24 {appState.playerPosition === 'bottom'
+        ? 'bottom-22'
+        : 'top-28'} w-52 rounded-2xl bg-[#202228] p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+      role="menu"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => e.key === "Escape" && (sleepPanelOpen = false)}
+    >
+      <div class="px-2.5 py-1.5 text-[11px] font-medium text-[#7c818d]">
+        Uyku Zamanlayıcısı
+      </div>
+      {#each [15, 30, 45, 60] as mins (mins)}
+        <button
+          type="button"
+          onclick={() => {
+            spotifyStore.setSleepTimer(mins);
+            sleepPanelOpen = false;
+          }}
+          class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.07] hover:text-white"
+        >
+          <span>{mins} dakika</span>
+        </button>
+      {/each}
+      {#if spotifyStore.sleepTimerEndsAt}
+        <div class="my-1 h-px bg-white/[0.06]"></div>
+        <button
+          type="button"
+          onclick={() => {
+            spotifyStore.setSleepTimer(null);
+            sleepPanelOpen = false;
+          }}
+          class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15"
+        >
+          Zamanlayıcıyı Kapat
+        </button>
+      {/if}
+    </div>
+  </div>
+{/if}
+
 {#if devicesPanelOpen}
   <div
     class="fixed inset-0 z-40"
@@ -1519,6 +1628,21 @@
           : spotifyStore.muted
             ? 0
             : (activeDevice?.volumePercent ?? spotifyStore.localEngine?.volumePercent ?? 70)}
+
+        <button
+          type="button"
+          onclick={() => (sleepPanelOpen = !sleepPanelOpen)}
+          class="flex h-8 items-center gap-1 rounded-xl px-2 text-[11px] transition-colors {spotifyStore.sleepTimerEndsAt
+            ? 'bg-[#38d9e8]/15 text-[#5eead4] ring-1 ring-[#38d9e8]/35'
+            : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+          title="Uyku Zamanlayıcısı"
+          aria-label="Uyku Zamanlayıcısı"
+        >
+          <Icon name="activity" size={13} />
+          {#if spotifyStore.sleepTimerEndsAt}
+            <span class="tabular-nums">{spotifyStore.sleepTimerRemainingMin}dk</span>
+          {/if}
+        </button>
 
         <button
           type="button"
