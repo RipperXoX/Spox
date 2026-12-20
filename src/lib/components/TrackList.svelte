@@ -32,7 +32,7 @@
     onLoadMore,
   }: Props = $props();
 
-  const OVERSCAN = 6;
+  const OVERSCAN = 8;
   const rowHeight = $derived(compactMode || appState.layout === "compact" ? 44 : 52);
 
   let viewportEl = $state<HTMLDivElement | null>(null);
@@ -117,13 +117,17 @@
     }
   }
 
+  let prevFilterText = "";
+  let prevSortKey: SortKey = "index";
+  let prevSortAsc = true;
   $effect(() => {
-    const _f = filterText;
-    const _s = sortKey;
-    const _a = sortAsc;
-    void _f;
-    void _s;
-    void _a;
+    const f = filterText;
+    const s = sortKey;
+    const a = sortAsc;
+    if (f === prevFilterText && s === prevSortKey && a === prevSortAsc) return;
+    prevFilterText = f;
+    prevSortKey = s;
+    prevSortAsc = a;
     scrollTop = 0;
     if (viewportEl) {
       viewportEl.scrollTop = 0;
@@ -230,6 +234,7 @@
     <div
       bind:this={viewportEl}
       onscroll={handleScroll}
+      style="overflow-anchor: none;"
       class="min-h-0 flex-1 overflow-y-auto pt-1"
     >
       <div class="relative w-full" style="height: {totalHeight}px;">
@@ -264,7 +269,7 @@
                 openMenu(track, e.clientX, e.clientY);
               }}
               style="height: {rowHeight}px;"
-              class="spox-cv-row group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
+              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
                 : ''}"
             >
