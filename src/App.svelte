@@ -58,6 +58,7 @@
   let sleepPanelOpen = $state(false);
   let trackMenuOpen = $state(false);
   let trackMenuShowPlaylists = $state(false);
+  let trackMenuPlaylistQuery = $state("");
   let isOffline = $state(typeof navigator !== "undefined" ? !navigator.onLine : false);
   let dragOverPlaylistId = $state<string | null>(null);
   let confirmRemovePlaylistId = $state<string | null>(null);
@@ -1568,7 +1569,11 @@
   {@const mWritablePlaylists = spotifyStore.playlists.filter((p) => {
     const u = spotifyStore.user;
     if (!u) return false;
-    return p.collaborative || p.ownerName === u.id || p.ownerName === u.displayName;
+    const editable =
+      p.collaborative || !p.ownerName || p.ownerName === u.id || p.ownerName === u.displayName;
+    if (!editable) return false;
+    const q = trackMenuPlaylistQuery.trim().toLowerCase();
+    return !q || p.name.toLowerCase().includes(q);
   })}
   <div
     class="fixed inset-0 z-50"
@@ -1631,28 +1636,44 @@
         </button>
 
         {#if trackMenuShowPlaylists}
-          <div class="no-scrollbar max-h-44 space-y-0.5 overflow-y-auto rounded-xl bg-[#15161a] p-1">
-            {#each mWritablePlaylists as pl (pl.id)}
-              <button
-                type="button"
-                onclick={() => {
-                  void spotifyStore.addToPlaylist(pl.id, pl.name, mTrack);
-                  trackMenuOpen = false;
-                  trackMenuShowPlaylists = false;
-                }}
-                class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#c5c9d2] hover:bg-white/[0.07] hover:text-white"
-              >
-                <span class="truncate">{pl.name}</span>
-              </button>
-            {/each}
+          <div class="rounded-xl bg-[#15161a] p-1.5">
+            <input
+              type="text"
+              bind:value={trackMenuPlaylistQuery}
+              placeholder="Liste ara..."
+              class="mb-1.5 w-full rounded-lg bg-[#111214] px-2 py-1 text-[11px] text-[#eceef2] placeholder-[#656a75] outline-none ring-1 ring-white/[0.06] focus:ring-[#38d9e8]/45"
+            />
+            <div class="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
+              {#each mWritablePlaylists as pl (pl.id)}
+                <button
+                  type="button"
+                  onclick={() => {
+                    void spotifyStore.addToPlaylist(pl.id, pl.name, mTrack);
+                    trackMenuOpen = false;
+                    trackMenuShowPlaylists = false;
+                    trackMenuPlaylistQuery = "";
+                  }}
+                  class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#c5c9d2] hover:bg-white/[0.07] hover:text-white"
+                >
+                  <span class="truncate">{pl.name}</span>
+                  {#if pl.collaborative}
+                    <span class="shrink-0 text-[9.5px] text-[#5eead4]">Ortak</span>
+                  {/if}
+                </button>
+              {/each}
+              {#if mWritablePlaylists.length === 0}
+                <div class="px-2 py-2 text-center text-[11px] text-[#727783]">Liste bulunamadı</div>
+              {/if}
+            </div>
             <button
               type="button"
               onclick={() => {
                 trackMenuOpen = false;
                 trackMenuShowPlaylists = false;
+                trackMenuPlaylistQuery = "";
                 openCreatePlaylistModal();
               }}
-              class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] font-medium text-[#5eead4] hover:bg-white/[0.07]"
+              class="mt-1 flex w-full items-center gap-2 border-t border-white/[0.06] px-2 pt-1.5 pb-0.5 text-left text-[11.5px] font-medium text-[#5eead4] hover:text-white"
             >
               <Icon name="plus" size={11} />
               <span>Yeni Liste Oluştur</span>
