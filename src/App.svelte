@@ -41,6 +41,7 @@
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
     setPlaylistFollowed,
+    setWebSdkActive,
     syncOsMedia,
     toggleMiniPlayer,
     trimMemory,
@@ -340,6 +341,12 @@
         }
       }
     });
+  });
+
+  // Keep Rust tray manager aware of whether Official DRM (Web Playback SDK) is active
+  // so closing the window hides to tray (preserving DRM audio) instead of destroying WebView2.
+  $effect(() => {
+    void setWebSdkActive(spotifyStore.audioEngineMode === "web-sdk");
   });
 
   // Automatically trim idle WebView2 working-set RAM whenever window is minimized / hidden.

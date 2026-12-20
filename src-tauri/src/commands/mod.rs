@@ -2320,3 +2320,8 @@ pub fn get_autostart_enabled() -> bool {
 pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
     crate::system::set_autostart_enabled(enabled)
 }
+
+#[tauri::command]
+pub fn set_web_sdk_active(state: State<'_, AppState>, active: bool) {
+    state.system.set_web_sdk_active(active);
+}

@@ -525,6 +525,15 @@ export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("set_autostart_enabled", { enabled });
 }
 
+export async function setWebSdkActive(active: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke("set_web_sdk_active", { active });
+  } catch {
+    // ignore
+  }
+}
+
 export async function toggleMiniPlayer(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_mini_player");

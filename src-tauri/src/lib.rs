@@ -113,6 +113,23 @@ pub fn run() {
 
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let state = window.app_handle().state::<AppState>();
+                    if state.system.is_eco_tray_enabled()
+                        && state.system.is_web_sdk_active()
+                        && !state.system.is_quitting()
+                    {
+                        // Official DRM (Web Playback SDK) streams audio inside WebView2:
+                        // hide to system tray & trim memory so playback continues seamlessly.
+                        api.prevent_close();
+                        let _ = window.hide();
+                        let _ = system::trim_process_memory();
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_system_health,
             commands::set_eco_tray_enabled,
@@ -208,6 +225,7 @@ pub fn run() {
             commands::trim_memory,
             commands::get_autostart_enabled,
             commands::set_autostart_enabled,
+            commands::set_web_sdk_active,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

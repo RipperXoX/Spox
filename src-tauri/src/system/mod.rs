@@ -36,6 +36,7 @@ pub struct MediaKeyPayload {
 
 pub struct SystemManager {
     eco_tray_enabled: AtomicBool,
+    web_sdk_active: AtomicBool,
     quitting: AtomicBool,
     media_controls: Mutex<Option<MediaControls>>,
 }
@@ -44,6 +45,7 @@ impl SystemManager {
     pub fn new(eco_tray_initial: bool) -> Self {
         Self {
             eco_tray_enabled: AtomicBool::new(eco_tray_initial),
+            web_sdk_active: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             media_controls: Mutex::new(None),
         }
@@ -55,6 +57,14 @@ impl SystemManager {
 
     pub fn set_eco_tray_enabled(&self, enabled: bool) {
         self.eco_tray_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_web_sdk_active(&self) -> bool {
+        self.web_sdk_active.load(Ordering::Relaxed)
+    }
+
+    pub fn set_web_sdk_active(&self, active: bool) {
+        self.web_sdk_active.store(active, Ordering::Relaxed);
     }
 
     pub fn is_quitting(&self) -> bool {
