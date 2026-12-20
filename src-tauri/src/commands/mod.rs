@@ -1719,9 +1719,11 @@ pub async fn get_top_artists_month(
     limit: Option<u32>,
 ) -> Result<Vec<ArtistSummary>, String> {
     let max = limit.unwrap_or(14).clamp(1, 30);
-    if let Ok(artists) = state.spotify.get_top_artists("short_term", max).await {
-        if !artists.is_empty() {
-            return Ok(artists);
+    if state.auth.get_personal_websdk_access_token().await.is_some() {
+        if let Ok(artists) = state.spotify.get_top_artists("short_term", max).await {
+            if !artists.is_empty() {
+                return Ok(artists);
+            }
         }
     }
 
@@ -1779,15 +1781,17 @@ pub async fn get_listening_activity(
         }
     }
 
-    // 2. Merge Spotify recently-played (captures phone / other devices too)
-    if let Ok(remote) = state.spotify.get_recently_played(50).await {
-        for entry in remote {
-            let duplicate = merged.iter().any(|existing| {
-                existing.track.uri == entry.track.uri
-                    && (existing.played_at - entry.played_at).abs() < 120
-            });
-            if !duplicate {
-                merged.push(entry);
+    // 2. Merge Spotify recently-played only when a personal Developer token is connected (avoids shared-token 429).
+    if state.auth.get_personal_websdk_access_token().await.is_some() {
+        if let Ok(remote) = state.spotify.get_recently_played(50).await {
+            for entry in remote {
+                let duplicate = merged.iter().any(|existing| {
+                    existing.track.uri == entry.track.uri
+                        && (existing.played_at - entry.played_at).abs() < 120
+                });
+                if !duplicate {
+                    merged.push(entry);
+                }
             }
         }
     }
@@ -1874,9 +1878,11 @@ pub async fn get_top_tracks_month(
     limit: Option<u32>,
 ) -> Result<Vec<TrackItem>, String> {
     let max = limit.unwrap_or(10).clamp(1, 30);
-    if let Ok(tracks) = state.spotify.get_top_tracks("short_term", max).await {
-        if !tracks.is_empty() {
-            return Ok(tracks);
+    if state.auth.get_personal_websdk_access_token().await.is_some() {
+        if let Ok(tracks) = state.spotify.get_top_tracks("short_term", max).await {
+            if !tracks.is_empty() {
+                return Ok(tracks);
+            }
         }
     }
 

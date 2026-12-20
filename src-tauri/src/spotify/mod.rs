@@ -433,7 +433,7 @@ impl SpotifyClient {
 
     pub async fn get_playback_state(&self) -> Result<Option<PlaybackState>, SpotifyError> {
         self.check_cooldown().await?;
-        let token = self.auth.get_valid_access_token().await?;
+        let token = self.auth.get_valid_websdk_access_token().await?;
         let resp = self
             .http
             .get(format!("{API_BASE}/me/player?additional_types=track,episode"))
@@ -627,7 +627,7 @@ impl SpotifyClient {
         is_public: bool,
     ) -> Result<PlaylistSummary, SpotifyError> {
         self.check_cooldown().await?;
-        let token = self.auth.get_valid_access_token().await?;
+        let token = self.auth.get_valid_websdk_access_token().await?;
         let body = serde_json::json!({
             "name": name,
             "description": description,
@@ -676,7 +676,7 @@ impl SpotifyClient {
         base64_jpeg: &str,
     ) -> Result<(), SpotifyError> {
         self.check_cooldown().await?;
-        let token = self.auth.get_valid_access_token().await?;
+        let token = self.auth.get_valid_websdk_access_token().await?;
         let url = format!("https://api.spotify.com/v1/playlists/{playlist_id}/images");
         let resp = self
             .http
@@ -724,7 +724,7 @@ impl SpotifyClient {
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<T, SpotifyError> {
         self.check_cooldown().await?;
-        let token = self.auth.get_valid_access_token().await?;
+        let token = self.auth.get_valid_websdk_access_token().await?;
         let resp = self
             .http
             .get(format!("{API_BASE}{path}"))
@@ -768,7 +768,7 @@ impl SpotifyClient {
         body: Option<serde_json::Value>,
     ) -> Result<(), SpotifyError> {
         self.check_cooldown().await?;
-        let token = self.auth.get_valid_access_token().await?;
+        let token = self.auth.get_valid_websdk_access_token().await?;
         let mut req = self.http.request(method, format!("{API_BASE}{path}")).bearer_auth(token);
         if let Some(json_body) = body {
             req = req.json(&json_body);
