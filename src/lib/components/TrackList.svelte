@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
+  import { cachedCoverUrl, downloadTracks, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
@@ -537,6 +537,26 @@
           <span>Bu Listeden Çıkar</span>
         </button>
       {/if}
+
+      <button
+        type="button"
+        onclick={() => {
+          const t = activeMenuTrack;
+          closeMenu();
+          spotifyStore.showToast(`"${t.name}" önbelleğe indiriliyor...`);
+          void downloadTracks(
+            [t],
+            appState.downloadIncludeLyrics,
+            appState.downloadIncludeCovers
+          ).then((count) => {
+            if (count > 0) spotifyStore.showToast(`"${t.name}" indirildi`);
+          });
+        }}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+      >
+        <Icon name="download" size={13} />
+        <span>İndir (Önbelleğe Al)</span>
+      </button>
 
       {#if activeMenuTrack.artistUris?.[0]}
         <button

@@ -986,3 +986,60 @@ export async function setPlaylistFollowed(playlistId: string, followed: boolean)
   if (!isTauriRuntime()) return;
   return invoke("set_playlist_followed", { playlistId, followed });
 }
+
+export interface DownloadedTrackItem {
+  track: TrackItem;
+  fileSizeBytes: number;
+  hasLyrics: boolean;
+  hasCover: boolean;
+  downloadedAt: number;
+}
+
+export interface DownloadsState {
+  items: DownloadedTrackItem[];
+  totalBytes: number;
+  limitMb: number;
+}
+
+export interface DownloadProgressPayload {
+  current: number;
+  total: number;
+  trackName: string;
+  active: boolean;
+}
+
+export async function getDownloadsState(): Promise<DownloadsState> {
+  if (!isTauriRuntime()) return { items: [], totalBytes: 0, limitMb: 1024 };
+  return invoke<DownloadsState>("get_downloads_state");
+}
+
+export async function downloadTracks(
+  tracks: TrackItem[],
+  includeLyrics: boolean,
+  includeCovers: boolean
+): Promise<number> {
+  if (!isTauriRuntime()) return 0;
+  return invoke<number>("download_tracks", { tracks, includeLyrics, includeCovers });
+}
+
+export async function removeDownloadedTrack(trackId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_downloaded_track", { trackId });
+}
+
+export async function clearAllDownloads(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("clear_all_downloads");
+}
+
+export async function setAudioCacheLimitMb(limitMb: number): Promise<number> {
+  if (!isTauriRuntime()) return limitMb;
+  return invoke<number>("set_audio_cache_limit_mb", { limitMb });
+}
+
+export async function listenDownloadProgress(
+  cb: (payload: DownloadProgressPayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<DownloadProgressPayload>("spox://download-progress", (e) => cb(e.payload));
+}

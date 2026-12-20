@@ -23,6 +23,7 @@ discord-rich-presence = "1.1"
 futures-util = { version = "0.3", default-features = false }
 http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+librespot-audio = { version = "0.8", default-features = false }
 librespot-connect = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
 librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
 librespot-metadata = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }

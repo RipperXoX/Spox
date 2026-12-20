@@ -13,6 +13,19 @@ use std::sync::Mutex;
 use thiserror::Error;
 
 pub const SETTING_SPOTIFY_CLIENT_ID: &str = "spotify_client_id";
+pub const SETTING_AUDIO_CACHE_LIMIT_MB: &str = "audio_cache_limit_mb";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadedTrackRecord {
+    pub track_id: String,
+    pub track_uri: String,
+    pub track_json: String,
+    pub file_size_bytes: u64,
+    pub has_lyrics: bool,
+    pub has_cover: bool,
+    pub downloaded_at: i64,
+}
 const COVER_CACHE_MAX_BYTES: u64 = 250 * 1024 * 1024; // 250 MB hard cap
 const COVER_CACHE_TARGET_BYTES: u64 = 220 * 1024 * 1024; // Evict down to 220 MB to avoid thrashing
 
@@ -91,7 +104,19 @@ impl CacheStore {
                  played_at INTEGER NOT NULL
              );
              CREATE INDEX IF NOT EXISTS idx_listening_history_played_at
-                 ON listening_history (played_at DESC);",
+                 ON listening_history (played_at DESC);
+
+             CREATE TABLE IF NOT EXISTS downloaded_tracks (
+                 track_id TEXT PRIMARY KEY,
+                 track_uri TEXT NOT NULL,
+                 track_json TEXT NOT NULL,
+                 file_size_bytes INTEGER NOT NULL DEFAULT 0,
+                 has_lyrics INTEGER NOT NULL DEFAULT 0,
+                 has_cover INTEGER NOT NULL DEFAULT 0,
+                 downloaded_at INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_downloaded_tracks_at
+                 ON downloaded_tracks (downloaded_at DESC);",
         )?;
 
         // Prune expired metadata rows on startup so SQLite never grows unbounded.
@@ -211,7 +236,7 @@ impl CacheStore {
         };
 
         if let Some(path_str) = cached_path {
-            match fs::read(&path_str) {
+            match tokio::fs::read(&path_str).await {
                 Ok(bytes) if !bytes.is_empty() => {
                     let now = Utc::now().timestamp();
                     if let Ok(conn) = self.conn.lock() {
@@ -263,14 +288,16 @@ impl CacheStore {
         let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
         let tmp_path = self.covers_dir.join(format!("{url_hash}.{seq}.tmp"));
 
-        if fs::write(&tmp_path, &bytes).is_ok() {
+        if tokio::fs::write(&tmp_path, &bytes).await.is_ok() {
             // Atomic rename on same filesystem; on Windows ignore race if another task just wrote it.
-            let renamed = fs::rename(&tmp_path, &file_path);
+            let renamed = tokio::fs::rename(&tmp_path, &file_path).await;
             if renamed.is_err() {
-                let _ = fs::remove_file(&tmp_path);
+                let _ = tokio::fs::remove_file(&tmp_path).await;
             }
 
-            if file_path.exists() && self.clear_epoch.load(Ordering::Acquire) == epoch_at_start {
+            if tokio::fs::try_exists(&file_path).await.unwrap_or(false)
+                && self.clear_epoch.load(Ordering::Acquire) == epoch_at_start
+            {
                 let now = Utc::now().timestamp();
                 let size_bytes = bytes.len() as i64;
                 let path_string = file_path.to_string_lossy().to_string();
@@ -454,5 +481,80 @@ impl CacheStore {
             .ok()
             .map(|iter| iter.flatten().collect())
             .unwrap_or_default()
+    }
+
+    pub fn upsert_downloaded_track(
+        &self,
+        track_id: &str,
+        track_uri: &str,
+        track_json: &str,
+        file_size_bytes: u64,
+        has_lyrics: bool,
+        has_cover: bool,
+    ) {
+        let Ok(conn) = self.conn.lock() else { return };
+        let now = Utc::now().timestamp();
+        let _ = conn.execute(
+            "INSERT INTO downloaded_tracks
+                (track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(track_id) DO UPDATE SET
+                track_json = excluded.track_json,
+                file_size_bytes = excluded.file_size_bytes,
+                has_lyrics = excluded.has_lyrics,
+                has_cover = excluded.has_cover,
+                downloaded_at = excluded.downloaded_at",
+            params![
+                track_id,
+                track_uri,
+                track_json,
+                file_size_bytes as i64,
+                i32::from(has_lyrics),
+                i32::from(has_cover),
+                now
+            ],
+        );
+    }
+
+    pub fn list_downloaded_tracks(&self) -> Vec<DownloadedTrackRecord> {
+        let Ok(conn) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at
+             FROM downloaded_tracks
+             ORDER BY downloaded_at DESC",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| {
+            Ok(DownloadedTrackRecord {
+                track_id: r.get(0)?,
+                track_uri: r.get(1)?,
+                track_json: r.get(2)?,
+                file_size_bytes: r.get::<_, i64>(3)?.max(0) as u64,
+                has_lyrics: r.get::<_, i32>(4)? != 0,
+                has_cover: r.get::<_, i32>(5)? != 0,
+                downloaded_at: r.get(6)?,
+            })
+        })
+        .ok()
+        .map(|iter| iter.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    pub fn remove_downloaded_track(&self, track_id: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "DELETE FROM downloaded_tracks WHERE track_id = ?1",
+                params![track_id],
+            );
+        }
+    }
+
+    pub fn clear_downloaded_tracks(&self) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM downloaded_tracks", []);
+        }
     }
 }

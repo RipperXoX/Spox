@@ -50,7 +50,7 @@ use tokio::sync::{Mutex, RwLock, Semaphore};
 
 pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
-const AUDIO_CACHE_LIMIT_BYTES: u64 = 256 * 1024 * 1024; // 256 MB bounded disk cache
+const DEFAULT_AUDIO_CACHE_LIMIT_MB: u64 = 1024; // 1 GB default bounded encrypted audio cache
 
 #[derive(Debug, Error)]
 pub enum AudioError {
@@ -339,7 +339,14 @@ impl LocalAudioEngine {
 
         let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
 
-        let cache = build_audio_cache();
+        let limit_mb = self
+            .cache
+            .as_ref()
+            .and_then(|c| c.get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB).ok().flatten())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(DEFAULT_AUDIO_CACHE_LIMIT_MB)
+            .clamp(256, 10240);
+        let cache = build_audio_cache(limit_mb);
         let session = Session::new(SessionConfig::default(), cache);
 
         let sink_builder = audio_backend::find(None).ok_or(AudioError::BackendUnavailable)?;
@@ -756,6 +763,79 @@ impl LocalAudioEngine {
             _ => "off".to_string(),
         };
         Ok(())
+    }
+
+    /// Pre-caches Spotify's encrypted audio file for `track_uri` into librespot's local SSD cache
+    /// so subsequent plays require zero streaming bandwidth and much lower CPU/battery draw.
+    pub async fn precache_track_audio(&self, track_uri: &str) -> Result<u64, String> {
+        use librespot_audio::AudioFile;
+        use librespot_metadata::audio::AudioFileFormat;
+        use std::io::Read;
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel ses motoru (librespot) aktif değil".to_string())?;
+        let parsed = SpotifyUri::from_uri(track_uri).map_err(|e| e.to_string())?;
+        let meta = MetaTrack::get(&session, &parsed)
+            .await
+            .map_err(|e| format!("Parça bilgisi alınamadı: {e}"))?;
+
+        let selected_kbps = self.bitrate.load(Ordering::Acquire);
+        let preferred_formats: &[AudioFileFormat] = match selected_kbps {
+            96 => &[
+                AudioFileFormat::OGG_VORBIS_96,
+                AudioFileFormat::OGG_VORBIS_160,
+                AudioFileFormat::OGG_VORBIS_320,
+            ],
+            160 => &[
+                AudioFileFormat::OGG_VORBIS_160,
+                AudioFileFormat::OGG_VORBIS_320,
+                AudioFileFormat::OGG_VORBIS_96,
+            ],
+            _ => &[
+                AudioFileFormat::OGG_VORBIS_320,
+                AudioFileFormat::OGG_VORBIS_160,
+                AudioFileFormat::OGG_VORBIS_96,
+            ],
+        };
+
+        let file_id = preferred_formats
+            .iter()
+            .find_map(|fmt| meta.files.get(fmt).copied())
+            .or_else(|| meta.files.values().next().copied())
+            .ok_or_else(|| "Bu parça için indirilebilir ses dosyası bulunamadı".to_string())?;
+
+        // Check if already present in librespot's encrypted cache on disk.
+        if let Some(cache) = session.cache() {
+            if let Some(existing) = cache.file(file_id) {
+                let sz = existing.metadata().map(|m| m.len()).unwrap_or(0);
+                if sz > 0 {
+                    return Ok(sz);
+                }
+            }
+        }
+
+        let mut audio_file = AudioFile::open(&session, file_id, 40 * 1024)
+            .await
+            .map_err(|e| format!("Ses dosyası indirilemedi: {e}"))?;
+
+        let total_bytes = tokio::task::spawn_blocking(move || -> Result<u64, String> {
+            let mut buf = vec![0u8; 32 * 1024];
+            let mut total = 0u64;
+            loop {
+                match audio_file.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => total = total.saturating_add(n as u64),
+                    Err(e) => return Err(format!("Önbellek okuma hatası: {e}")),
+                }
+            }
+            Ok(total)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+
+        Ok(total_bytes)
     }
 
     pub async fn invalidate_liked_cache(&self) {
@@ -4399,7 +4479,7 @@ fn encode_path_segment(input: &str) -> String {
     out
 }
 
-fn build_audio_cache() -> Option<Cache> {
+fn build_audio_cache(limit_mb: u64) -> Option<Cache> {
     let base = dirs::cache_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Spox")
@@ -4410,9 +4490,43 @@ fn build_audio_cache() -> Option<Cache> {
         None,
         Some(volume_dir),
         Some(files_dir),
-        Some(AUDIO_CACHE_LIMIT_BYTES),
+        Some(limit_mb.saturating_mul(1024 * 1024)),
     )
     .ok()
+}
+
+pub fn audio_cache_dir_size_bytes() -> u64 {
+    let files_dir = dirs::cache_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Spox")
+        .join("audio")
+        .join("files");
+    fn walk_size(dir: &std::path::Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut total = 0u64;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                total = total.saturating_add(walk_size(&path));
+            } else if let Ok(meta) = entry.metadata() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+        total
+    }
+    walk_size(&files_dir)
+}
+
+pub fn clear_audio_cache_files() {
+    let files_dir = dirs::cache_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Spox")
+        .join("audio")
+        .join("files");
+    let _ = std::fs::remove_dir_all(&files_dir);
+    let _ = std::fs::create_dir_all(&files_dir);
 }
 
 fn percent_to_u16(percent: u8) -> u16 {

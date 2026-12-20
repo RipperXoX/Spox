@@ -150,6 +150,14 @@
         </button>
         <button
           type="button"
+          onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
+        >
+          <Icon name="download" size={13} />
+          <span>İndirilenler</span>
+        </button>
+        <button
+          type="button"
           onclick={() => tabsStore.openTab({ id: "activity", title: "Etkinlik", kind: "activity" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >

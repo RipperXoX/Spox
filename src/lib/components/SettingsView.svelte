@@ -475,14 +475,46 @@
           {@render toggleSwitch(ecoTrayEnabled, onToggleEcoTray, "Eco Tray Mode")}
         </div>
 
-        <div class="flex items-center justify-between gap-4 px-4 py-3.5">
-          <div>
-            <div class="text-[13px] font-medium text-[#eceef2]">Eco / Güç Tasarrufu Modu</div>
-            <div class="text-[11.5px] text-[#787d89]">
-              Animasyonları ve arka plan yoklamasını azaltır.
+        <div class="px-4 py-3.5">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <div class="text-[13px] font-medium text-[#eceef2]">Eco / Güç Tasarrufu Modu</div>
+              <div class="text-[11.5px] text-[#787d89]">
+                GPU efektlerini, blur/gölgeleri ve arka plan yükünü kapatır; isteğe bağlı akış kalitesini düşürür.
+              </div>
             </div>
+            {@render toggleSwitch(appState.ecoMode, () => appState.toggleEcoMode(), "Eco Modu")}
           </div>
-          {@render toggleSwitch(appState.ecoMode, () => appState.toggleEcoMode(), "Eco Modu")}
+
+          <div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-xl bg-[#111214] px-3 py-2.5 text-[11.5px] text-[#a7acb8] ring-1 ring-white/[0.05]">
+            <label class="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={appState.ecoAutoBattery}
+                onchange={() => appState.toggleEcoAutoBattery()}
+                class="h-3.5 w-3.5 accent-[#38d9e8]"
+              />
+              <span>Pilde otomatik aç</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={appState.ecoLowerBitrate}
+                onchange={() => appState.toggleEcoLowerBitrate()}
+                class="h-3.5 w-3.5 accent-[#38d9e8]"
+              />
+              <span>Eco'da kaliteyi 160k'ya düşür</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={appState.ecoPauseDiscord}
+                onchange={() => appState.toggleEcoPauseDiscord()}
+                class="h-3.5 w-3.5 accent-[#38d9e8]"
+              />
+              <span>Eco'da Discord RPC'yi duraklat</span>
+            </label>
+          </div>
         </div>
 
         <div class="flex items-center justify-between gap-4 px-4 py-3.5">

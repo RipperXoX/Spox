@@ -13,7 +13,8 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { getAlbumDetail, setAlbumSaved } from "../ipc/commands";
+  import { downloadTracks, getAlbumDetail, setAlbumSaved } from "../ipc/commands";
+  import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import TrackList from "./TrackList.svelte";
@@ -192,6 +193,25 @@
           >
             <Icon name={saved ? "heart-filled" : "heart"} size={13} />
             <span>{saved ? "Kaydedildi" : "Kitaplığa Kaydet"}</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => {
+              if (!album || album.tracks.length === 0) return;
+              spotifyStore.showToast(`${album.tracks.length} parça indiriliyor...`);
+              void downloadTracks(
+                album.tracks,
+                appState.downloadIncludeLyrics,
+                appState.downloadIncludeCovers
+              ).then((count) => {
+                spotifyStore.showToast(`${count} parça indirildi (İndirilenler)`);
+              });
+            }}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+            title="Albümü düşük güç önbelleğine indir"
+          >
+            <Icon name="download" size={13} />
+            <span>İndir</span>
           </button>
           <button
             type="button"

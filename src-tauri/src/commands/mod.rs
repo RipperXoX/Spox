@@ -2102,3 +2102,174 @@ pub async fn set_playlist_followed(
     let _ = state.cache.delete_by_prefix("playlists:");
     Ok(())
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadedTrackItem {
+    pub track: TrackItem,
+    pub file_size_bytes: u64,
+    pub has_lyrics: bool,
+    pub has_cover: bool,
+    pub downloaded_at: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadsState {
+    pub items: Vec<DownloadedTrackItem>,
+    pub total_bytes: u64,
+    pub limit_mb: u64,
+}
+
+#[tauri::command]
+pub async fn get_downloads_state(state: State<'_, AppState>) -> Result<DownloadsState, String> {
+    let records = state.cache.list_downloaded_tracks();
+    let mut items = Vec::with_capacity(records.len());
+    for rec in records {
+        if let Ok(track) = serde_json::from_str::<TrackItem>(&rec.track_json) {
+            items.push(DownloadedTrackItem {
+                track,
+                file_size_bytes: rec.file_size_bytes,
+                has_lyrics: rec.has_lyrics,
+                has_cover: rec.has_cover,
+                downloaded_at: rec.downloaded_at,
+            });
+        }
+    }
+    let limit_mb = state
+        .cache
+        .get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB)
+        .ok()
+        .flatten()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(1024);
+    let total_bytes = tokio::task::spawn_blocking(crate::audio::audio_cache_dir_size_bytes)
+        .await
+        .unwrap_or(0);
+    Ok(DownloadsState {
+        items,
+        total_bytes,
+        limit_mb,
+    })
+}
+
+#[tauri::command]
+pub async fn download_tracks(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tracks: Vec<TrackItem>,
+    include_lyrics: bool,
+    include_covers: bool,
+) -> Result<usize, String> {
+    let total = tracks.len();
+    if total == 0 {
+        return Ok(0);
+    }
+    let mut completed = 0usize;
+    for (idx, track) in tracks.into_iter().enumerate() {
+        let _ = app.emit(
+            "spox://download-progress",
+            serde_json::json!({
+                "current": idx + 1,
+                "total": total,
+                "trackName": track.name,
+                "active": true
+            }),
+        );
+
+        let Ok(bytes) = state.audio.precache_track_audio(&track.uri).await else {
+            continue;
+        };
+
+        let mut has_lyrics = false;
+        if include_lyrics {
+            let sp_lyrics = state.audio.fetch_spclient_lyrics(&track.id).await;
+            let artist = track.artists.first().cloned().unwrap_or_default();
+            if let Ok(res) = extras::fetch_lyrics(
+                &state.http,
+                &state.cache,
+                &track.name,
+                &artist,
+                &track.album_name,
+                track.duration_ms,
+                sp_lyrics,
+            )
+            .await
+            {
+                has_lyrics = res.found;
+            }
+        }
+
+        let mut has_cover = false;
+        if include_covers {
+            if let Some(ref cover_url) = track.album_image_url {
+                if state
+                    .cache
+                    .get_or_fetch_cover(&state.http, cover_url)
+                    .await
+                    .is_ok()
+                {
+                    has_cover = true;
+                }
+            }
+        }
+
+        if let Ok(json) = serde_json::to_string(&track) {
+            state.cache.upsert_downloaded_track(
+                &track.id,
+                &track.uri,
+                &json,
+                bytes,
+                has_lyrics,
+                has_cover,
+            );
+            completed += 1;
+        }
+    }
+
+    let _ = app.emit(
+        "spox://download-progress",
+        serde_json::json!({
+            "current": total,
+            "total": total,
+            "trackName": "",
+            "active": false
+        }),
+    );
+    Ok(completed)
+}
+
+#[tauri::command]
+pub fn remove_downloaded_track(state: State<'_, AppState>, track_id: String) {
+    state.cache.remove_downloaded_track(&track_id);
+}
+
+#[tauri::command]
+pub async fn clear_all_downloads(state: State<'_, AppState>) -> Result<(), String> {
+    state.cache.clear_downloaded_tracks();
+    let _ = tokio::task::spawn_blocking(crate::audio::clear_audio_cache_files).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_audio_cache_limit_mb(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    limit_mb: u64,
+) -> Result<u64, String> {
+    let clamped = limit_mb.clamp(256, 10240);
+    state
+        .cache
+        .set_setting(
+            crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB,
+            &clamped.to_string(),
+        )
+        .map_err(|e| e.to_string())?;
+    if state.audio.is_running().await {
+        state.audio.shutdown().await;
+        if let Ok(token) = state.auth.get_valid_access_token().await {
+            let _ = state.audio.start(&token, Some(app)).await;
+        }
+    }
+    Ok(clamped)
+}

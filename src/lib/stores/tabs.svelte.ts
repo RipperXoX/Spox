@@ -8,6 +8,7 @@ export type TabKind =
   | "album"
   | "lyrics"
   | "activity"
+  | "downloads"
   | "profile"
   | "user-profile"
   | "now-playing"
@@ -373,6 +374,15 @@ class TabsStore {
     tab.pinned = !tab.pinned;
     this.tabs = [...this.tabs].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
     this.persist();
+  }
+
+  openDownloadsTab() {
+    this.openTab({
+      id: "downloads",
+      title: "İndirilenler",
+      kind: "downloads",
+      subtitle: "Yerel Önbellek",
+    });
   }
 
   openUserProfileTab(user: { id: string; name: string }) {

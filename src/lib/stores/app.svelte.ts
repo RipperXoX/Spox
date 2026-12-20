@@ -34,6 +34,11 @@ interface PersistedSettings {
   theme: ThemeMode;
   accentColor: string;
   ecoMode: boolean;
+  ecoAutoBattery?: boolean;
+  ecoLowerBitrate?: boolean;
+  ecoPauseDiscord?: boolean;
+  downloadIncludeLyrics?: boolean;
+  downloadIncludeCovers?: boolean;
   ambientTintEnabled: boolean;
   lyricsVisualizerEnabled: boolean;
   uiScale: number;
@@ -96,6 +101,11 @@ class AppSettingsStore {
   theme = $state<ThemeMode>("dark");
   accentColor = $state<string>(DEFAULT_ACCENT_HEX);
   ecoMode = $state(false);
+  ecoAutoBattery = $state(true);
+  ecoLowerBitrate = $state(true);
+  ecoPauseDiscord = $state(false);
+  downloadIncludeLyrics = $state(true);
+  downloadIncludeCovers = $state(true);
   ambientTintEnabled = $state(true);
   lyricsVisualizerEnabled = $state(true);
   uiScale = $state(DEFAULT_UI_SCALE);
@@ -129,6 +139,21 @@ class AppSettingsStore {
     if (typeof saved.ecoMode === "boolean") {
       this.ecoMode = saved.ecoMode;
     }
+    if (typeof saved.ecoAutoBattery === "boolean") {
+      this.ecoAutoBattery = saved.ecoAutoBattery;
+    }
+    if (typeof saved.ecoLowerBitrate === "boolean") {
+      this.ecoLowerBitrate = saved.ecoLowerBitrate;
+    }
+    if (typeof saved.ecoPauseDiscord === "boolean") {
+      this.ecoPauseDiscord = saved.ecoPauseDiscord;
+    }
+    if (typeof saved.downloadIncludeLyrics === "boolean") {
+      this.downloadIncludeLyrics = saved.downloadIncludeLyrics;
+    }
+    if (typeof saved.downloadIncludeCovers === "boolean") {
+      this.downloadIncludeCovers = saved.downloadIncludeCovers;
+    }
     if (typeof saved.ambientTintEnabled === "boolean") {
       this.ambientTintEnabled = saved.ambientTintEnabled;
     }
@@ -157,6 +182,11 @@ class AppSettingsStore {
         theme: this.theme,
         accentColor: this.accentColor,
         ecoMode: this.ecoMode,
+        ecoAutoBattery: this.ecoAutoBattery,
+        ecoLowerBitrate: this.ecoLowerBitrate,
+        ecoPauseDiscord: this.ecoPauseDiscord,
+        downloadIncludeLyrics: this.downloadIncludeLyrics,
+        downloadIncludeCovers: this.downloadIncludeCovers,
         ambientTintEnabled: this.ambientTintEnabled,
         lyricsVisualizerEnabled: this.lyricsVisualizerEnabled,
         uiScale: this.uiScale,
@@ -290,6 +320,31 @@ class AppSettingsStore {
 
   toggleEcoMode() {
     this.ecoMode = !this.ecoMode;
+    this.persist();
+  }
+
+  toggleEcoAutoBattery() {
+    this.ecoAutoBattery = !this.ecoAutoBattery;
+    this.persist();
+  }
+
+  toggleEcoLowerBitrate() {
+    this.ecoLowerBitrate = !this.ecoLowerBitrate;
+    this.persist();
+  }
+
+  toggleEcoPauseDiscord() {
+    this.ecoPauseDiscord = !this.ecoPauseDiscord;
+    this.persist();
+  }
+
+  toggleDownloadIncludeLyrics() {
+    this.downloadIncludeLyrics = !this.downloadIncludeLyrics;
+    this.persist();
+  }
+
+  toggleDownloadIncludeCovers() {
+    this.downloadIncludeCovers = !this.downloadIncludeCovers;
     this.persist();
   }
 

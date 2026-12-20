@@ -7,6 +7,7 @@
   import LyricsView from "./lib/components/LyricsView.svelte";
   import HomeView from "./lib/components/HomeView.svelte";
   import ActivityView from "./lib/components/ActivityView.svelte";
+  import DownloadsView from "./lib/components/DownloadsView.svelte";
   import ProfileView from "./lib/components/ProfileView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
@@ -26,6 +27,7 @@
   import {
     cachedCoverUrl,
     checkForUpdate,
+    downloadTracks,
     extractCoverTint,
     getAudioQuality,
     getDiscordRpcEnabled,
@@ -220,28 +222,96 @@
     });
   });
 
-  // Lightweight local progress ticker so synced lyrics and seek bar stay smooth without polling API.
+  // Lightweight local progress ticker: completely sleeps via visibilitychange when hidden (0% CPU).
   $effect(() => {
     const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
     if (!isPlaying) return;
     const stepMs = appState.ecoMode ? 1000 : 400;
     let lastTick = performance.now();
-    const id = setInterval(() => {
-      const now = performance.now();
-      const delta = Math.max(0, Math.min(2000, Math.round(now - lastTick)));
-      lastTick = now;
-      if (
-        document.hidden ||
-        isSeeking ||
-        !spotifyStore.playback?.track ||
-        !spotifyStore.playback.isPlaying
-      ) {
-        return;
+    let id: ReturnType<typeof setInterval> | null = null;
+
+    const startTicker = () => {
+      if (id || document.hidden) return;
+      lastTick = performance.now();
+      id = setInterval(() => {
+        const now = performance.now();
+        const delta = Math.max(0, Math.min(2000, Math.round(now - lastTick)));
+        lastTick = now;
+        if (
+          document.hidden ||
+          isSeeking ||
+          !spotifyStore.playback?.track ||
+          !spotifyStore.playback.isPlaying
+        ) {
+          return;
+        }
+        const nextMs = spotifyStore.playback.progressMs + delta;
+        spotifyStore.playback.progressMs = Math.min(nextMs, spotifyStore.playback.track.durationMs);
+      }, stepMs);
+    };
+
+    const onVis = () => {
+      if (document.hidden) {
+        if (id) {
+          clearInterval(id);
+          id = null;
+        }
+      } else {
+        startTicker();
       }
-      const nextMs = spotifyStore.playback.progressMs + delta;
-      spotifyStore.playback.progressMs = Math.min(nextMs, spotifyStore.playback.track.durationMs);
-    }, stepMs);
-    return () => clearInterval(id);
+    };
+
+    startTicker();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      if (id) clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  });
+
+  // Real Eco Mode power actions: auto-reduce streaming bitrate & optionally pause Discord RPC.
+  let preEcoBitrate: number | null = null;
+  let preEcoDiscord: boolean | null = null;
+  let lastAppliedEco = appState.ecoMode;
+  $effect(() => {
+    const eco = appState.ecoMode;
+    const lowerBitrate = appState.ecoLowerBitrate;
+    const pauseDiscord = appState.ecoPauseDiscord;
+    if (eco === lastAppliedEco) return;
+    lastAppliedEco = eco;
+    untrack(() => {
+      if (!spotifyStore.isAuthenticated) return;
+      if (eco) {
+        if (lowerBitrate && audioQualityKbps > 160) {
+          preEcoBitrate = audioQualityKbps;
+          void setAudioQuality(160)
+            .then((applied) => {
+              audioQualityKbps = applied;
+            })
+            .catch(() => {});
+        }
+        if (pauseDiscord && discordRpcEnabled) {
+          preEcoDiscord = true;
+          discordRpcEnabled = false;
+          void setDiscordRpcEnabled(false).catch(() => {});
+        }
+      } else {
+        if (preEcoBitrate && preEcoBitrate !== audioQualityKbps) {
+          const restore = preEcoBitrate;
+          preEcoBitrate = null;
+          void setAudioQuality(restore)
+            .then((applied) => {
+              audioQualityKbps = applied;
+            })
+            .catch(() => {});
+        }
+        if (preEcoDiscord) {
+          preEcoDiscord = null;
+          discordRpcEnabled = true;
+          void setDiscordRpcEnabled(true).catch(() => {});
+        }
+      }
+    });
   });
 
   const mediaTitle = $derived(spotifyStore.playback?.track?.name ?? null);
@@ -287,7 +357,7 @@
     void getSystemHealth().then((res) => {
       health = res;
       ecoTrayEnabled = res.ecoTrayEnabled;
-      if (res.onBattery) {
+      if (res.onBattery && appState.ecoAutoBattery) {
         appState.ecoMode = true;
       }
     });
@@ -313,7 +383,9 @@
     let unlistenMedia: (() => void) | null = null;
 
     void listenPowerChanges(({ onBattery }) => {
-      appState.ecoMode = onBattery;
+      if (appState.ecoAutoBattery) {
+        appState.ecoMode = onBattery;
+      }
     }).then((fn) => {
       if (disposed) fn();
       else unlistenPower = fn;
@@ -653,6 +725,7 @@
   function navIcon(kind: string): IconName {
     if (kind === "home") return "home";
     if (kind === "liked") return "heart";
+    if (kind === "downloads") return "download";
     if (kind === "activity") return "activity";
     if (kind === "profile") return "user";
     if (kind === "search") return "search";
@@ -685,6 +758,7 @@
           {#each [
             { id: "home", title: "Ana Sayfa", kind: "home" as const },
             { id: "liked", title: "Beğenilenler", kind: "liked" as const },
+            { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
             { id: "activity", title: "Etkinlik", kind: "activity" as const },
             { id: "profile", title: "Profil", kind: "profile" as const },
             { id: "search", title: "Keşfet & Ara", kind: "search" as const },
@@ -1107,6 +1181,29 @@
                 </button>
                 <button
                   type="button"
+                  onclick={() => {
+                    const list = spotifyStore.playlistTracks[pid] ?? [];
+                    if (list.length === 0) {
+                      spotifyStore.showToast("İndirilecek parça yok");
+                      return;
+                    }
+                    spotifyStore.showToast(`${list.length} parça önbelleğe indiriliyor...`);
+                    void downloadTracks(
+                      list,
+                      appState.downloadIncludeLyrics,
+                      appState.downloadIncludeCovers
+                    ).then((count) => {
+                      spotifyStore.showToast(`${count} parça indirildi (İndirilenler)`);
+                    });
+                  }}
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                  title="Listedeki parçaları şifreli yerel önbelleğe indir (düşük güç tüketimi)"
+                >
+                  <Icon name="download" size={13} />
+                  <span>Tümünü İndir</span>
+                </button>
+                <button
+                  type="button"
                   onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                 >
@@ -1148,6 +1245,8 @@
           {#key tabsStore.activeTab.entityId}
             <ProfileView userId={tabsStore.activeTab.entityId} />
           {/key}
+        {:else if tabsStore.activeTab?.kind === "downloads"}
+          <DownloadsView />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
           <LyricsView />
         {:else if tabsStore.activeTab?.kind === "search"}

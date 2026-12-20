@@ -199,6 +199,11 @@ pub fn run() {
             commands::set_artist_followed,
             commands::set_album_saved,
             commands::set_playlist_followed,
+            commands::get_downloads_state,
+            commands::download_tracks,
+            commands::remove_downloaded_track,
+            commands::clear_all_downloads,
+            commands::set_audio_cache_limit_mb,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");
