@@ -60,6 +60,7 @@
   let trackMenuOpen = $state(false);
   let trackMenuShowPlaylists = $state(false);
   let trackMenuPlaylistQuery = $state("");
+  let playlistMenuOpen = $state(false);
   let isOffline = $state(typeof navigator !== "undefined" ? !navigator.onLine : false);
   let dragOverPlaylistId = $state<string | null>(null);
   let confirmRemovePlaylistId = $state<string | null>(null);
@@ -1123,129 +1124,54 @@
               imageUrl={plSummary?.imageUrl}
               mosaicUrls={plSummary?.mosaicUrls}
               alt={tabsStore.activeTab.title}
-              sizeClass="h-28 w-28"
+              sizeClass="h-32 w-32 shadow-xl"
               roundedClass="rounded-2xl"
-              iconSize={28}
+              iconSize={30}
             />
 
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-[11px] font-medium text-[#7d828e]">
+              <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
                 <span>Çalma Listesi</span>
                 {#if plSummary?.collaborative}
-                  {#if canEditPl}
-                    <button
-                      type="button"
-                      onclick={() => void spotifyStore.togglePlaylistCollaborative(pid, false)}
-                      class="inline-flex items-center gap-1 rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4] transition-colors hover:bg-red-500/20 hover:text-red-300"
-                      title="Ortak çalma listesini (katkıya açık) kapat"
-                    >
-                      <span>Ortak Liste • Katkıya Açık</span>
-                      <Icon name="close" size={10} />
-                    </button>
-                  {:else}
-                    <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
-                      Ortak Liste • Katkıya Açık
-                    </span>
-                  {/if}
+                  <span class="text-[#5eead4]">• Ortak</span>
+                {/if}
+                {#if allDl}
+                  <span class="text-[#5eead4]">• İndirildi</span>
                 {/if}
               </div>
-              <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
+              <h1 class="mt-0.5 truncate text-3xl font-bold tracking-tight text-[#eceef2]">
                 {tabsStore.activeTab.title}
               </h1>
               {#if plSummary?.description}
                 <p class="mt-1 line-clamp-1 text-xs text-[#878c98]">{plSummary.description}</p>
               {/if}
-              <p class="mt-1 text-xs text-[#7d828e]">
+              <p class="mt-1 text-xs text-[#8a8f9b]">
                 {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plMeta?.total || plTracks.length)}{durationLabel
                   ? ` • ${durationLabel}`
                   : ""}
               </p>
 
-              <div class="mt-3 flex flex-wrap items-center gap-2">
+              <div class="mt-3.5 flex items-center gap-2.5">
                 <button
                   type="button"
                   onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
-                  class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-1.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+                  class="flex h-10 w-10 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] shadow-md transition-transform duration-150 hover:scale-105 hover:opacity-95 active:scale-95"
+                  title="Oynat"
+                  aria-label="Listeyi oynat"
                 >
-                  <Icon name="play" size={13} />
-                  <span>Oynat</span>
+                  <Icon name="play" size={16} />
                 </button>
+
                 <button
                   type="button"
                   onclick={() => void playContext(tabsStore.activeTab?.playlistUri, true)}
-                  class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-1.5 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+                  class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:text-white active:scale-95"
+                  title="Karıştırarak oynat"
+                  aria-label="Karıştırarak oynat"
                 >
-                  <Icon name="shuffle" size={13} />
-                  <span>Karıştır</span>
+                  <Icon name="shuffle" size={18} />
                 </button>
-                {#if canEditPl}
-                  <button
-                    type="button"
-                    onclick={() =>
-                      openEditPlaylistModal(
-                        pid,
-                        plSummary?.name || tabsStore.activeTab?.title || "",
-                        plSummary?.description ?? "",
-                        plSummary?.imageUrl ? cachedCoverUrl(plSummary.imageUrl) : null
-                      )}
-                    class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                  >
-                    <span>Düzenle / Gizlilik</span>
-                  </button>
-                  <button
-                    type="button"
-                    onclick={async () => {
-                      if (!plSummary?.collaborative) {
-                        await spotifyStore.togglePlaylistCollaborative(pid, true);
-                      }
-                      await spotifyStore.copyShareLink(
-                        `https://open.spotify.com/playlist/${pid}`,
-                        "Katkı davet"
-                      );
-                    }}
-                    class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {plSummary?.collaborative
-                      ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
-                      : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
-                    title="Listeyi katkıya aç ve arkadaşların için davet bağlantısını kopyala"
-                  >
-                    <Icon name="users" size={13} />
-                    <span>Katkıya Davet Et</span>
-                  </button>
-                {/if}
-                <button
-                  type="button"
-                  onclick={() =>
-                    void spotifyStore.copyShareLink(
-                      `https://open.spotify.com/playlist/${pid}`,
-                      "Çalma listesi"
-                    )}
-                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                  title="Spotify paylaşım bağlantısını kopyala"
-                >
-                  <Icon name="link" size={13} />
-                  <span>Paylaş</span>
-                </button>
-                <button
-                  type="button"
-                  onclick={() =>
-                    void handleTogglePlaylistInLibrary(
-                      pid,
-                      Boolean(spotifyStore.playlists.some((p) => p.id === pid))
-                    )}
-                  class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {confirmRemovePlaylistId === pid
-                    ? 'bg-red-500/20 text-red-200 ring-1 ring-red-400/40'
-                    : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
-                >
-                  <span>
-                    {spotifyStore.playlists.some((p) => p.id === pid)
-                      ? confirmRemovePlaylistId === pid
-                        ? "Kaldırmayı Onayla"
-                        : isOwnedPlaylist(plSummary?.ownerName)
-                          ? "Listeyi Sil"
-                          : "Takipten Çık"
-                      : "Kitaplığa Ekle"}
-                  </span>
-                </button>
+
                 <button
                   type="button"
                   onclick={() =>
@@ -1257,22 +1183,162 @@
                       imageUrl: plSummary?.imageUrl ?? null,
                       mosaicUrls: plSummary?.mosaicUrls,
                     })}
-                  class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {allDl
-                    ? 'bg-[#38d9e8]/15 text-[#5eead4] hover:bg-[#38d9e8]/25'
-                    : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
-                  title="Listedeki parçaları şifreli yerel önbelleğe indir (düşük güç tüketimi)"
+                  class="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:scale-95 {allDl
+                    ? 'text-[#5eead4] hover:opacity-80'
+                    : 'text-[#989da8] hover:text-white'}"
+                  title={allDl
+                    ? `İndirildi (${dlCount} parça)`
+                    : dlCount > 0
+                      ? `İndir (${dlCount}/${plTracks.length})`
+                      : "Tümünü çevrimdışı önbelleğe indir"}
+                  aria-label="Listeyi indir"
                 >
-                  <Icon name={allDl ? "check" : "download"} size={13} />
-                  <span>{allDl ? `İndirildi (${dlCount})` : dlCount > 0 ? `İndir (${dlCount}/${plTracks.length})` : "Tümünü İndir"}</span>
+                  <Icon name={allDl ? "check" : "download"} size={18} />
                 </button>
-                <button
-                  type="button"
-                  onclick={() => spotifyStore.loadPlaylistTracks(pid, true)}
-                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
-                >
-                  <Icon name="refresh" size={13} />
-                  <span>Yenile</span>
-                </button>
+
+                {#if !canEditPl}
+                  {@const inLib = spotifyStore.playlists.some((p) => p.id === pid)}
+                  <button
+                    type="button"
+                    onclick={() => void handleTogglePlaylistInLibrary(pid, inLib)}
+                    class="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:scale-95 {inLib
+                      ? 'text-[#5eead4] hover:text-red-300'
+                      : 'text-[#989da8] hover:text-white'}"
+                    title={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+                    aria-label={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+                  >
+                    <Icon name={inLib ? "check" : "plus"} size={18} />
+                  </button>
+                {/if}
+
+                <div class="relative">
+                  <button
+                    type="button"
+                    onclick={() => (playlistMenuOpen = !playlistMenuOpen)}
+                    class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:text-white active:scale-95"
+                    title="Diğer seçenekler"
+                    aria-label="Diğer seçenekler"
+                  >
+                    <Icon name="more" size={18} />
+                  </button>
+
+                  {#if playlistMenuOpen}
+                    <div
+                      class="fixed inset-0 z-40"
+                      role="presentation"
+                      onclick={() => (playlistMenuOpen = false)}
+                    ></div>
+                    <div
+                      class="absolute top-10 left-0 z-50 w-52 rounded-2xl bg-[#1e2026] p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+                      role="menu"
+                    >
+                      {#if canEditPl}
+                        <button
+                          type="button"
+                          onclick={() => {
+                            playlistMenuOpen = false;
+                            openEditPlaylistModal(
+                              pid,
+                              plSummary?.name || tabsStore.activeTab?.title || "",
+                              plSummary?.description ?? "",
+                              plSummary?.imageUrl ? cachedCoverUrl(plSummary.imageUrl) : null
+                            );
+                          }}
+                          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                        >
+                          <Icon name="settings" size={13} />
+                          <span>Düzenle / Gizlilik</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onclick={async () => {
+                            playlistMenuOpen = false;
+                            if (!plSummary?.collaborative) {
+                              await spotifyStore.togglePlaylistCollaborative(pid, true);
+                            }
+                            await spotifyStore.copyShareLink(
+                              `https://open.spotify.com/playlist/${pid}`,
+                              "Katkı davet"
+                            );
+                          }}
+                          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                        >
+                          <Icon name="users" size={13} />
+                          <span>Katkıya Davet Et</span>
+                        </button>
+
+                        {#if plSummary?.collaborative}
+                          <button
+                            type="button"
+                            onclick={() => {
+                              playlistMenuOpen = false;
+                              void spotifyStore.togglePlaylistCollaborative(pid, false);
+                            }}
+                            class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-amber-300 hover:bg-white/[0.07]"
+                          >
+                            <Icon name="close" size={13} />
+                            <span>Ortak Listeyi Kapat</span>
+                          </button>
+                        {/if}
+                      {/if}
+
+                      <button
+                        type="button"
+                        onclick={() => {
+                          playlistMenuOpen = false;
+                          void spotifyStore.copyShareLink(
+                            `https://open.spotify.com/playlist/${pid}`,
+                            "Çalma listesi"
+                          );
+                        }}
+                        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <Icon name="link" size={13} />
+                        <span>Bağlantıyı Paylaş</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onclick={() => {
+                          playlistMenuOpen = false;
+                          void spotifyStore.loadPlaylistTracks(pid, true);
+                        }}
+                        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <Icon name="refresh" size={13} />
+                        <span>Listeyi Yenile</span>
+                      </button>
+
+                      <div class="my-1 h-px bg-white/[0.06]"></div>
+
+                      <button
+                        type="button"
+                        onclick={() => {
+                          const inLib = Boolean(spotifyStore.playlists.some((p) => p.id === pid));
+                          void handleTogglePlaylistInLibrary(pid, inLib);
+                          if (!inLib || confirmRemovePlaylistId === null) {
+                            playlistMenuOpen = false;
+                          }
+                        }}
+                        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors {confirmRemovePlaylistId === pid
+                          ? 'bg-red-500/20 text-red-200'
+                          : 'text-red-300 hover:bg-red-500/12'}"
+                      >
+                        <Icon name="close" size={13} />
+                        <span>
+                          {spotifyStore.playlists.some((p) => p.id === pid)
+                            ? confirmRemovePlaylistId === pid
+                              ? "Silmeyi Onayla"
+                              : isOwnedPlaylist(plSummary?.ownerName)
+                                ? "Listeyi Sil"
+                                : "Kitaplıktan Kaldır"
+                            : "Kitaplığa Ekle"}
+                        </span>
+                      </button>
+                    </div>
+                  {/if}
+                </div>
               </div>
             </div>
           </div>
