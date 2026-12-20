@@ -3,11 +3,13 @@
   import {
     clearDiagnosticLogs,
     clearWebsdkClient,
+    getAutostartEnabled,
     getDiagnosticLogs,
     getObsOverlayStatus,
     getResourceUsage,
     loginWebsdkClient,
     openExternalUrl,
+    setAutostartEnabled,
     setObsOverlayEnabled,
     trimMemory,
     type ObsOverlayStatus,
@@ -68,6 +70,26 @@
   let diagLogs = $state<string[]>([]);
   let diagOpen = $state(false);
   let trimmingMemory = $state(false);
+  let autostartEnabled = $state(false);
+  let autostartBusy = $state(false);
+
+  async function handleToggleAutostart() {
+    if (autostartBusy) return;
+    autostartBusy = true;
+    try {
+      const next = !autostartEnabled;
+      autostartEnabled = await setAutostartEnabled(next);
+      spotifyStore.showToast(
+        autostartEnabled
+          ? "Spox bilgisayar açıldığında otomatik başlatılacak"
+          : "Otomatik başlatma kapatıldı"
+      );
+    } catch (err) {
+      spotifyStore.showToast(`Başlangıç ayarı güncellenemedi: ${String(err)}`);
+    } finally {
+      autostartBusy = false;
+    }
+  }
 
   async function handleTrimMemory() {
     if (trimmingMemory) return;
@@ -207,6 +229,9 @@
     let timerId: ReturnType<typeof setInterval> | null = null;
     void getObsOverlayStatus().then((st) => {
       if (!disposed) obsStatus = st;
+    });
+    void getAutostartEnabled().then((enabled) => {
+      if (!disposed) autostartEnabled = enabled;
     });
     const poll = () => {
       if (document.hidden || disposed) return;
@@ -499,6 +524,20 @@
         Performans & Entegrasyonlar
       </div>
       <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.06]">
+        <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div class="text-[13px] font-medium text-[#eceef2]">Windows ile Başlat</div>
+            <div class="text-[11.5px] text-[#787d89]">
+              Bilgisayar açıldığında Spox otomatik olarak başlar.
+            </div>
+          </div>
+          {@render toggleSwitch(
+            autostartEnabled,
+            () => void handleToggleAutostart(),
+            "Windows ile Başlat"
+          )}
+        </div>
+
         <div class="flex items-center justify-between gap-4 px-4 py-3.5">
           <div>
             <div class="text-[13px] font-medium text-[#eceef2]">Eco Tray Mode (Tepside Uyutma)</div>

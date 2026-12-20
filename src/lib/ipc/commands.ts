@@ -511,6 +511,20 @@ export async function trimMemory(): Promise<number> {
   }
 }
 
+export async function getAutostartEnabled(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>("get_autostart_enabled");
+  } catch {
+    return false;
+  }
+}
+
+export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>("set_autostart_enabled", { enabled });
+}
+
 export async function toggleMiniPlayer(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_mini_player");

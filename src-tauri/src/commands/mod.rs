@@ -2295,3 +2295,13 @@ pub async fn set_audio_cache_limit_mb(
 pub fn trim_memory() -> u32 {
     crate::system::trim_process_memory()
 }
+
+#[tauri::command]
+pub fn get_autostart_enabled() -> bool {
+    crate::system::get_autostart_enabled()
+}
+
+#[tauri::command]
+pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    crate::system::set_autostart_enabled(enabled)
+}

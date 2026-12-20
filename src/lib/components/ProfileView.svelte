@@ -23,6 +23,7 @@
     getUserProfileView,
     type ProfilePerson,
   } from "../ipc/commands";
+  import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
@@ -42,6 +43,10 @@
   let topTracks = $state<TrackItem[]>([]);
   let followedArtists = $state<ArtistSummary[]>([]);
 
+  let followingFilter = $state<"all" | "users" | "artists">("all");
+  let expandFollowing = $state(false);
+  let expandFollowers = $state(false);
+
   $effect(() => {
     if (!isOtherUser) {
       if (!profileView && memProfile) profileView = memProfile;
@@ -56,6 +61,10 @@
   let followingRowEl = $state<HTMLDivElement | null>(null);
   let followersRowEl = $state<HTMLDivElement | null>(null);
 
+  let playlistsSectionEl = $state<HTMLElement | null>(null);
+  let followingSectionEl = $state<HTMLElement | null>(null);
+  let followersSectionEl = $state<HTMLElement | null>(null);
+
   const user = $derived(spotifyStore.user);
 
   const displayFollowing = $derived.by<ProfilePerson[]>(() => {
@@ -66,6 +75,14 @@
       imageUrl: a.imageUrl,
       isArtist: true,
     }));
+  });
+
+  const followingUsersCount = $derived(displayFollowing.filter((p) => !p.isArtist).length);
+  const followingArtistsCount = $derived(displayFollowing.filter((p) => p.isArtist).length);
+  const filteredFollowing = $derived.by<ProfilePerson[]>(() => {
+    if (followingFilter === "users") return displayFollowing.filter((p) => !p.isArtist);
+    if (followingFilter === "artists") return displayFollowing.filter((p) => p.isArtist);
+    return displayFollowing;
   });
 
   const displayFollowers = $derived<ProfilePerson[]>(profileView?.followers ?? []);
@@ -80,7 +97,6 @@
 
   const displayPublicPlaylists = $derived.by(() => {
     if (profileView && profileView.publicPlaylists.length > 0) {
-      // Prefer local library cover/mosaic metadata so mosaic playlists render crisply without 404s.
       return profileView.publicPlaylists.map((p) => {
         const local = spotifyStore.playlists.find((lp) => lp.id === p.id);
         return local
@@ -98,6 +114,28 @@
     }
     return spotifyStore.playlists;
   });
+
+  // Deterministic subtle ambient hue per account name (pure CSS, zero network/GPU cost).
+  function personHue(name: string): number {
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash) % 360;
+  }
+
+  function openPerson(person: ProfilePerson) {
+    if (person.isArtist) {
+      tabsStore.openArtistTab({ uri: person.uri, name: person.name });
+    } else {
+      tabsStore.openUserProfileTab({ id: person.uri, name: person.name });
+    }
+  }
+
+  function scrollToSection(el: HTMLElement | null) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "start" });
+  }
 
   async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
@@ -126,7 +164,6 @@
       followedArtists = [];
     }
     memUserId = currentUid;
-    // Instant 0ms render from in-memory cache if fresh (< 3 min) and not manually refreshed.
     if (!force && memLoadedAt > 0 && Date.now() - memLoadedAt < 180_000 && memProfile) {
       return;
     }
@@ -141,7 +178,6 @@
       }
     };
 
-    // Progressive parallel loading: each section appears the instant its data arrives!
     void getUserProfileView(force)
       .then((pv) => {
         if (pv) {
@@ -225,321 +261,489 @@
   </div>
 {/snippet}
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-6">
-  <!-- Profile Hero Header -->
-  <div class="mb-7 flex flex-wrap items-end gap-5 rounded-2xl bg-white/[0.03] p-5 ring-1 ring-white/[0.06]">
-    {#if avatarSrc}
-      <img
-        src={cachedCoverUrl(avatarSrc)}
-        alt={displayName}
-        class="h-24 w-24 shrink-0 rounded-full object-cover shadow-lg ring-2 ring-white/[0.08]"
-      />
-    {:else}
-      <div class="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#38d9e8]/30 to-[#5eead4]/10 text-3xl font-semibold text-[#5eead4] ring-2 ring-[#38d9e8]/30">
-        {displayName.slice(0, 1).toUpperCase()}
-      </div>
-    {/if}
+{#snippet accountCard(person: ProfilePerson, roleLabel: string, compactGrid: boolean)}
+  {@const hue = personHue(person.name)}
+  <button
+    type="button"
+    onclick={() => openPerson(person)}
+    class="spox-cv-card group relative flex flex-col items-center overflow-hidden rounded-2xl bg-[#16181d] pb-3.5 text-center ring-1 ring-white/[0.06] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#1c1f26] hover:ring-white/[0.12] {compactGrid
+      ? 'w-full'
+      : 'w-40 shrink-0'}"
+  >
+    <!-- Subtle per-account ambient header strip -->
+    <div
+      class="h-12 w-full shrink-0"
+      style={appState.ecoMode
+        ? "background: rgba(255,255,255,0.03);"
+        : `background: linear-gradient(135deg, hsla(${hue}, 62%, 52%, 0.22) 0%, hsla(${(hue + 38) % 360}, 58%, 44%, 0.08) 100%);`}
+    ></div>
 
-    <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-2">
-        <span class="text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
-          Spotify Profili
+    <!-- Overlapping crisp circular avatar -->
+    <div class="-mt-8 mb-2.5 h-16 w-16 overflow-hidden rounded-full bg-[#111317] shadow-md ring-[3px] ring-[#16181d] transition-transform duration-200 group-hover:scale-[1.04]">
+      {#if person.imageUrl}
+        <img
+          src={cachedCoverUrl(person.imageUrl)}
+          alt={person.name}
+          loading="lazy"
+          decoding="async"
+          class="h-full w-full object-cover"
+        />
+      {:else}
+        <div
+          class="flex h-full w-full items-center justify-center text-lg font-semibold text-[#eceef2]"
+          style={`background: linear-gradient(135deg, hsla(${hue}, 55%, 45%, 0.45), hsla(${(hue + 32) % 360}, 50%, 35%, 0.25));`}
+        >
+          {person.name.slice(0, 1).toUpperCase()}
+        </div>
+      {/if}
+    </div>
+
+    <div class="w-full px-3">
+      <div class="truncate text-[12.5px] font-medium text-[#eceef2] group-hover:text-white">
+        {person.name}
+      </div>
+      <div class="mt-1.5 flex items-center justify-center">
+        <span
+          class="rounded-full px-2 py-0.5 text-[10px] font-medium {person.isArtist
+            ? 'bg-emerald-500/12 text-emerald-300'
+            : 'bg-[#38d9e8]/12 text-[#5eead4]'}"
+        >
+          {roleLabel}
         </span>
-        {#if !isOtherUser && user?.product}
-          <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium capitalize text-[#5eead4] ring-1 ring-[#38d9e8]/30">
-            {user.product}
-          </span>
+      </div>
+    </div>
+  </button>
+{/snippet}
+
+<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-8">
+  <!-- Elevated Profile Hero Banner -->
+  <div
+    class="relative mb-7 overflow-hidden rounded-2xl bg-[#15171c] p-5 sm:p-6 ring-1 ring-white/[0.06]"
+    style={appState.ecoMode
+      ? ""
+      : `background-image: radial-gradient(circle at 12% 10%, rgba(var(--spox-accent-rgb, 56, 217, 232), 0.14) 0%, rgba(21, 23, 28, 0) 58%);`}
+  >
+    <div class="relative flex flex-wrap items-center gap-5 sm:gap-6">
+      <!-- Avatar -->
+      <div class="relative shrink-0">
+        {#if avatarSrc}
+          <img
+            src={cachedCoverUrl(avatarSrc)}
+            alt={displayName}
+            class="h-24 w-24 sm:h-28 sm:w-28 rounded-full object-cover shadow-xl ring-2 ring-white/[0.1]"
+          />
+        {:else}
+          {@const heroHue = personHue(displayName)}
+          <div
+            class="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full text-3xl font-semibold text-[#eceef2] shadow-xl ring-2 ring-white/[0.1]"
+            style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.45), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.2));`}
+          >
+            {displayName.slice(0, 1).toUpperCase()}
+          </div>
         {/if}
       </div>
-      <h1 class="mt-1 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
-        {displayName}
-      </h1>
-      <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#989da8]">
-        <span>
-          <strong class="font-medium text-[#eceef2]">{displayPublicPlaylists.length}</strong> açık çalma listesi
-        </span>
-        <span class="opacity-40">•</span>
-        <span>
-          <strong class="font-medium text-[#eceef2]">{profileView?.followersCount ?? displayFollowers.length}</strong> takipçi
-        </span>
-        <span class="opacity-40">•</span>
-        <span>
-          <strong class="font-medium text-[#eceef2]">{profileView?.followingCount ?? displayFollowing.length}</strong> takip edilen
-        </span>
-      </div>
-    </div>
 
-    <div class="flex shrink-0 items-center gap-2">
-      {#if (isOtherUser && userId) || user?.id}
-        <button
-          type="button"
-          onclick={() => {
-            const pid = (isOtherUser ? userId : user?.id) ?? "";
-            if (!pid) return;
-            void navigator.clipboard
-              .writeText(`https://open.spotify.com/user/${pid}`)
-              .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
-          }}
-          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
-        >
-          <Icon name="link" size={13} />
-          <span>Paylaş</span>
-        </button>
-      {/if}
-      <button
-        type="button"
-        disabled={loading}
-        onclick={() => void loadProfile(true)}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
-      >
-        <Icon name="refresh" size={13} />
-        <span>Yenile</span>
-      </button>
-    </div>
-  </div>
+      <!-- Identity & Interactive Stats -->
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#7d828e]">
+            {isOtherUser ? "Kullanıcı Profili" : "Spotify Profili"}
+          </span>
+          {#if !isOtherUser && user?.product}
+            <span class="rounded-full bg-[#38d9e8]/15 px-2.5 py-0.5 text-[10.5px] font-medium capitalize text-[#5eead4] ring-1 ring-[#38d9e8]/30">
+              {user.product}
+            </span>
+          {/if}
+        </div>
 
-  <!-- 1. Top Artists of the Month (Horizontal Carousel) -->
-  {#if topArtists.length > 0}
-    <section class="mb-7">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
-          Bu Ayın En Çok Dinlenen Sanatçıları
-        </h2>
-        {@render scrollArrows(topArtistsRowEl)}
-      </div>
-      <div
-        bind:this={topArtistsRowEl}
-        onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
-        class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
-      >
-        {#each topArtists as artist (artist.id)}
+        <h1 class="mt-1 truncate text-2xl sm:text-3xl font-semibold tracking-tight text-[#eceef2]">
+          {displayName}
+        </h1>
+
+        <div class="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onclick={() =>
-              tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
-            class="group flex w-36 shrink-0 flex-col items-center rounded-2xl bg-white/[0.03] p-3 text-center transition-colors hover:bg-white/[0.07]"
+            onclick={() => scrollToSection(playlistsSectionEl)}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
           >
-            <div class="mb-2 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
-              {#if artist.imageUrl}
-                <img
-                  src={cachedCoverUrl(artist.imageUrl)}
-                  alt={artist.name}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
-                />
-              {:else}
-                <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
-                  <Icon name="music" size={24} />
-                </div>
-              {/if}
-            </div>
-            <div class="w-full truncate text-[12.5px] font-medium text-[#eceef2]">{artist.name}</div>
-            <div class="text-[11px] text-[#7d828e]">Sanatçı</div>
+            <strong class="font-semibold tabular-nums text-[#eceef2]">{displayPublicPlaylists.length}</strong>
+            <span>Açık Liste</span>
           </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
 
-  <!-- 2. Top Tracks of the Month -->
-  {#if topTracks.length > 0}
-    <section class="mb-7">
-      <h2 class="mb-3 text-[14px] font-semibold tracking-tight text-[#eceef2]">
-        Bu Ayın En Çok Dinlenen Parçaları
-      </h2>
-      <div class="space-y-1 rounded-2xl bg-white/[0.025] p-2 ring-1 ring-white/[0.05]">
-        {#each topTracks as track, idx (track.id + ":" + idx)}
-          {@const active = spotifyStore.playback?.track?.uri === track.uri}
-          {@const liked = spotifyStore.isTrackLiked(track.id)}
-          <div class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.06]">
-            <button
-              type="button"
-              onclick={() => void spotifyStore.playTrack(track)}
-              class="flex min-w-0 flex-1 items-center gap-3 text-left"
-            >
-              <span class="w-5 text-right text-xs tabular-nums text-[#6d727e]">{idx + 1}</span>
-              {#if track.albumImageUrl}
-                <img
-                  src={cachedCoverUrl(track.albumImageUrl)}
-                  alt={track.albumName}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-9 w-9 shrink-0 rounded-lg object-cover"
-                />
-              {:else}
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                  <Icon name="music" size={14} />
-                </div>
-              {/if}
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
-                  {track.name}
-                </div>
-                <div class="truncate text-[11.5px] text-[#7d828e]">{track.artists.join(", ")}</div>
-              </div>
-            </button>
-            <span class="hidden max-w-44 truncate text-xs text-[#787d89] md:inline">
-              {track.albumName}
-            </span>
-            <div class="flex shrink-0 items-center gap-1">
-              <AddToPlaylistMenu
-                {track}
-                position="up"
-                triggerClass="opacity-0 group-hover:opacity-100"
-              />
-              <button
-                type="button"
-                onclick={() => void spotifyStore.toggleLikeTrack(track)}
-                class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
-                  ? 'text-[#38d9e8]'
-                  : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
-                title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-                aria-label="Beğen"
-              >
-                <Icon name={liked ? "heart-filled" : "heart"} size={14} />
-              </button>
-            </div>
-            <span class="w-10 text-right text-xs tabular-nums text-[#6d727e]">
-              {formatDuration(track.durationMs)}
-            </span>
-          </div>
-        {/each}
-      </div>
-    </section>
-  {/if}
-
-  <!-- 3. Herkese Açık Çalma Listeleri -->
-  {#if displayPublicPlaylists.length > 0}
-    <section class="mb-7">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
-          Herkese Açık Çalma Listeleri ({displayPublicPlaylists.length})
-        </h2>
-        {@render scrollArrows(publicPlaylistsRowEl)}
-      </div>
-      <div
-        bind:this={publicPlaylistsRowEl}
-        onwheel={(e) => handleRowWheel(e, publicPlaylistsRowEl)}
-        class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1"
-      >
-        {#each displayPublicPlaylists as pl (pl.id)}
           <button
             type="button"
-            onclick={() => tabsStore.openPlaylistTab(pl)}
-            class="flex w-40 shrink-0 flex-col rounded-2xl bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.07]"
+            onclick={() => scrollToSection(followersSectionEl)}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
           >
-            <div class="mb-2 aspect-square w-full overflow-hidden rounded-xl">
-              <PlaylistCover
-                imageUrl={pl.imageUrl}
-                mosaicUrls={pl.mosaicUrls}
-                alt={pl.name}
-                sizeClass="h-full w-full"
-                roundedClass="rounded-xl"
-                iconSize={22}
-              />
-            </div>
-            <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
-            <div class="truncate text-[11px] text-[#7d828e]">
-              {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.description || pl.ownerName)}
-            </div>
+            <strong class="font-semibold tabular-nums text-[#eceef2]">
+              {profileView?.followersCount ?? displayFollowers.length}
+            </strong>
+            <span>Takipçi</span>
           </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
 
-  <!-- 4. Takip Edilenler (Following: Friends + Artists) -->
-  {#if displayFollowing.length > 0}
-    <section class="mb-7">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
-          Takip Edilenler ({profileView?.followingCount ?? displayFollowing.length})
-        </h2>
-        {@render scrollArrows(followingRowEl)}
+          <button
+            type="button"
+            onclick={() => scrollToSection(followingSectionEl)}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
+          >
+            <strong class="font-semibold tabular-nums text-[#eceef2]">
+              {profileView?.followingCount ?? displayFollowing.length}
+            </strong>
+            <span>Takip Edilen</span>
+          </button>
+        </div>
       </div>
-      <div
-        bind:this={followingRowEl}
-        onwheel={(e) => handleRowWheel(e, followingRowEl)}
-        class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1"
-      >
-        {#each displayFollowing as person (person.uri)}
+
+      <!-- Actions -->
+      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
+        {#if isOtherUser}
+          <button
+            type="button"
+            onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/14 px-3 py-2 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/22"
+          >
+            <Icon name="user" size={13} />
+            <span>Profilim</span>
+          </button>
+        {/if}
+
+        {#if (isOtherUser && userId) || user?.id}
           <button
             type="button"
             onclick={() => {
-              if (person.isArtist) {
-                tabsStore.openArtistTab({ uri: person.uri, name: person.name });
-              } else {
-                tabsStore.openUserProfileTab({ id: person.uri, name: person.name });
-              }
+              const pid = (isOtherUser ? userId : user?.id) ?? "";
+              if (!pid) return;
+              void navigator.clipboard
+                .writeText(`https://open.spotify.com/user/${pid}`)
+                .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
             }}
-            class="flex w-32 shrink-0 cursor-pointer flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center transition-colors hover:bg-white/[0.07]"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white"
           >
-            <div class="mb-2 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
-              {#if person.imageUrl}
-                <img
-                  src={cachedCoverUrl(person.imageUrl)}
-                  alt={person.name}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-cover"
-                />
-              {:else}
-                <div class="flex h-full w-full items-center justify-center text-base font-semibold text-[#5eead4]">
-                  {person.name.slice(0, 1).toUpperCase()}
-                </div>
-              {/if}
-            </div>
-            <div class="w-full truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
-            <div class="text-[10.5px] text-[#7d828e]">
-              {person.isArtist ? "Sanatçı" : "Profil"}
-            </div>
+            <Icon name="link" size={13} />
+            <span>Paylaş</span>
           </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
+        {/if}
 
-  <!-- 5. Takipçiler (Followers) -->
-  {#if displayFollowers.length > 0}
-    <section>
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
-          Takipçiler ({profileView?.followersCount ?? displayFollowers.length})
-        </h2>
-        {@render scrollArrows(followersRowEl)}
+        <button
+          type="button"
+          disabled={loading}
+          onclick={() => void loadProfile(true)}
+          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
+        >
+          <Icon name="refresh" size={13} />
+          <span>{loading ? "Yükleniyor..." : "Yenile"}</span>
+        </button>
       </div>
-      <div
-        bind:this={followersRowEl}
-        onwheel={(e) => handleRowWheel(e, followersRowEl)}
-        class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1"
-      >
-        {#each displayFollowers as person (person.uri)}
-          <button
-            type="button"
-            onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
-            class="flex w-32 shrink-0 cursor-pointer flex-col items-center rounded-2xl bg-white/[0.03] p-2.5 text-center transition-colors hover:bg-white/[0.07]"
-          >
-            <div class="mb-2 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
-              {#if person.imageUrl}
-                <img
-                  src={cachedCoverUrl(person.imageUrl)}
-                  alt={person.name}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-cover"
-                />
-              {:else}
-                <div class="flex h-full w-full items-center justify-center text-base font-semibold text-[#5eead4]">
-                  {person.name.slice(0, 1).toUpperCase()}
+    </div>
+  </div>
+
+  {#if loading && isOtherUser && !profileView}
+    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {#each [1, 2, 3, 4] as s (s)}
+        <div class="h-44 animate-pulse rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.05]"></div>
+      {/each}
+    </div>
+  {:else}
+    <!-- 1. Top Artists of the Month (Own profile) -->
+    {#if !isOtherUser && topArtists.length > 0}
+      <section class="mb-7">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
+              Bu Ayın En Çok Dinlenen Sanatçıları
+            </h2>
+            <p class="text-[11px] text-[#787d89]">Son 4 haftada en çok dinlediklerin</p>
+          </div>
+          {@render scrollArrows(topArtistsRowEl)}
+        </div>
+        <div
+          bind:this={topArtistsRowEl}
+          onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
+          class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+        >
+          {#each topArtists as artist (artist.id)}
+            <button
+              type="button"
+              onclick={() =>
+                tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
+              class="spox-cv-card group flex w-36 shrink-0 flex-col items-center rounded-2xl bg-[#16181d] p-3 text-center ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05] ring-1 ring-white/[0.07]">
+                {#if artist.imageUrl}
+                  <img
+                    src={cachedCoverUrl(artist.imageUrl)}
+                    alt={artist.name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+                  />
+                {:else}
+                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                    <Icon name="music" size={24} />
+                  </div>
+                {/if}
+              </div>
+              <div class="w-full truncate text-[12.5px] font-medium text-[#eceef2]">{artist.name}</div>
+              <div class="mt-0.5 text-[10.5px] text-[#7d828e]">Sanatçı</div>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    <!-- 2. Top Tracks of the Month (Own profile) -->
+    {#if !isOtherUser && topTracks.length > 0}
+      <section class="mb-7">
+        <div class="mb-3">
+          <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
+            Bu Ayın En Çok Dinlenen Parçaları
+          </h2>
+          <p class="text-[11px] text-[#787d89]">En sık tekrar ettiğin parçalar</p>
+        </div>
+        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+          {#each topTracks as track, idx (track.id + ":" + idx)}
+            {@const active = spotifyStore.playback?.track?.uri === track.uri}
+            {@const liked = spotifyStore.isTrackLiked(track.id)}
+            <div class="spox-cv-row group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.05]">
+              <button
+                type="button"
+                onclick={() => void spotifyStore.playTrack(track)}
+                class="flex min-w-0 flex-1 items-center gap-3 text-left"
+              >
+                <span class="w-5 text-right text-xs tabular-nums text-[#6d727e]">{idx + 1}</span>
+                {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                  {#if track.albumImageUrl}
+                    <img
+                      src={cachedCoverUrl(track.albumImageUrl)}
+                      alt={track.albumName}
+                      loading="lazy"
+                      decoding="async"
+                      class="h-9 w-9 shrink-0 rounded-lg object-cover"
+                    />
+                  {:else}
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                      <Icon name="music" size={14} />
+                    </div>
+                  {/if}
+                {/if}
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                    {track.name}
+                  </div>
+                  <div class="truncate text-[11.5px] text-[#7d828e]">{track.artists.join(", ")}</div>
                 </div>
-              {/if}
+              </button>
+              <span class="hidden max-w-44 truncate text-xs text-[#787d89] md:inline">
+                {track.albumName}
+              </span>
+              <div class="flex shrink-0 items-center gap-1">
+                <AddToPlaylistMenu
+                  {track}
+                  position="up"
+                  triggerClass="opacity-0 group-hover:opacity-100"
+                />
+                <button
+                  type="button"
+                  onclick={() => void spotifyStore.toggleLikeTrack(track)}
+                  class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
+                    ? 'text-[#38d9e8]'
+                    : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
+                  title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                  aria-label="Beğen"
+                >
+                  <Icon name={liked ? "heart-filled" : "heart"} size={14} />
+                </button>
+              </div>
+              <span class="w-10 text-right text-xs tabular-nums text-[#6d727e]">
+                {formatDuration(track.durationMs)}
+              </span>
             </div>
-            <div class="w-full truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
-            <div class="text-[10.5px] text-[#7d828e]">Takipçi</div>
-          </button>
-        {/each}
-      </div>
-    </section>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    <!-- 3. Herkese Açık Çalma Listeleri -->
+    {#if displayPublicPlaylists.length > 0}
+      <section bind:this={playlistsSectionEl} class="mb-7">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
+              Herkese Açık Çalma Listeleri
+            </h2>
+            <p class="text-[11px] text-[#787d89]">{displayPublicPlaylists.length} çalma listesi</p>
+          </div>
+          {@render scrollArrows(publicPlaylistsRowEl)}
+        </div>
+        <div
+          bind:this={publicPlaylistsRowEl}
+          onwheel={(e) => handleRowWheel(e, publicPlaylistsRowEl)}
+          class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+        >
+          {#each displayPublicPlaylists as pl (pl.id)}
+            <div
+              role="button"
+              tabindex="0"
+              onclick={() => tabsStore.openPlaylistTab(pl)}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  tabsStore.openPlaylistTab(pl);
+                }
+              }}
+              class="spox-cv-card group flex w-44 shrink-0 cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-full w-full"
+                  roundedClass="rounded-xl"
+                  iconSize={22}
+                />
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void spotifyStore.playContext(pl.uri, false);
+                  }}
+                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  title="Listeyi çal"
+                  aria-label="{pl.name} listesini çal"
+                >
+                  <Icon name="play" size={15} />
+                </button>
+              </div>
+              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
+                {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.description || pl.ownerName)}
+              </div>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    <!-- 4. Takip Edilenler (Kullanıcı Hesapları & Sanatçılar) -->
+    {#if displayFollowing.length > 0}
+      <section bind:this={followingSectionEl} class="mb-7">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
+                Takip Edilenler ({profileView?.followingCount ?? displayFollowing.length})
+              </h2>
+              <p class="text-[11px] text-[#787d89]">
+                {followingUsersCount > 0
+                  ? `${followingUsersCount} kullanıcı • ${followingArtistsCount} sanatçı`
+                  : `${followingArtistsCount} sanatçı`}
+              </p>
+            </div>
+
+            {#if followingUsersCount > 0 && followingArtistsCount > 0}
+              <div class="flex gap-1 rounded-xl bg-[#111214] p-1 ring-1 ring-white/[0.05]">
+                {#each [
+                  { id: "all", label: `Tümü (${displayFollowing.length})` },
+                  { id: "users", label: `Kullanıcılar (${followingUsersCount})` },
+                  { id: "artists", label: `Sanatçılar (${followingArtistsCount})` },
+                ] as tab (tab.id)}
+                  {@const activeTab = followingFilter === tab.id}
+                  <button
+                    type="button"
+                    onclick={() => (followingFilter = tab.id as "all" | "users" | "artists")}
+                    class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {activeTab
+                      ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+                      : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                  >
+                    {tab.label}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <div class="flex items-center gap-2">
+            {#if filteredFollowing.length > 5}
+              <button
+                type="button"
+                onclick={() => (expandFollowing = !expandFollowing)}
+                class="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
+              >
+                {expandFollowing ? "Yatay Görünüm" : "Tümünü Gör"}
+              </button>
+            {/if}
+            {#if !expandFollowing}
+              {@render scrollArrows(followingRowEl)}
+            {/if}
+          </div>
+        </div>
+
+        {#if expandFollowing}
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {#each filteredFollowing as person (person.uri)}
+              {@render accountCard(person, person.isArtist ? "Sanatçı" : "Kullanıcı", true)}
+            {/each}
+          </div>
+        {:else}
+          <div
+            bind:this={followingRowEl}
+            onwheel={(e) => handleRowWheel(e, followingRowEl)}
+            class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1 pt-0.5"
+          >
+            {#each filteredFollowing as person (person.uri)}
+              {@render accountCard(person, person.isArtist ? "Sanatçı" : "Kullanıcı", false)}
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+
+    <!-- 5. Takipçiler (Kullanıcı Hesapları) -->
+    {#if displayFollowers.length > 0}
+      <section bind:this={followersSectionEl}>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
+              Takipçiler ({profileView?.followersCount ?? displayFollowers.length})
+            </h2>
+            <p class="text-[11px] text-[#787d89]">Profili takip eden kullanıcı hesapları</p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            {#if displayFollowers.length > 5}
+              <button
+                type="button"
+                onclick={() => (expandFollowers = !expandFollowers)}
+                class="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
+              >
+                {expandFollowers ? "Yatay Görünüm" : "Tümünü Gör"}
+              </button>
+            {/if}
+            {#if !expandFollowers}
+              {@render scrollArrows(followersRowEl)}
+            {/if}
+          </div>
+        </div>
+
+        {#if expandFollowers}
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {#each displayFollowers as person (person.uri)}
+              {@render accountCard(person, "Takipçi", true)}
+            {/each}
+          </div>
+        {:else}
+          <div
+            bind:this={followersRowEl}
+            onwheel={(e) => handleRowWheel(e, followersRowEl)}
+            class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1 pt-0.5"
+          >
+            {#each displayFollowers as person (person.uri)}
+              {@render accountCard(person, "Takipçi", false)}
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </div>

@@ -804,6 +804,148 @@ pub fn trim_process_memory() -> u32 {
 }
 
 #[cfg(target_os = "windows")]
+pub fn get_autostart_enabled() -> bool {
+    use std::ffi::c_void;
+
+    const HKEY_CURRENT_USER: *mut c_void = 0x8000_0001usize as *mut c_void;
+    const KEY_READ: u32 = 0x0002_0019;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            hKey: *mut c_void,
+            lpSubKey: *const u16,
+            ulOptions: u32,
+            samDesired: u32,
+            phkResult: *mut *mut c_void,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hKey: *mut c_void,
+            lpValueName: *const u16,
+            lpReserved: *mut u32,
+            lpType: *mut u32,
+            lpData: *mut u8,
+            lpcbData: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hKey: *mut c_void) -> i32;
+    }
+
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0"
+        .encode_utf16()
+        .collect();
+    let value_name: Vec<u16> = "Spox\0".encode_utf16().collect();
+
+    unsafe {
+        let mut hkey: *mut c_void = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+            return false;
+        }
+        let mut data_len: u32 = 0;
+        let status = RegQueryValueExW(
+            hkey,
+            value_name.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut data_len,
+        );
+        RegCloseKey(hkey);
+        status == 0 && data_len > 2
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    use std::ffi::c_void;
+
+    const HKEY_CURRENT_USER: *mut c_void = 0x8000_0001usize as *mut c_void;
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const REG_SZ: u32 = 1;
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            hKey: *mut c_void,
+            lpSubKey: *const u16,
+            ulOptions: u32,
+            samDesired: u32,
+            phkResult: *mut *mut c_void,
+        ) -> i32;
+        fn RegSetValueExW(
+            hKey: *mut c_void,
+            lpValueName: *const u16,
+            Reserved: u32,
+            dwType: u32,
+            lpData: *const u8,
+            cbData: u32,
+        ) -> i32;
+        fn RegDeleteValueW(hKey: *mut c_void, lpValueName: *const u16) -> i32;
+        fn RegCloseKey(hKey: *mut c_void) -> i32;
+    }
+
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0"
+        .encode_utf16()
+        .collect();
+    let value_name: Vec<u16> = "Spox\0".encode_utf16().collect();
+
+    unsafe {
+        let mut hkey: *mut c_void = std::ptr::null_mut();
+        let open_rc = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        );
+        if open_rc != 0 {
+            return Err(format!("Başlangıç kayıt anahtarı açılamadı (kod: {open_rc})"));
+        }
+
+        let res = if enabled {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Uygulama yolu okunamadı: {e}"))?;
+            let cmd = format!("\"{}\"", exe.display());
+            let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
+            let byte_len = (wide.len() * 2) as u32;
+            let rc = RegSetValueExW(
+                hkey,
+                value_name.as_ptr(),
+                0,
+                REG_SZ,
+                wide.as_ptr() as *const u8,
+                byte_len,
+            );
+            if rc == 0 {
+                Ok(true)
+            } else {
+                Err(format!("Başlangıç kaydı yazılamadı (kod: {rc})"))
+            }
+        } else {
+            let rc = RegDeleteValueW(hkey, value_name.as_ptr());
+            if rc == 0 || rc == ERROR_FILE_NOT_FOUND {
+                Ok(false)
+            } else {
+                Err(format!("Başlangıç kaydı silinemedi (kod: {rc})"))
+            }
+        };
+
+        RegCloseKey(hkey);
+        res
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn get_autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_autostart_enabled(_enabled: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(target_os = "windows")]
 fn set_windows_smtc_app_name(name: &str) {
     #[link(name = "shell32")]
     unsafe extern "system" {
