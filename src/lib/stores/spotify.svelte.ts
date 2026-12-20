@@ -4,10 +4,12 @@ import {
   addTrackToPlaylist,
   clearCache,
   createPlaylist,
+  downloadTracks,
   getAuthStatus,
   getCacheStats,
   getCurrentUser,
   getDevices,
+  getDownloadsState,
   getLikedTrackIds,
   getLikedTracks,
   getLocalEngineStatus,
@@ -84,6 +86,8 @@ class SpotifyStore {
   likedLoaded = $state(false);
   likedLoadedWithEngine = $state(false);
   likedIds = $state<Record<string, boolean>>({});
+  downloadedIds = $state<Record<string, boolean>>({});
+  downloadingIds = $state<Record<string, boolean>>({});
 
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
@@ -317,6 +321,52 @@ class SpotifyStore {
     return Boolean(this.likedIds[trackId]);
   }
 
+  isTrackDownloaded(trackId: string): boolean {
+    return Boolean(this.downloadedIds[trackId]);
+  }
+
+  isTrackDownloading(trackId: string): boolean {
+    return Boolean(this.downloadingIds[trackId]);
+  }
+
+  async refreshDownloadedIds() {
+    try {
+      const st = await getDownloadsState();
+      const map: Record<string, boolean> = {};
+      for (const item of st.items) {
+        map[item.track.id] = true;
+      }
+      this.downloadedIds = map;
+    } catch {
+      // ignore
+    }
+  }
+
+  async downloadTrack(track: TrackItem) {
+    if (this.downloadingIds[track.id]) return;
+    this.downloadingIds = { ...this.downloadingIds, [track.id]: true };
+    this.showToast(`"${track.name}" indiriliyor...`);
+    try {
+      const count = await downloadTracks(
+        [track],
+        appState.downloadIncludeLyrics,
+        appState.downloadIncludeCovers
+      );
+      if (count > 0) {
+        this.downloadedIds = { ...this.downloadedIds, [track.id]: true };
+        this.showToast(`"${track.name}" indirildi`);
+      } else {
+        this.showToast(`"${track.name}" indirilemedi (yerel motor aktif olmalı)`);
+      }
+    } catch (e) {
+      this.showToast(`İndirme hatası: ${String(e)}`);
+    } finally {
+      const next = { ...this.downloadingIds };
+      delete next[track.id];
+      this.downloadingIds = next;
+    }
+  }
+
   private syncVolumeState(volumePercent: number | null | undefined) {
     if (typeof volumePercent !== "number") return;
     const clamped = Math.max(0, Math.min(100, Math.round(volumePercent)));
@@ -444,6 +494,7 @@ class SpotifyStore {
         if (this.audioEngineMode === "web-sdk") {
           void this.ensureWebSdkReady();
         }
+        void this.refreshDownloadedIds();
         await this.loadAuthenticatedData(false);
       }
     } catch (err) {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cachedCoverUrl, downloadTracks, type TrackItem } from "../ipc/commands";
+  import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
@@ -210,7 +210,7 @@
     {/if}
 
     <div
-      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_5.5rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_5.5rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
+      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
     >
       <button type="button" onclick={() => toggleSort("index")} class="text-center hover:text-[#eceef2]">
         #
@@ -243,6 +243,8 @@
             {@const absoluteIndex = startIndex + idx}
             {@const isCurrent = spotifyStore.playback?.track?.uri === track.uri}
             {@const liked = spotifyStore.isTrackLiked(track.id)}
+            {@const downloaded = spotifyStore.isTrackDownloaded(track.id)}
+            {@const downloading = spotifyStore.isTrackDownloading(track.id)}
             <div
               role="row"
               tabindex="0"
@@ -262,7 +264,7 @@
                 openMenu(track, e.clientX, e.clientY);
               }}
               style="height: {rowHeight}px;"
-              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_5.5rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_5.5rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
+              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
                 : ''}"
             >
@@ -370,6 +372,28 @@
               </div>
 
               <div class="flex items-center justify-end gap-1">
+                <button
+                  type="button"
+                  disabled={downloading}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void spotifyStore.downloadTrack(track);
+                  }}
+                  class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity disabled:opacity-60 {downloaded
+                    ? 'text-[#38d9e8] opacity-100'
+                    : downloading
+                      ? 'animate-pulse text-[#5eead4] opacity-100'
+                      : 'text-[#7c818d] opacity-0 hover:bg-white/[0.08] hover:text-white group-hover:opacity-100'}"
+                  title={downloaded
+                    ? "Önbelleğe indirildi (düşük güç)"
+                    : downloading
+                      ? "İndiriliyor..."
+                      : "İndir (Önbelleğe Al)"}
+                  aria-label="İndir"
+                >
+                  <Icon name={downloaded ? "check" : "download"} size={13} />
+                </button>
+
                 <button
                   type="button"
                   onclick={(e) => {
@@ -543,14 +567,7 @@
         onclick={() => {
           const t = activeMenuTrack;
           closeMenu();
-          spotifyStore.showToast(`"${t.name}" önbelleğe indiriliyor...`);
-          void downloadTracks(
-            [t],
-            appState.downloadIncludeLyrics,
-            appState.downloadIncludeCovers
-          ).then((count) => {
-            if (count > 0) spotifyStore.showToast(`"${t.name}" indirildi`);
-          });
+          void spotifyStore.downloadTrack(t);
         }}
         class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
       >

@@ -60,6 +60,9 @@
       items: stateData.items.filter((i) => i.track.id !== trackId),
     };
     await removeDownloadedTrack(trackId);
+    const next = { ...spotifyStore.downloadedIds };
+    delete next[trackId];
+    spotifyStore.downloadedIds = next;
     spotifyStore.showToast("İndirilenlerden kaldırıldı");
   }
 
@@ -69,6 +72,7 @@
     try {
       await clearAllDownloads();
       stateData = { ...stateData, items: [], totalBytes: 0 };
+      spotifyStore.downloadedIds = {};
       spotifyStore.showToast("Tüm indirilen ses önbelleği temizlendi");
     } finally {
       busyClear = false;
