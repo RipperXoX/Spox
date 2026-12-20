@@ -483,6 +483,7 @@
       isOffline = false;
       spotifyStore.showToast("İnternet bağlantısı geri geldi");
       if (spotifyStore.isAuthenticated) {
+        void spotifyStore.loadAuthenticatedData(false);
         void spotifyStore.refreshPlayback();
       }
     };
@@ -981,8 +982,15 @@
         style={mainAmbientStyle}
       >
         {#if isOffline}
-          <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 ring-1 ring-amber-400/20">
-            <span>İnternet bağlantısı yok — bağlantı geri geldiğinde Spox otomatik yenilenecek.</span>
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 ring-1 ring-amber-400/20">
+            <span>Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.</span>
+            <button
+              type="button"
+              onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+              class="shrink-0 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/30"
+            >
+              İndirilenleri Aç
+            </button>
           </div>
         {/if}
 
@@ -1230,7 +1238,15 @@
                 </button>
                 <button
                   type="button"
-                  onclick={() => void spotifyStore.downloadTrackList(spotifyStore.playlistTracks[pid] ?? [])}
+                  onclick={() =>
+                    void spotifyStore.downloadTrackList(spotifyStore.playlistTracks[pid] ?? [], {
+                      id: pid,
+                      uri: tabsStore.activeTab?.playlistUri ?? `spotify:playlist:${pid}`,
+                      name: plSummary?.name || tabsStore.activeTab?.title || "Çalma Listesi",
+                      ownerName: plSummary?.ownerName ?? tabsStore.activeTab?.subtitle ?? "",
+                      imageUrl: plSummary?.imageUrl ?? null,
+                      mosaicUrls: plSummary?.mosaicUrls,
+                    })}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                   title="Listedeki parçaları şifreli yerel önbelleğe indir (düşük güç tüketimi)"
                 >

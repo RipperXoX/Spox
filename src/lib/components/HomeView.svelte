@@ -27,7 +27,17 @@
   let { health, onCreatePlaylist }: Props = $props();
 
   let topRowEl = $state<HTMLDivElement | null>(null);
+  let recentRowEl = $state<HTMLDivElement | null>(null);
   let artistRowEl = $state<HTMLDivElement | null>(null);
+
+  function formatAgo(ts: number): string {
+    const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return "Az önce";
+    if (diffMin < 60) return `${diffMin} dk önce`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} sa önce`;
+    return `${Math.floor(diffHr / 24)} gün önce`;
+  }
   let allRowEl = $state<HTMLDivElement | null>(null);
 
   let topArtists = $state<ArtistSummary[]>(memHomeTopArtists);
@@ -272,6 +282,77 @@
               {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.ownerName || "Çalma Listesi")}
             </div>
           </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <!-- 1.5. Son Çalınanlar (Recently Played Tracks — Instant & Offline-ready) -->
+  {#if spotifyStore.recentTracks.length > 0}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">Son Çalınanlar</h2>
+          <p class="text-[11px] text-[#787d89]">En son dinlediğin parçalar</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            onclick={() => scrollRow(recentRowEl, -1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sola kaydır"
+          >
+            <Icon name="chevron-left" size={14} />
+          </button>
+          <button
+            type="button"
+            onclick={() => scrollRow(recentRowEl, 1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sağa kaydır"
+          >
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        bind:this={recentRowEl}
+        onwheel={(e) => handleRowWheel(e, recentRowEl)}
+        class="no-scrollbar spox-scroll-x-mask flex gap-3 overflow-x-auto scroll-smooth pr-6 pb-1"
+      >
+        {#each spotifyStore.recentTracks.slice(0, 16) as entry (entry.track.id + ":" + entry.playedAt)}
+          {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
+          <button
+            type="button"
+            onclick={() => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined)}
+            class="group flex w-36 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.035] p-2.5 text-left ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11] sm:w-40"
+          >
+            <div class="relative mb-2 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
+              {#if entry.track.albumImageUrl}
+                <img
+                  src={cachedCoverUrl(entry.track.albumImageUrl)}
+                  alt={entry.track.albumName}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+              {:else}
+                <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <Icon name="music" size={22} />
+                </div>
+              {/if}
+              <span class="absolute right-2 bottom-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
+                <Icon name="play" size={13} />
+              </span>
+            </div>
+            <div class="w-full truncate text-[12.5px] font-medium {isCur ? 'text-[#5eead4]' : 'text-[#eceef2]'}">
+              {entry.track.name}
+            </div>
+            <div class="mt-0.5 flex w-full items-center justify-between gap-1 text-[11px] text-[#7d828e]">
+              <span class="truncate">{entry.track.artists.join(", ")}</span>
+              <span class="shrink-0 text-[10px] text-[#656a75]">{formatAgo(entry.playedAt)}</span>
+            </div>
+          </button>
         {/each}
       </div>
     </section>

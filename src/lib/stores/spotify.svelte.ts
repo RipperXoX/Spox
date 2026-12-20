@@ -55,6 +55,55 @@ import { webSdkEngine } from "../audio/webSdk";
 
 export type AudioEngineMode = "native" | "web-sdk";
 
+export interface RecentTrackEntry {
+  track: TrackItem;
+  contextUri?: string | null;
+  playedAt: number;
+}
+
+export interface DownloadedPlaylistSnapshot {
+  id: string;
+  uri: string;
+  name: string;
+  ownerName: string;
+  imageUrl: string | null;
+  mosaicUrls?: string[];
+  trackIds: string[];
+  updatedAt: number;
+}
+
+interface SavedLastPlayback {
+  track: TrackItem;
+  contextUri: string | null;
+  progressMs: number;
+  savedAt: number;
+}
+
+const RECENT_TRACKS_KEY = "spox:recent-tracks:v1";
+const LAST_PLAYBACK_KEY = "spox:last-playback:v1";
+const CACHED_USER_KEY = "spox:cached-user:v1";
+const CACHED_PLAYLISTS_KEY = "spox:cached-playlists:v1";
+const DOWNLOADED_PLAYLISTS_KEY = "spox:downloaded-playlists:v1";
+
+function safeLoadJson<T>(key: string, fallback: T): T {
+  if (typeof localStorage === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeSaveJson(key: string, value: unknown) {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 interface PlaylistPageMeta {
   total: number;
   hasMore: boolean;
@@ -88,6 +137,13 @@ class SpotifyStore {
   likedIds = $state<Record<string, boolean>>({});
   downloadedIds = $state<Record<string, boolean>>({});
   downloadingIds = $state<Record<string, boolean>>({});
+  recentTracks = $state<RecentTrackEntry[]>(safeLoadJson<RecentTrackEntry[]>(RECENT_TRACKS_KEY, []));
+  downloadedPlaylists = $state<Record<string, DownloadedPlaylistSnapshot>>(
+    safeLoadJson<Record<string, DownloadedPlaylistSnapshot>>(DOWNLOADED_PLAYLISTS_KEY, {})
+  );
+  private restoredFromDisk = false;
+  private lastRecordedTrackUri: string | null = null;
+  private lastSavedPlaybackAt = 0;
 
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
@@ -283,10 +339,14 @@ class SpotifyStore {
           if (this.audioEngineMode !== "web-sdk") return;
           if (pb) {
             this.webSdkError = null;
+            this.restoredFromDisk = false;
             const inSeekGuard = performance.now() < this.seekGuardUntil;
             this.playback = inSeekGuard && this.playback
               ? { ...pb, progressMs: this.playback.progressMs }
               : pb;
+            if (pb.track) {
+              this.recordTrackActivity(pb.track, this.lastContextUri, this.playback.progressMs);
+            }
           }
           this.webSdkQueue = nextQueue;
         },
@@ -367,7 +427,67 @@ class SpotifyStore {
     }
   }
 
-  async downloadTrackList(tracks: TrackItem[]) {
+  private persistLastPlayback(track: TrackItem, progressMs: number, force = false) {
+    const now = Date.now();
+    if (!force && now - this.lastSavedPlaybackAt < 3000) return;
+    this.lastSavedPlaybackAt = now;
+    const payload: SavedLastPlayback = {
+      track,
+      contextUri: this.lastContextUri,
+      progressMs: Math.max(0, Math.round(progressMs)),
+      savedAt: now,
+    };
+    safeSaveJson(LAST_PLAYBACK_KEY, payload);
+  }
+
+  recordTrackActivity(track: TrackItem, contextUri?: string | null, progressMs = 0) {
+    const isNewTrack = this.lastRecordedTrackUri !== track.uri;
+    if (isNewTrack) {
+      this.lastRecordedTrackUri = track.uri;
+      const filtered = this.recentTracks.filter(
+        (entry) => entry.track.id !== track.id && entry.track.uri !== track.uri
+      );
+      const next: RecentTrackEntry[] = [
+        { track, contextUri: contextUri ?? this.lastContextUri, playedAt: Date.now() },
+        ...filtered,
+      ].slice(0, 50);
+      this.recentTracks = next;
+      safeSaveJson(RECENT_TRACKS_KEY, next);
+    }
+    this.persistLastPlayback(track, progressMs, isNewTrack);
+  }
+
+  private restoreLastPlaybackIfEmpty() {
+    if (this.playback?.track) return;
+    const saved = safeLoadJson<SavedLastPlayback | null>(LAST_PLAYBACK_KEY, null);
+    if (!saved?.track) return;
+    this.lastContextUri = saved.contextUri ?? null;
+    this.restoredFromDisk = true;
+    this.playback = {
+      isPlaying: false,
+      progressMs: Math.min(saved.progressMs ?? 0, saved.track.durationMs || saved.progressMs || 0),
+      device: {
+        id: this.audioEngineMode === "web-sdk" ? "spox-web-restored" : "local-spox",
+        name: this.audioEngineMode === "web-sdk" ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
+        deviceType: "Computer",
+        isActive: false,
+        volumePercent: this.muted ? 0 : this.lastVolume,
+      },
+      track: saved.track,
+    };
+  }
+
+  async downloadTrackList(
+    tracks: TrackItem[],
+    playlistInfo?: {
+      id: string;
+      uri: string;
+      name: string;
+      ownerName?: string;
+      imageUrl?: string | null;
+      mosaicUrls?: string[];
+    }
+  ) {
     if (tracks.length === 0) {
       this.showToast("İndirilecek parça yok");
       return;
@@ -380,6 +500,21 @@ class SpotifyStore {
         appState.downloadIncludeCovers
       );
       await this.refreshDownloadedIds();
+      if (playlistInfo && count > 0) {
+        const snapshot: DownloadedPlaylistSnapshot = {
+          id: playlistInfo.id,
+          uri: playlistInfo.uri,
+          name: playlistInfo.name,
+          ownerName: playlistInfo.ownerName ?? "",
+          imageUrl: playlistInfo.imageUrl ?? null,
+          mosaicUrls: playlistInfo.mosaicUrls,
+          trackIds: tracks.map((t) => t.id),
+          updatedAt: Date.now(),
+        };
+        const next = { ...this.downloadedPlaylists, [playlistInfo.id]: snapshot };
+        this.downloadedPlaylists = next;
+        safeSaveJson(DOWNLOADED_PLAYLISTS_KEY, next);
+      }
       this.showToast(`${count} / ${tracks.length} parça indirildi (İndirilenler)`);
     } catch (e) {
       this.showToast(`İndirme hatası: ${String(e)}`);
@@ -456,6 +591,7 @@ class SpotifyStore {
           : payload.status.positionMs;
 
       if (localTrack) {
+        this.restoredFromDisk = false;
         this.playback = {
           isPlaying: payload.status.isPlaying,
           progressMs: resolvedPos,
@@ -468,16 +604,20 @@ class SpotifyStore {
           },
           track: localTrack,
         };
+        this.recordTrackActivity(localTrack, this.lastContextUri, resolvedPos);
       } else if (
         payload.eventType === "playback_stopped" ||
         payload.eventType === "engine_stopped"
       ) {
-        if (this.playback?.device?.id === "local-spox") {
+        if (this.playback?.device?.id === "local-spox" && !this.restoredFromDisk) {
           this.playback = null;
         }
       } else if (this.playback?.device?.id === "local-spox") {
         this.playback.isPlaying = payload.status.isPlaying;
         this.playback.progressMs = resolvedPos;
+        if (this.playback.track) {
+          this.persistLastPlayback(this.playback.track, resolvedPos, false);
+        }
       }
     });
   }
@@ -502,19 +642,31 @@ class SpotifyStore {
       await this.ensureLocalPlayerListener();
 
       if (status.authenticated) {
-        if (!engine.running) {
-          await this.startLocalAudio();
+        const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
+        // Hydrate cached user, playlists, and last played track immediately (0ms, works offline!).
+        if (!this.user) {
+          this.user = safeLoadJson<SpotifyUser | null>(CACHED_USER_KEY, null);
         }
-        const savedVol = this.muted ? 0 : this.lastVolume;
-        void setVolume(savedVol).catch(() => {});
-        if (this.localEngine) {
-          this.localEngine.volumePercent = savedVol;
+        if (this.playlists.length === 0) {
+          this.playlists = safeLoadJson<PlaylistSummary[]>(CACHED_PLAYLISTS_KEY, []);
         }
-        if (this.audioEngineMode === "web-sdk") {
-          void this.ensureWebSdkReady();
-        }
+        this.restoreLastPlaybackIfEmpty();
         void this.refreshDownloadedIds();
-        await this.loadAuthenticatedData(false);
+
+        if (!isOfflineNow) {
+          if (!engine.running) {
+            await this.startLocalAudio();
+          }
+          const savedVol = this.muted ? 0 : this.lastVolume;
+          void setVolume(savedVol).catch(() => {});
+          if (this.localEngine) {
+            this.localEngine.volumePercent = savedVol;
+          }
+          if (this.audioEngineMode === "web-sdk") {
+            void this.ensureWebSdkReady();
+          }
+          await this.loadAuthenticatedData(false);
+        }
       }
     } catch (err) {
       this.errorMessage = String(err);
@@ -637,33 +789,49 @@ class SpotifyStore {
   async loadAuthenticatedData(forceRefresh = false) {
     const epoch = this.sessionEpoch;
     this.errorMessage = null;
+    const offline = typeof navigator !== "undefined" && !navigator.onLine;
     try {
       const user = await getCurrentUser(forceRefresh);
       if (epoch !== this.sessionEpoch) return;
       this.user = user;
+      safeSaveJson(CACHED_USER_KEY, user);
     } catch (err) {
       if (epoch !== this.sessionEpoch) return;
-      this.errorMessage = String(err);
+      if (!this.user) {
+        this.user = safeLoadJson<SpotifyUser | null>(CACHED_USER_KEY, null);
+      }
+      if (!offline && !this.user) {
+        this.errorMessage = String(err);
+      }
     }
 
     try {
       const playlists = await getUserPlaylists(100, 0, forceRefresh);
       if (epoch !== this.sessionEpoch) return;
       this.playlists = playlists;
-      if (this.playlists.length > 0) {
+      if (playlists.length > 0) {
+        safeSaveJson(CACHED_PLAYLISTS_KEY, playlists);
         this.errorMessage = null;
       }
     } catch (err) {
       if (epoch !== this.sessionEpoch) return;
-      this.errorMessage = String(err);
+      if (this.playlists.length === 0) {
+        this.playlists = safeLoadJson<PlaylistSummary[]>(CACHED_PLAYLISTS_KEY, []);
+      }
+      if (!offline && this.playlists.length === 0) {
+        this.errorMessage = String(err);
+      }
     }
 
     const remotePlayback = await getPlaybackState().catch(() => null);
     if (epoch !== this.sessionEpoch) return;
-    if (remotePlayback) {
+    if (remotePlayback?.track) {
+      this.restoredFromDisk = false;
       this.playback = remotePlayback;
       this.syncVolumeState(remotePlayback.device?.volumePercent);
+      this.recordTrackActivity(remotePlayback.track, this.lastContextUri, remotePlayback.progressMs);
     } else if (this.localEngine?.currentTrack) {
+      this.restoredFromDisk = false;
       this.playback = {
         isPlaying: this.localEngine.isPlaying,
         progressMs: this.localEngine.positionMs,
@@ -677,6 +845,13 @@ class SpotifyStore {
         track: this.localEngine.currentTrack,
       };
       this.syncVolumeState(this.localEngine.volumePercent);
+      this.recordTrackActivity(
+        this.localEngine.currentTrack,
+        this.lastContextUri,
+        this.localEngine.positionMs
+      );
+    } else {
+      this.restoreLastPlaybackIfEmpty();
     }
 
     this.devices = await getDevices().catch(() => this.devices);
@@ -793,19 +968,48 @@ class SpotifyStore {
       this.cacheStats = await getCacheStats().catch(() => this.cacheStats);
     } catch (err) {
       if (epoch !== this.sessionEpoch) return;
-      if (!this.playlistTracks[playlistId]) {
-        this.playlistTracks = { ...this.playlistTracks, [playlistId]: [] };
+      // Offline fallback: if this playlist has downloaded tracks, load them from local SQLite downloads!
+      const snap = this.downloadedPlaylists[playlistId];
+      let offlineTracks: TrackItem[] = [];
+      if (snap && snap.trackIds.length > 0) {
+        try {
+          const dl = await getDownloadsState();
+          const byId = new Map(dl.items.map((i) => [i.track.id, i.track]));
+          offlineTracks = snap.trackIds
+            .map((id) => byId.get(id))
+            .filter((t): t is TrackItem => Boolean(t));
+        } catch {
+          // ignore
+        }
+      }
+      if (offlineTracks.length > 0) {
+        this.playlistTracks = { ...this.playlistTracks, [playlistId]: offlineTracks };
+        this.playlistMeta = {
+          ...this.playlistMeta,
+          [playlistId]: {
+            total: offlineTracks.length,
+            hasMore: false,
+            loadingMore: false,
+          },
+        };
+      } else {
+        if (!this.playlistTracks[playlistId]) {
+          this.playlistTracks = { ...this.playlistTracks, [playlistId]: [] };
+        }
+        const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
+        if (!isOfflineNow) {
+          this.errorMessage = String(err);
+        }
+        this.playlistMeta = {
+          ...this.playlistMeta,
+          [playlistId]: {
+            total: prevMeta?.total ?? 0,
+            hasMore: prevMeta?.hasMore ?? false,
+            loadingMore: false,
+          },
+        };
       }
       this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
-      this.errorMessage = String(err);
-      this.playlistMeta = {
-        ...this.playlistMeta,
-        [playlistId]: {
-          total: prevMeta?.total ?? 0,
-          hasMore: prevMeta?.hasMore ?? false,
-          loadingMore: false,
-        },
-      };
     }
   }
 
@@ -903,8 +1107,10 @@ class SpotifyStore {
 
   async playTrack(track: TrackItem, contextUri?: string) {
     this.errorMessage = null;
+    this.restoredFromDisk = false;
     this.lastContextUri = contextUri ?? null;
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
+    this.recordTrackActivity(track, contextUri, 0);
     const activeDev = this.playback?.device ?? null;
     const isRemoteDevice = Boolean(
       activeDev?.id &&
@@ -988,8 +1194,26 @@ class SpotifyStore {
     }
   }
 
+  private async resumeRestoredTrack(): Promise<boolean> {
+    if (!this.restoredFromDisk || !this.playback?.track) return false;
+    const savedTrack = this.playback.track;
+    const savedPos = this.playback.progressMs;
+    const savedCtx = this.lastContextUri ?? undefined;
+    this.restoredFromDisk = false;
+    await this.playTrack(savedTrack, savedCtx);
+    if (savedPos > 2000 && savedPos < Math.max(0, savedTrack.durationMs - 2000)) {
+      setTimeout(() => {
+        if (this.playback?.track?.uri === savedTrack.uri) {
+          void this.seekTo(savedPos);
+        }
+      }, 650);
+    }
+    return true;
+  }
+
   async playExplicit() {
     this.errorMessage = null;
+    if (await this.resumeRestoredTrack()) return;
     const prev = this.playback?.isPlaying;
     if (this.playback) this.playback = { ...this.playback, isPlaying: true };
     try {
@@ -1008,7 +1232,12 @@ class SpotifyStore {
   async pauseExplicit() {
     this.errorMessage = null;
     const prev = this.playback?.isPlaying;
-    if (this.playback) this.playback = { ...this.playback, isPlaying: false };
+    if (this.playback) {
+      this.playback = { ...this.playback, isPlaying: false };
+      if (this.playback.track) {
+        this.persistLastPlayback(this.playback.track, this.playback.progressMs, true);
+      }
+    }
     try {
       if (this.isControllingWebSdk) {
         await webSdkEngine.pause();
@@ -1025,7 +1254,13 @@ class SpotifyStore {
   async togglePlayPause() {
     this.errorMessage = null;
     const wasPlaying = Boolean(this.playback?.isPlaying);
-    if (this.playback) this.playback = { ...this.playback, isPlaying: !wasPlaying };
+    if (!wasPlaying && (await this.resumeRestoredTrack())) return;
+    if (this.playback) {
+      this.playback = { ...this.playback, isPlaying: !wasPlaying };
+      if (wasPlaying && this.playback.track) {
+        this.persistLastPlayback(this.playback.track, this.playback.progressMs, true);
+      }
+    }
     try {
       if (this.isControllingWebSdk) {
         await webSdkEngine.togglePlay();

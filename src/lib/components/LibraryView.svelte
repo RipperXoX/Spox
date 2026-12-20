@@ -19,7 +19,7 @@
 
   let { onCreatePlaylist }: Props = $props();
 
-  type FilterTab = "all" | "playlists" | "downloads" | "artists";
+  type FilterTab = "all" | "playlists" | "downloads" | "recent" | "artists";
   let activeFilter = $state<FilterTab>("all");
   let searchQuery = $state("");
   let downloadsState = $state<DownloadsState | null>(null);
@@ -60,6 +60,26 @@
     if (!q) return followedArtists;
     return followedArtists.filter((a) => a.name.toLowerCase().includes(q));
   });
+
+  const filteredRecent = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return spotifyStore.recentTracks;
+    return spotifyStore.recentTracks.filter(
+      (r) =>
+        r.track.name.toLowerCase().includes(q) ||
+        r.track.artists.some((a) => a.toLowerCase().includes(q)) ||
+        r.track.albumName.toLowerCase().includes(q)
+    );
+  });
+
+  function formatAgo(ts: number): string {
+    const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return "Az önce";
+    if (diffMin < 60) return `${diffMin} dk önce`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} sa önce`;
+    return `${Math.floor(diffHr / 24)} gün önce`;
+  }
 
   function formatMb(bytes: number): string {
     if (bytes <= 0) return "0 MB";
@@ -228,6 +248,7 @@
       { id: "all", label: "Tümü" },
       { id: "playlists", label: `Çalma Listeleri (${spotifyStore.playlists.length})` },
       { id: "downloads", label: `İndirilenler (${downloadsState?.items.length ?? 0})` },
+      { id: "recent", label: `Son Çalınanlar (${spotifyStore.recentTracks.length})` },
       { id: "artists", label: `Sanatçılar (${followedArtists.length})` },
     ] as tab (tab.id)}
       {@const active = activeFilter === tab.id}
@@ -365,6 +386,61 @@
               </div>
               <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
                 {formatMb(item.fileSizeBytes)}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <!-- Recent Tracks Section -->
+  {#if activeFilter === "recent"}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          Son Çalınan Parçalar ({filteredRecent.length})
+        </h2>
+      </div>
+
+      {#if filteredRecent.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          {normalizedQuery ? "Aramanla eşleşen son çalınan parça yok." : "Henüz çalınan parça kaydı yok."}
+        </div>
+      {:else}
+        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+          {#each filteredRecent as entry (entry.track.id + ":" + entry.playedAt)}
+            {@const active = spotifyStore.playback?.track?.uri === entry.track.uri}
+            <button
+              type="button"
+              onclick={() => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined)}
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+            >
+              {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                {#if entry.track.albumImageUrl}
+                  <img
+                    src={cachedCoverUrl(entry.track.albumImageUrl)}
+                    alt={entry.track.albumName}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-9 w-9 shrink-0 rounded-lg object-cover"
+                  />
+                {:else}
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                    <Icon name="music" size={14} />
+                  </div>
+                {/if}
+              {/if}
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                  {entry.track.name}
+                </div>
+                <div class="truncate text-[11.5px] text-[#7d828e]">
+                  {entry.track.artists.join(", ")} • {entry.track.albumName}
+                </div>
+              </div>
+              <span class="shrink-0 text-[11px] text-[#787d89]">
+                {formatAgo(entry.playedAt)}
               </span>
             </button>
           {/each}

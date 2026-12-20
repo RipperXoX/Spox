@@ -14,6 +14,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
+  import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
   let stateData = $state<DownloadsState>({ items: [], totalBytes: 0, limitMb: 1024 });
@@ -88,6 +89,17 @@
   const usedPct = $derived.by(() => {
     const cap = Math.max(1, stateData.limitMb * 1024 * 1024);
     return Math.min(100, Math.round((stateData.totalBytes / cap) * 100));
+  });
+
+  const downloadedPlaylistCards = $derived.by(() => {
+    const downloadedSet = new Set(stateData.items.map((i) => i.track.id));
+    return Object.values(spotifyStore.downloadedPlaylists)
+      .map((snap) => ({
+        ...snap,
+        readyCount: snap.trackIds.filter((id) => downloadedSet.has(id)).length,
+      }))
+      .filter((snap) => snap.readyCount > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   });
 
   onMount(() => {
@@ -212,6 +224,47 @@
         ></div>
       </div>
     </div>
+  {/if}
+
+  {#if downloadedPlaylistCards.length > 0}
+    <section class="mb-6">
+      <div class="mb-3">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          İndirilen Çalma Listeleri ({downloadedPlaylistCards.length})
+        </h2>
+        <p class="text-[11px] text-[#787d89]">Çevrimdışı önbelleğe alınmış listelerin</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        {#each downloadedPlaylistCards as pl (pl.id)}
+          <button
+            type="button"
+            onclick={() =>
+              tabsStore.openPlaylistTab({
+                id: pl.id,
+                uri: pl.uri,
+                name: pl.name,
+                ownerName: pl.ownerName,
+              })}
+            class="group flex flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.06] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+          >
+            <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
+              <PlaylistCover
+                imageUrl={pl.imageUrl}
+                mosaicUrls={pl.mosaicUrls}
+                alt={pl.name}
+                sizeClass="h-full w-full"
+                roundedClass="rounded-xl"
+                iconSize={22}
+              />
+            </div>
+            <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+            <div class="mt-0.5 truncate text-[11px] text-[#5eead4]">
+              {pl.readyCount} parça indirildi
+            </div>
+          </button>
+        {/each}
+      </div>
+    </section>
   {/if}
 
   {#if loading && stateData.items.length === 0}
