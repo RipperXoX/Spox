@@ -1643,6 +1643,30 @@ pub async fn transfer_playback(
         }
     }
 
+    // If Spotify's transfer endpoint rejected migrating librespot's synthetic context (HTTP 500),
+    // hand off seamlessly by playing the active track directly on the target device via SpClient.
+    if !transferred {
+        let local = state.audio.status().await;
+        if let Some(track_uri) = local.current_track_uri.clone() {
+            let pos_ms = u64::from(local.position_ms);
+            if state
+                .audio
+                .spclient_play_on_device(&device_id, None, Some(&[track_uri]), None)
+                .await
+                .is_ok()
+            {
+                let _ = state.audio.pause().await;
+                if pos_ms > 2000 {
+                    let _ = state
+                        .audio
+                        .spclient_device_command(Some(&device_id), "seek", Some(pos_ms))
+                        .await;
+                }
+                transferred = true;
+            }
+        }
+    }
+
     if !transferred {
         state
             .spotify
