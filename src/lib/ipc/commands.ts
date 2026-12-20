@@ -98,6 +98,7 @@ export interface AuthStatus {
   authenticated: boolean;
   usingCustomClientId: boolean;
   customClientId: string | null;
+  websdkClientId: string | null;
   redirectUri: string;
   expiresAt: number | null;
 }
@@ -263,6 +264,7 @@ export async function getAuthStatus(): Promise<AuthStatus> {
       authenticated: false,
       usingCustomClientId: false,
       customClientId: null,
+      websdkClientId: null,
       redirectUri: "http://127.0.0.1:8898/login",
       expiresAt: null,
     };
@@ -945,4 +947,12 @@ export async function getUserProfileView(
   } catch {
     return null;
   }
+}
+
+export async function loginWebsdkClient(clientId: string): Promise<AuthStatus> {
+  return invoke<AuthStatus>("login_websdk_client", { clientId });
+}
+
+export async function clearWebsdkClient(): Promise<AuthStatus> {
+  return invoke<AuthStatus>("clear_websdk_client");
 }

@@ -2,9 +2,11 @@
   import { onMount } from "svelte";
   import {
     clearDiagnosticLogs,
+    clearWebsdkClient,
     getDiagnosticLogs,
     getObsOverlayStatus,
     getResourceUsage,
+    loginWebsdkClient,
     openExternalUrl,
     setObsOverlayEnabled,
     type ObsOverlayStatus,
@@ -124,9 +126,10 @@
     { id: "zen", label: "Zen" },
   ];
 
-  let customClientIdInput = $state(spotifyStore.authStatus?.customClientId ?? "");
+  let customClientIdInput = $state(spotifyStore.authStatus?.websdkClientId ?? "");
   let showClientIdEditor = $state(false);
   let redirectCopied = $state(false);
+  let websdkLoginBusy = $state(false);
 
   async function copyRedirectUri() {
     const uri = spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login";
@@ -148,17 +151,32 @@
       spotifyStore.showToast("Geçerli bir Spotify Developer Client ID girin");
       return;
     }
-    await spotifyStore.login(trimmed);
-    showClientIdEditor = false;
-    if (spotifyStore.audioEngineMode === "web-sdk") {
-      void spotifyStore.ensureWebSdkReady();
+    websdkLoginBusy = true;
+    try {
+      const nextStatus = await loginWebsdkClient(trimmed);
+      spotifyStore.authStatus = nextStatus;
+      showClientIdEditor = false;
+      spotifyStore.showToast("Web SDK kimliği bağlandı");
+      await spotifyStore.setAudioEngineMode("web-sdk");
+    } catch (e) {
+      spotifyStore.showToast(`Web SDK giriş hatası: ${String(e)}`);
+    } finally {
+      websdkLoginBusy = false;
     }
   }
 
   async function resetToDefaultClientId() {
-    customClientIdInput = "";
-    await spotifyStore.login("");
-    showClientIdEditor = false;
+    websdkLoginBusy = true;
+    try {
+      customClientIdInput = "";
+      const nextStatus = await clearWebsdkClient();
+      spotifyStore.authStatus = nextStatus;
+      showClientIdEditor = false;
+      await spotifyStore.setAudioEngineMode("native");
+      spotifyStore.showToast("Web SDK kimliği kaldırıldı");
+    } finally {
+      websdkLoginBusy = false;
+    }
   }
 
   // Live RAM & Power Monitor — polls every 3s ONLY while Settings is mounted (0% CPU when closed).
@@ -741,17 +759,17 @@
                 <div class="flex items-center gap-2">
                   <span class="text-[13px] font-medium text-[#eceef2]">İstemci Kimliği (Client ID)</span>
                   <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
-                    {spotifyStore.authStatus?.usingCustomClientId ? "Kişisel Developer" : "Yerleşik Masaüstü"}
+                    {spotifyStore.authStatus?.websdkClientId ? "Web SDK Bağlı" : "Yerleşik Masaüstü"}
                   </span>
                 </div>
                 <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                  Normal hesaplar için yerleşik kimlik yeterlidir. Yalnızca Uyumlu (Resmi DRM) motorunu 429'suz kullanmak için kendi ücretsiz Developer Client ID'nizi girebilirsiniz.
+                  Ana Spox oturumu yerleşik kimlikle 429'suz çalışır. Yalnızca Uyumlu (Resmi DRM) motoru için ayrı bir Developer Client ID bağlayabilirsiniz.
                 </div>
               </div>
               <div class="flex items-center gap-2">
                 <div class="rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]">
-                  {spotifyStore.authStatus?.usingCustomClientId && spotifyStore.authStatus.customClientId
-                    ? `${spotifyStore.authStatus.customClientId.slice(0, 6)}…${spotifyStore.authStatus.customClientId.slice(-5)}`
+                  {spotifyStore.authStatus?.websdkClientId
+                    ? `${spotifyStore.authStatus.websdkClientId.slice(0, 6)}…${spotifyStore.authStatus.websdkClientId.slice(-5)}`
                     : "65b708…a87bd"}
                 </div>
                 <button
@@ -759,7 +777,7 @@
                   onclick={() => (showClientIdEditor = !showClientIdEditor)}
                   class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
                 >
-                  {showClientIdEditor ? "Kapat" : "Özel ID Gir"}
+                  {showClientIdEditor ? "Kapat" : "Web SDK ID"}
                 </button>
               </div>
             </div>
@@ -793,20 +811,20 @@
                   />
                   <button
                     type="button"
-                    disabled={spotifyStore.loginBusy}
+                    disabled={websdkLoginBusy}
                     onclick={() => void saveCustomClientId()}
                     class="rounded-lg bg-[#38d9e8] px-3 py-1.5 text-[11.5px] font-semibold text-[#111214] hover:bg-[#5eead4] disabled:opacity-50"
                   >
-                    {spotifyStore.loginBusy ? "Bağlanıyor..." : "Kaydet ve Giriş Yap"}
+                    {websdkLoginBusy ? "Bağlanıyor..." : "Web SDK'ya Bağlan"}
                   </button>
-                  {#if spotifyStore.authStatus?.usingCustomClientId}
+                  {#if spotifyStore.authStatus?.websdkClientId}
                     <button
                       type="button"
-                      disabled={spotifyStore.loginBusy}
+                      disabled={websdkLoginBusy}
                       onclick={() => void resetToDefaultClientId()}
                       class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-[#d5d8e0] hover:bg-white/[0.12] disabled:opacity-50"
                     >
-                      Varsayılana Dön
+                      Kaldır
                     </button>
                   {/if}
                 </div>

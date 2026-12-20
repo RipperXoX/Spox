@@ -23,6 +23,10 @@ const SPOTIFY_AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
 const SPOTIFY_TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const KEYRING_SERVICE: &str = "dev.ripperxox.spox";
 const KEYRING_USER: &str = "spotify_oauth_tokens";
+const KEYRING_WEBSDK_USER: &str = "spotify_websdk_tokens";
+
+const WEBSDK_SCOPES: &str =
+    "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 
 const SPOTIFY_SCOPES: &str = concat!(
     "user-read-private ",
@@ -78,6 +82,7 @@ pub struct AuthStatus {
     pub authenticated: bool,
     pub using_custom_client_id: bool,
     pub custom_client_id: Option<String>,
+    pub websdk_client_id: Option<String>,
     pub redirect_uri: String,
     pub expires_at: Option<i64>,
 }
@@ -93,45 +98,55 @@ struct SpotifyTokenResponse {
 pub struct AuthManager {
     http: Client,
     tokens: RwLock<Option<StoredTokens>>,
+    sdk_tokens: RwLock<Option<StoredTokens>>,
     refresh_lock: Mutex<()>,
     session_epoch: AtomicU64,
 }
 
 impl AuthManager {
     pub fn new(http: Client) -> Self {
-        let initial = load_tokens_from_keyring().ok().flatten();
+        // Main Spox login MUST use Spotify's built-in desktop Client ID so SpClient & librespot
+        // stay 100% online and rate-limit-free.
+        let initial = match load_tokens_from_keyring_user(KEYRING_USER).ok().flatten() {
+            Some(t) if t.client_id != DEFAULT_SPOTIFY_CLIENT_ID => {
+                let _ = delete_tokens_from_keyring_user(KEYRING_USER);
+                None
+            }
+            other => other,
+        };
+        let initial_sdk = load_tokens_from_keyring_user(KEYRING_WEBSDK_USER)
+            .ok()
+            .flatten();
         Self {
             http,
             tokens: RwLock::new(initial),
+            sdk_tokens: RwLock::new(initial_sdk),
             refresh_lock: Mutex::new(()),
             session_epoch: AtomicU64::new(1),
         }
     }
 
-    pub fn resolve_client_id(custom: Option<&str>) -> String {
-        if let Some(cid) = custom.map(str::trim).filter(|s| !s.is_empty()) {
-            return cid.to_string();
-        }
+    pub fn resolve_client_id(_custom: Option<&str>) -> String {
         DEFAULT_SPOTIFY_CLIENT_ID.to_string()
     }
 
-    pub async fn status(&self, configured_custom_id: Option<String>) -> AuthStatus {
+    pub async fn status(&self, _configured_custom_id: Option<String>) -> AuthStatus {
         let guard = self.tokens.read().await;
+        let sdk_guard = self.sdk_tokens.read().await;
         let now = Utc::now().timestamp();
         let authenticated = guard
             .as_ref()
             .is_some_and(|t| t.refresh_token.is_some() || t.expires_at - now > 90);
-        let using_custom = guard
+        let websdk_client_id = sdk_guard
             .as_ref()
-            .is_some_and(|t| t.client_id != DEFAULT_SPOTIFY_CLIENT_ID);
-        let custom_clean = configured_custom_id
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+            .filter(|t| t.refresh_token.is_some() || t.expires_at - now > 90)
+            .map(|t| t.client_id.clone());
 
         AuthStatus {
             authenticated,
-            using_custom_client_id: using_custom,
-            custom_client_id: custom_clean,
+            using_custom_client_id: false,
+            custom_client_id: None,
+            websdk_client_id,
             redirect_uri: OAUTH_REDIRECT_URI.to_string(),
             expires_at: guard.as_ref().map(|t| t.expires_at),
         }
@@ -236,8 +251,96 @@ impl AuthManager {
     pub async fn logout(&self) -> Result<(), AuthError> {
         self.session_epoch.fetch_add(1, Ordering::AcqRel);
         *self.tokens.write().await = None;
-        let _ = tokio::task::spawn_blocking(delete_tokens_from_keyring).await;
+        *self.sdk_tokens.write().await = None;
+        let _ = tokio::task::spawn_blocking(|| {
+            let _ = delete_tokens_from_keyring_user(KEYRING_USER);
+            let _ = delete_tokens_from_keyring_user(KEYRING_WEBSDK_USER);
+        })
+        .await;
         Ok(())
+    }
+
+    /// Dedicated secondary PKCE login for Official Spotify Web Playback SDK using a user's
+    /// personal Spotify Developer Client ID (never touches main SpClient/librespot tokens).
+    pub async fn start_websdk_pkce_login(&self, custom_client_id: &str) -> Result<StoredTokens, AuthError> {
+        let client_id = custom_client_id.trim().to_string();
+        if client_id.is_empty() {
+            return Err(AuthError::InvalidResponse("Client ID boş olamaz".to_string()));
+        }
+
+        let verifier = generate_random_url_safe(64);
+        let challenge = compute_s256_challenge(&verifier);
+        let expected_state = generate_random_url_safe(24);
+
+        let listener = TcpListener::bind(OAUTH_BIND_ADDR)
+            .await
+            .map_err(|e| AuthError::BindFailed(e.to_string()))?;
+
+        let mut auth_url = Url::parse(SPOTIFY_AUTHORIZE_URL)
+            .map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
+        auth_url
+            .query_pairs_mut()
+            .append_pair("client_id", &client_id)
+            .append_pair("response_type", "code")
+            .append_pair("redirect_uri", OAUTH_REDIRECT_URI)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("code_challenge", &challenge)
+            .append_pair("state", &expected_state)
+            .append_pair("scope", WEBSDK_SCOPES);
+
+        open::that(auth_url.as_str()).map_err(|e| AuthError::BrowserOpenFailed(e.to_string()))?;
+
+        let code = wait_for_oauth_callback(listener, &expected_state).await?;
+        let tokens = self.exchange_code(&client_id, &code, &verifier).await?;
+
+        let to_save = tokens.clone();
+        tokio::task::spawn_blocking(move || {
+            save_tokens_to_keyring_user(KEYRING_WEBSDK_USER, &to_save)
+        })
+        .await
+        .map_err(|e| AuthError::Keyring(e.to_string()))??;
+        *self.sdk_tokens.write().await = Some(tokens.clone());
+
+        Ok(tokens)
+    }
+
+    pub async fn clear_websdk_tokens(&self) -> Result<(), AuthError> {
+        *self.sdk_tokens.write().await = None;
+        let _ = tokio::task::spawn_blocking(|| {
+            let _ = delete_tokens_from_keyring_user(KEYRING_WEBSDK_USER);
+        })
+        .await;
+        Ok(())
+    }
+
+    pub async fn get_valid_websdk_access_token(&self) -> Result<String, AuthError> {
+        let maybe_sdk = { self.sdk_tokens.read().await.clone() };
+        let Some(tokens) = maybe_sdk else {
+            return self.get_valid_access_token().await;
+        };
+        if tokens.expires_at - Utc::now().timestamp() > 90 {
+            return Ok(tokens.access_token);
+        }
+        let _refresh_guard = self.refresh_lock.lock().await;
+        let current = { self.sdk_tokens.read().await.clone() };
+        let Some(tokens) = current else {
+            return self.get_valid_access_token().await;
+        };
+        if tokens.expires_at - Utc::now().timestamp() > 90 {
+            return Ok(tokens.access_token);
+        }
+        let Some(refresh_token) = tokens.refresh_token.clone() else {
+            return Err(AuthError::NotAuthenticated);
+        };
+        let refreshed = self.refresh_tokens(&tokens.client_id, &refresh_token).await?;
+        let to_save = refreshed.clone();
+        tokio::task::spawn_blocking(move || {
+            save_tokens_to_keyring_user(KEYRING_WEBSDK_USER, &to_save)
+        })
+        .await
+        .map_err(|e| AuthError::Keyring(e.to_string()))??;
+        *self.sdk_tokens.write().await = Some(refreshed.clone());
+        Ok(refreshed.access_token)
     }
 
     async fn exchange_code(
@@ -443,20 +546,24 @@ async fn wait_for_oauth_callback(
     }
 }
 
-fn keyring_entry() -> Result<keyring::Entry, AuthError> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| AuthError::Keyring(e.to_string()))
+fn keyring_entry_for(user: &str) -> Result<keyring::Entry, AuthError> {
+    keyring::Entry::new(KEYRING_SERVICE, user).map_err(|e| AuthError::Keyring(e.to_string()))
 }
 
 fn save_tokens_to_keyring(tokens: &StoredTokens) -> Result<(), AuthError> {
+    save_tokens_to_keyring_user(KEYRING_USER, tokens)
+}
+
+fn save_tokens_to_keyring_user(user: &str, tokens: &StoredTokens) -> Result<(), AuthError> {
     let serialized =
         serde_json::to_string(tokens).map_err(|e| AuthError::InvalidResponse(e.to_string()))?;
-    keyring_entry()?
+    keyring_entry_for(user)?
         .set_password(&serialized)
         .map_err(|e| AuthError::Keyring(e.to_string()))
 }
 
-fn load_tokens_from_keyring() -> Result<Option<StoredTokens>, AuthError> {
-    let entry = keyring_entry()?;
+fn load_tokens_from_keyring_user(user: &str) -> Result<Option<StoredTokens>, AuthError> {
+    let entry = keyring_entry_for(user)?;
     match entry.get_password() {
         Ok(raw) => {
             let parsed = serde_json::from_str(&raw)
@@ -469,7 +576,11 @@ fn load_tokens_from_keyring() -> Result<Option<StoredTokens>, AuthError> {
 }
 
 fn delete_tokens_from_keyring() -> Result<(), AuthError> {
-    let entry = keyring_entry()?;
+    delete_tokens_from_keyring_user(KEYRING_USER)
+}
+
+fn delete_tokens_from_keyring_user(user: &str) -> Result<(), AuthError> {
+    let entry = keyring_entry_for(user)?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(AuthError::Keyring(e.to_string())),

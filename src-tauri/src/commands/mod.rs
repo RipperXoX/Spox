@@ -955,21 +955,13 @@ pub fn save_spotify_client_id(
 pub async fn login_spotify(
     app: AppHandle,
     state: State<'_, AppState>,
-    client_id: Option<String>,
+    _client_id: Option<String>,
 ) -> Result<SpotifyUser, String> {
-    let custom_cid = client_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string);
-
-    let _ = state
-        .cache
-        .set_setting(SETTING_SPOTIFY_CLIENT_ID, custom_cid.as_deref().unwrap_or(""));
+    let _ = state.cache.set_setting(SETTING_SPOTIFY_CLIENT_ID, "");
 
     let tokens = state
         .auth
-        .start_pkce_login(custom_cid.as_deref())
+        .start_pkce_login(None)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -1377,9 +1369,32 @@ pub async fn set_volume(
 pub async fn get_sdk_oauth_token(state: State<'_, AppState>) -> Result<String, String> {
     state
         .auth
-        .get_valid_access_token()
+        .get_valid_websdk_access_token()
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn login_websdk_client(
+    state: State<'_, AppState>,
+    client_id: String,
+) -> Result<AuthStatus, String> {
+    state
+        .auth
+        .start_websdk_pkce_login(&client_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(state.auth.status(None).await)
+}
+
+#[tauri::command]
+pub async fn clear_websdk_client(state: State<'_, AppState>) -> Result<AuthStatus, String> {
+    state
+        .auth
+        .clear_websdk_tokens()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(state.auth.status(None).await)
 }
 
 #[tauri::command]
