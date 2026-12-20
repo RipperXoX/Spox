@@ -410,15 +410,16 @@ pub async fn get_saved_shows(
         }
     }
 
-    // Prefer internal SpClient protobuf collection paging (zero 429!).
+    // Prefer internal SpClient / Login5 shows lookup, falling back to SpotifyClient if needed.
     if state.audio.is_running().await {
-        let shows = state
+        if let Ok(shows) = state
             .audio
             .fetch_spclient_saved_shows(lim as usize, off as usize)
             .await
-            .map_err(|e| format!("Podcastler yüklenemedi: {e}"))?;
-        let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
-        return Ok(shows);
+        {
+            let _ = state.cache.set_cached_json(&cache_key, &shows, 600);
+            return Ok(shows);
+        }
     }
 
     state

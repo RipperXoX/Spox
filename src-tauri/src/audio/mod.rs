@@ -1533,7 +1533,9 @@ impl LocalAudioEngine {
         })
     }
 
-    /// Fetches the user's followed podcast shows via internal SpClient Protobuf `/collection/v2/paging` (zero 429!).
+    /// Fetches the user's followed podcast shows.
+    /// Tries SpClient collection sets (`shows`, `podcast`) and falls back to `/v1/me/shows`
+    /// using the session's Login5 token so it never fails with `400 Bad Request`.
     pub async fn fetch_spclient_saved_shows(
         &self,
         limit: usize,
@@ -1544,18 +1546,157 @@ impl LocalAudioEngine {
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
         let username = session.username();
-        let target_end = offset.saturating_add(limit.clamp(1, 50));
+        let lim = limit.clamp(1, 50);
+        let target_end = offset.saturating_add(lim);
 
         let mut seen = std::collections::HashSet::new();
         let mut collected: Vec<SpotifyUri> = Vec::with_capacity(target_end);
-        let mut next_token = String::new();
 
-        for _ in 0..8 {
+        // 1. Try SpClient `/collection/v2/paging` with valid show set names.
+        for set_name in ["shows", "show"] {
+            let mut next_token = String::new();
+            let mut set_ok = true;
+            for _ in 0..4 {
+                let mut req_bytes = Vec::with_capacity(96);
+                encode_proto_string(&mut req_bytes, 1, &username);
+                encode_proto_string(&mut req_bytes, 2, set_name);
+                encode_proto_string(&mut req_bytes, 3, &next_token);
+                encode_proto_int32(&mut req_bytes, 4, 50);
+
+                let mut headers = http::HeaderMap::new();
+                headers.insert(
+                    http::header::CONTENT_TYPE,
+                    http::header::HeaderValue::from_static("application/x-protobuf"),
+                );
+                headers.insert(
+                    http::header::ACCEPT,
+                    http::header::HeaderValue::from_static("application/x-protobuf"),
+                );
+
+                let Ok(bytes) = session
+                    .spclient()
+                    .request(
+                        &http::Method::POST,
+                        "/collection/v2/paging",
+                        Some(headers),
+                        Some(&req_bytes),
+                    )
+                    .await
+                else {
+                    set_ok = false;
+                    break;
+                };
+
+                let (raw_uris, token_opt) = decode_collection_page(&bytes);
+                for uri_str in raw_uris {
+                    let full_uri = if uri_str.starts_with("spotify:show:") {
+                        uri_str
+                    } else if !uri_str.contains(':') {
+                        format!("spotify:show:{uri_str}")
+                    } else {
+                        continue;
+                    };
+                    if !seen.insert(full_uri.clone()) {
+                        continue;
+                    }
+                    if let Ok(parsed) = SpotifyUri::from_uri(&full_uri) {
+                        collected.push(parsed);
+                    }
+                }
+
+                if collected.len() >= target_end {
+                    break;
+                }
+                match token_opt {
+                    Some(t) if !t.is_empty() && t != next_token => next_token = t,
+                    _ => break,
+                }
+            }
+            if set_ok {
+                break;
+            }
+        }
+
+        if !collected.is_empty() {
+            let show_uris: Vec<SpotifyUri> = collected.into_iter().skip(offset).take(lim).collect();
+            return Ok(fetch_shows_batch(&session, show_uris).await);
+        }
+
+        // 2. Fallback: Fetch directly via Web API `/v1/me/shows` using the active Login5 token.
+        if let Ok(token) = session.login5().auth_token().await {
+            let url = format!("https://api.spotify.com/v1/me/shows?limit={lim}&offset={offset}");
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/json")
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                        let items = json
+                            .get("items")
+                            .and_then(|v| v.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        let shows = items
+                            .into_iter()
+                            .filter_map(|item| {
+                                let show = item.get("show")?;
+                                let id = show.get("id")?.as_str()?.to_string();
+                                let uri = show
+                                    .get("uri")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from)
+                                    .unwrap_or_else(|| format!("spotify:show:{id}"));
+                                let name = show.get("name")?.as_str()?.to_string();
+                                let publisher = show
+                                    .get("publisher")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let description = show
+                                    .get("description")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let image_url = show
+                                    .get("images")
+                                    .and_then(|v| v.as_array())
+                                    .and_then(|arr| arr.first())
+                                    .and_then(|img| img.get("url"))
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from);
+                                let total_episodes = show
+                                    .get("total_episodes")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0) as u32;
+                                Some(PodcastShow {
+                                    id,
+                                    uri,
+                                    name,
+                                    publisher,
+                                    description,
+                                    image_url,
+                                    total_episodes,
+                                })
+                            })
+                            .collect::<Vec<_>>();
+                        return Ok(shows);
+                    }
+                }
+            }
+        }
+
+        // 3. Final fallback: scan `"collection"` set for `spotify:show:` URIs.
+        let mut next_token = String::new();
+        for _ in 0..4 {
             let mut req_bytes = Vec::with_capacity(96);
             encode_proto_string(&mut req_bytes, 1, &username);
-            encode_proto_string(&mut req_bytes, 2, "show");
+            encode_proto_string(&mut req_bytes, 2, "collection");
             encode_proto_string(&mut req_bytes, 3, &next_token);
-            encode_proto_int32(&mut req_bytes, 4, 50);
+            encode_proto_int32(&mut req_bytes, 4, 100);
 
             let mut headers = http::HeaderMap::new();
             headers.insert(
@@ -1567,7 +1708,7 @@ impl LocalAudioEngine {
                 http::header::HeaderValue::from_static("application/x-protobuf"),
             );
 
-            let bytes = session
+            let Ok(bytes) = session
                 .spclient()
                 .request(
                     &http::Method::POST,
@@ -1576,25 +1717,22 @@ impl LocalAudioEngine {
                     Some(&req_bytes),
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+            else {
+                break;
+            };
 
             let (raw_uris, token_opt) = decode_collection_page(&bytes);
             for uri_str in raw_uris {
-                let full_uri = if uri_str.starts_with("spotify:show:") {
-                    uri_str
-                } else if !uri_str.contains(':') {
-                    format!("spotify:show:{uri_str}")
-                } else {
-                    continue;
-                };
-                if !seen.insert(full_uri.clone()) {
+                if !uri_str.starts_with("spotify:show:") {
                     continue;
                 }
-                if let Ok(parsed) = SpotifyUri::from_uri(&full_uri) {
+                if !seen.insert(uri_str.clone()) {
+                    continue;
+                }
+                if let Ok(parsed) = SpotifyUri::from_uri(&uri_str) {
                     collected.push(parsed);
                 }
             }
-
             if collected.len() >= target_end {
                 break;
             }
@@ -1604,16 +1742,10 @@ impl LocalAudioEngine {
             }
         }
 
-        let show_uris: Vec<SpotifyUri> = collected
-            .into_iter()
-            .skip(offset)
-            .take(limit.clamp(1, 50))
-            .collect();
-
+        let show_uris: Vec<SpotifyUri> = collected.into_iter().skip(offset).take(lim).collect();
         if show_uris.is_empty() {
             return Ok(Vec::new());
         }
-
         Ok(fetch_shows_batch(&session, show_uris).await)
     }
 
