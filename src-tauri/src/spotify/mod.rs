@@ -675,6 +675,7 @@ impl SpotifyClient {
         playlist_id: &str,
         base64_jpeg: &str,
     ) -> Result<(), SpotifyError> {
+        self.check_cooldown().await?;
         let token = self.auth.get_valid_access_token().await?;
         let url = format!("https://api.spotify.com/v1/playlists/{playlist_id}/images");
         let resp = self
@@ -693,6 +694,7 @@ impl SpotifyClient {
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(5);
+            self.record_rate_limit(wait).await;
             return Err(SpotifyError::RateLimited(wait));
         }
         if !resp.status().is_success() {

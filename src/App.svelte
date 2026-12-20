@@ -415,12 +415,16 @@
   async function handlePlaylistModalSubmit(data: {
     name: string;
     description: string;
-    isPublic: boolean;
+    isPublic?: boolean;
     coverBase64?: string | null;
   }) {
     let targetId: string | null = null;
     if (playlistModalMode === "create") {
-      const created = await spotifyStore.createUserPlaylist(data.name, data.description, data.isPublic);
+      const created = await spotifyStore.createUserPlaylist(
+        data.name,
+        data.description,
+        Boolean(data.isPublic)
+      );
       targetId = created.id;
       tabsStore.openPlaylistTab(created);
     } else if (editingPlaylistId) {

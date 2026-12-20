@@ -471,28 +471,37 @@ pub async fn get_album_detail(
 
 #[tauri::command]
 pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String> {
-    if state.audio.is_active_playback().await {
-        let (currently_playing, local_upcoming) = state.audio.local_queue_snapshot().await;
-        if !local_upcoming.is_empty() {
-            return Ok(QueueState {
-                currently_playing,
-                queue: local_upcoming,
-            });
-        }
-        if let Ok(remote) = state.spotify.get_queue().await {
-            return Ok(remote);
-        }
+    let (currently_playing, local_upcoming) = if state.audio.is_active_playback().await {
+        state.audio.local_queue_snapshot().await
+    } else {
+        (None, Vec::new())
+    };
+    if !local_upcoming.is_empty() {
         return Ok(QueueState {
             currently_playing,
-            queue: Vec::new(),
+            queue: local_upcoming,
         });
     }
-    state.spotify.get_queue().await.map_err(|e| e.to_string())
+    if let Ok((cluster_pb, cluster_queue)) = state.audio.spclient_get_cluster_playback_and_queue().await {
+        let current = currently_playing.or_else(|| cluster_pb.and_then(|p| p.track));
+        return Ok(QueueState {
+            currently_playing: current,
+            queue: cluster_queue,
+        });
+    }
+    Ok(QueueState {
+        currently_playing,
+        queue: Vec::new(),
+    })
 }
 
 #[tauri::command]
 pub async fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
     if state.audio.is_active_playback().await && state.audio.set_shuffle(enabled).await.is_ok() {
+        return Ok(());
+    }
+    let action = if enabled { "shuffle_on" } else { "shuffle_off" };
+    if state.audio.spclient_device_command(None, action, None).await.is_ok() {
         return Ok(());
     }
     state
@@ -505,6 +514,14 @@ pub async fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<()
 #[tauri::command]
 pub async fn set_repeat(state: State<'_, AppState>, mode: String) -> Result<(), String> {
     if state.audio.is_active_playback().await && state.audio.set_repeat(&mode).await.is_ok() {
+        return Ok(());
+    }
+    let action = match mode.as_str() {
+        "track" => "repeat_track",
+        "context" => "repeat_context",
+        _ => "repeat_off",
+    };
+    if state.audio.spclient_device_command(None, action, None).await.is_ok() {
         return Ok(());
     }
     state
@@ -928,7 +945,13 @@ pub async fn activate_local_engine(state: State<'_, AppState>) -> Result<(), Str
 
 #[tauri::command]
 pub async fn seek_local(state: State<'_, AppState>, position_ms: u32) -> Result<(), String> {
-    state.audio.seek(position_ms).await.map_err(|e| e.to_string())
+    if state.audio.is_active_playback().await {
+        return state.audio.seek(position_ms).await.map_err(|e| e.to_string());
+    }
+    state
+        .audio
+        .spclient_device_command(None, "seek", Some(u64::from(position_ms)))
+        .await
 }
 
 #[tauri::command]
@@ -1204,7 +1227,7 @@ pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice
     }
     // If a personal Web SDK token is connected, query Web API devices with zero 429
     // as a secondary discovery path for mobile/desktop Connect devices.
-    if let Ok(sdk_tok) = state.auth.get_valid_websdk_access_token().await {
+    if let Some(sdk_tok) = state.auth.get_personal_websdk_access_token().await {
         if let Ok(resp) = state
             .http
             .get("https://api.spotify.com/v1/me/player/devices")
@@ -1276,8 +1299,9 @@ pub async fn get_playback_state(
         }
     }
 
-    if let Ok(Some(remote)) = state.spotify.get_playback_state().await {
-        return Ok(Some(remote));
+    // Read active remote Connect device state (e.g. phone/speaker) via zero-429 SpClient cluster.
+    if let Ok((Some(cluster_pb), _)) = state.audio.spclient_get_cluster_playback_and_queue().await {
+        return Ok(Some(cluster_pb));
     }
 
     Ok(None)
@@ -1316,6 +1340,33 @@ pub async fn play_spotify(
         return Ok(());
     }
 
+    // Zero-429 SpClient remote device play/resume.
+    if !starting_new_item {
+        if state
+            .audio
+            .spclient_device_command(device_id.as_deref(), "resume", None)
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    } else if let Some(ref tid) = device_id {
+        let uris_vec = track_uri.as_ref().map(|u| vec![u.clone()]);
+        if state
+            .audio
+            .spclient_play_on_device(
+                tid,
+                context_uri.as_deref(),
+                if context_uri.is_none() { uris_vec.as_deref() } else { None },
+                if context_uri.is_some() { track_uri.as_deref() } else { None },
+            )
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
     if let Some(sh) = shuffle {
         let _ = state.spotify.set_shuffle(sh).await;
     }
@@ -1351,6 +1402,14 @@ pub async fn pause_spotify(
     {
         return Ok(());
     }
+    if state
+        .audio
+        .spclient_device_command(device_id.as_deref(), "pause", None)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
     state
         .spotify
         .pause(device_id.as_deref())
@@ -1366,6 +1425,14 @@ pub async fn next_track(
     if device_id.is_none()
         && state.audio.is_active_playback().await
         && state.audio.next().await.is_ok()
+    {
+        return Ok(());
+    }
+    if state
+        .audio
+        .spclient_device_command(device_id.as_deref(), "next", None)
+        .await
+        .is_ok()
     {
         return Ok(());
     }
@@ -1387,6 +1454,14 @@ pub async fn previous_track(
     {
         return Ok(());
     }
+    if state
+        .audio
+        .spclient_device_command(device_id.as_deref(), "prev", None)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
     state
         .spotify
         .previous_track(device_id.as_deref())
@@ -1400,7 +1475,21 @@ pub async fn set_volume(
     volume_percent: u8,
     device_id: Option<String>,
 ) -> Result<(), String> {
-    // Always apply to local SoftMixer when targeting local playback (even before first play or while paused).
+    // Route to local SoftMixer only when targeting local playback (not when controlling a remote device).
+    if device_id.is_none()
+        && state.audio.is_active_playback().await
+        && state.audio.set_volume(volume_percent).await.is_ok()
+    {
+        return Ok(());
+    }
+    if state
+        .audio
+        .spclient_device_command(device_id.as_deref(), "volume", Some(u64::from(volume_percent)))
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
     if device_id.is_none()
         && state.audio.is_running().await
         && state.audio.set_volume(volume_percent).await.is_ok()
@@ -1492,7 +1581,7 @@ pub async fn transfer_playback(
 
     // Zero-429 fallback using personal Web SDK token if connected.
     if !transferred {
-        if let Ok(sdk_tok) = state.auth.get_valid_websdk_access_token().await {
+        if let Some(sdk_tok) = state.auth.get_personal_websdk_access_token().await {
             if let Ok(resp) = state
                 .http
                 .put("https://api.spotify.com/v1/me/player")
@@ -1809,10 +1898,31 @@ pub async fn get_followed_artists(
     state: State<'_, AppState>,
     limit: Option<u32>,
 ) -> Result<Vec<ArtistSummary>, String> {
-    let max = limit.unwrap_or(20).clamp(1, 50);
+    let max = limit.unwrap_or(20).clamp(1, 50) as usize;
+    // Prefer zero-429 SpClient user-profile-view/v3 following list.
+    if let Ok(profile) = state.audio.fetch_spclient_profile_for(None).await {
+        let artists: Vec<ArtistSummary> = profile
+            .following
+            .into_iter()
+            .filter(|p| p.is_artist)
+            .take(max)
+            .map(|p| {
+                let id = p.uri.rsplit(':').next().unwrap_or(&p.uri).to_string();
+                ArtistSummary {
+                    id,
+                    uri: p.uri,
+                    name: p.name,
+                    image_url: p.image_url,
+                }
+            })
+            .collect();
+        if !artists.is_empty() {
+            return Ok(artists);
+        }
+    }
     Ok(state
         .spotify
-        .get_followed_artists(max)
+        .get_followed_artists(max as u32)
         .await
         .unwrap_or_default())
 }

@@ -11,7 +11,7 @@
     onSubmit: (data: {
       name: string;
       description: string;
-      isPublic: boolean;
+      isPublic?: boolean;
       coverBase64?: string | null;
     }) => Promise<void>;
   }
@@ -29,6 +29,7 @@
   let name = $state("");
   let description = $state("");
   let isPublic = $state(false);
+  let visibilityTouched = $state(false);
   let coverBase64 = $state<string | null>(null);
   let coverPreview = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
@@ -46,6 +47,7 @@
     name = initialName;
     description = initialDescription;
     isPublic = false;
+    visibilityTouched = false;
     coverBase64 = null;
     coverPreview = initialCoverUrl;
     errorText = null;
@@ -92,7 +94,7 @@
       await onSubmit({
         name: name.trim(),
         description: description.trim(),
-        isPublic,
+        isPublic: mode === "create" || visibilityTouched ? isPublic : undefined,
         coverBase64,
       });
       busy = false;
@@ -205,15 +207,22 @@
           <div>
             <div class="text-xs font-medium text-[#eceef2]">Görünürlük</div>
             <div class="text-[11px] text-[#787d89]">
-              {isPublic ? "Profilinde ve bağlantıyla herkes görebilir." : "Yalnızca sen görebilirsin (Gizli)."}
+              {mode === "edit" && !visibilityTouched
+                ? "Değiştirilmezse mevcut gizlilik korunur."
+                : isPublic
+                  ? "Profilinde ve bağlantıyla herkes görebilir."
+                  : "Yalnızca sen görebilirsin (Gizli)."}
             </div>
           </div>
           <div class="flex shrink-0 gap-1 rounded-lg bg-[#1d1f24] p-0.5">
             <button
               type="button"
               disabled={busy}
-              onclick={() => (isPublic = false)}
-              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {!isPublic
+              onclick={() => {
+                isPublic = false;
+                visibilityTouched = true;
+              }}
+              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {(mode === 'create' || visibilityTouched) && !isPublic
                 ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                 : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
             >
@@ -222,8 +231,11 @@
             <button
               type="button"
               disabled={busy}
-              onclick={() => (isPublic = true)}
-              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {isPublic
+              onclick={() => {
+                isPublic = true;
+                visibilityTouched = true;
+              }}
+              class="rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors {(mode === 'create' || visibilityTouched) && isPublic
                 ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                 : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
             >

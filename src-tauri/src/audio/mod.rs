@@ -686,9 +686,13 @@ impl LocalAudioEngine {
         rt.spirc
             .set_position_ms(position_ms)
             .map_err(|e| AudioError::ControlFailed(e.to_string()))?;
-        self.status.write().await.position_ms = position_ms;
+        let is_playing = {
+            let mut st = self.status.write().await;
+            st.position_ms = position_ms;
+            st.is_playing
+        };
         let mut tr = self.tracking.write().await;
-        if self.status.read().await.is_playing {
+        if is_playing {
             tr.position_anchor = Some(Instant::now());
         }
         Ok(())
@@ -760,6 +764,8 @@ impl LocalAudioEngine {
             rt.session.shutdown();
         }
         *self.liked_uris_cache.write().await = None;
+        self.local_queue.write().await.clear();
+        self.friend_activity.write().await.clear();
         {
             let mut tr = self.tracking.write().await;
             *tr = PlaybackTracking::default();
@@ -768,6 +774,7 @@ impl LocalAudioEngine {
         st.running = false;
         st.is_playing = false;
         st.shuffle = false;
+        st.last_error = None;
         st.repeat_mode = "off".to_string();
         st.position_ms = 0;
         st.current_track_uri = None;
@@ -2170,7 +2177,29 @@ impl LocalAudioEngine {
             .auth_token()
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
-        let from_id = session.device_id();
+        let client = reqwest::Client::new();
+
+        // Resolve the currently active Connect device ID from cluster so transfer works
+        // even when another device (e.g. Web SDK or phone) was previously active.
+        let mut from_id = session.device_id().to_string();
+        if let Ok(cl_resp) = client
+            .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+        {
+            if let Ok(cl_json) = cl_resp.json::<serde_json::Value>().await {
+                if let Some(active) = cl_json
+                    .get("active_device_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    from_id = active.to_string();
+                }
+            }
+        }
+
         let url = format!(
             "https://spclient.wg.spotify.com/connect-state/v1/connect/transfer/from/{from_id}/to/{target_device_id}"
         );
@@ -2179,7 +2208,7 @@ impl LocalAudioEngine {
                 "restore_paused": if play { "resume" } else { "pause" }
             }
         });
-        let resp = reqwest::Client::new()
+        let resp = client
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Accept", "application/json")
@@ -2191,6 +2220,325 @@ impl LocalAudioEngine {
             return Err(format!("connect-state transfer {}", resp.status()));
         }
         Ok(())
+    }
+
+    /// Sends playback control commands (pause/resume/next/prev/seek/volume/shuffle/repeat)
+    /// to any active or specified Spotify Connect device via zero-429 SpClient.
+    pub async fn spclient_device_command(
+        &self,
+        target_device_id: Option<&str>,
+        action: &str,
+        value: Option<u64>,
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+        let from_id = session.device_id();
+        let client = reqwest::Client::new();
+
+        let target_id = if let Some(tid) = target_device_id.filter(|s| !s.is_empty()) {
+            tid.to_string()
+        } else {
+            let cl_resp = client
+                .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/json")
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            let cl_json: serde_json::Value = cl_resp.json().await.map_err(|e| e.to_string())?;
+            cl_json
+                .get("active_device_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "Aktif Spotify Connect cihazı bulunamadı".to_string())?
+                .to_string()
+        };
+
+        if action == "volume" {
+            let pct = value.unwrap_or(70).min(100);
+            let vol_u16 = ((pct * 65535) / 100).min(65535) as u32;
+            let url = format!(
+                "https://spclient.wg.spotify.com/connect-state/v1/connect/volume/from/{from_id}/to/{target_id}"
+            );
+            let resp = client
+                .put(&url)
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/json")
+                .json(&serde_json::json!({ "volume": vol_u16 }))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("connect-state volume {}", resp.status()));
+            }
+            return Ok(());
+        }
+
+        let command = match action {
+            "pause" => serde_json::json!({ "endpoint": "pause" }),
+            "resume" => serde_json::json!({ "endpoint": "resume" }),
+            "next" => serde_json::json!({ "endpoint": "skip_next" }),
+            "prev" => serde_json::json!({ "endpoint": "skip_prev" }),
+            "seek" => serde_json::json!({
+                "endpoint": "seek_to",
+                "value": value.unwrap_or(0)
+            }),
+            "shuffle_on" => serde_json::json!({ "endpoint": "set_shuffling_context", "value": true }),
+            "shuffle_off" => serde_json::json!({ "endpoint": "set_shuffling_context", "value": false }),
+            "repeat_off" => serde_json::json!({ "endpoint": "set_options", "repeating_context": false, "repeating_track": false }),
+            "repeat_context" => serde_json::json!({ "endpoint": "set_options", "repeating_context": true, "repeating_track": false }),
+            "repeat_track" => serde_json::json!({ "endpoint": "set_options", "repeating_context": false, "repeating_track": true }),
+            other => return Err(format!("Desteklenmeyen komut: {other}")),
+        };
+
+        let url = format!(
+            "https://spclient.wg.spotify.com/connect-state/v1/player/command/from/{from_id}/to/{target_id}"
+        );
+        let resp = client
+            .post(&url)
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&serde_json::json!({ "command": command }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("connect-state cmd {action} {}", resp.status()));
+        }
+        Ok(())
+    }
+
+    /// Reads current Spotify Connect cluster playback state & upcoming queue via zero-429 SpClient.
+    pub async fn spclient_get_cluster_playback_and_queue(
+        &self,
+    ) -> Result<(Option<crate::spotify::PlaybackState>, Vec<TrackItem>), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let resp = reqwest::Client::new()
+            .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("connect-state cluster {}", resp.status()));
+        }
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let active_id = json
+            .get("active_device_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if active_id.is_empty() {
+            return Ok((None, Vec::new()));
+        }
+
+        let dev_obj = json.get("devices").and_then(|d| d.get(active_id));
+        let device = dev_obj.map(|d| {
+            let vol = d
+                .get("volume")
+                .and_then(|v| v.as_u64())
+                .map(|v| ((v * 100) / 65535).min(100) as u8);
+            let raw_type = d
+                .get("device_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("COMPUTER");
+            let device_type = match raw_type.to_ascii_uppercase().as_str() {
+                "SMARTPHONE" | "PHONE" => "Telefon",
+                "TABLET" => "Tablet",
+                "COMPUTER" => "Bilgisayar",
+                "SPEAKER" | "CAST_AUDIO" => "Hoparlör",
+                "TV" | "CAST_VIDEO" => "TV",
+                "GAME_CONSOLE" => "Konsol",
+                _ => raw_type,
+            }
+            .to_string();
+            SpotifyDevice {
+                id: Some(active_id.to_string()),
+                name: d
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Spotify Cihazı")
+                    .to_string(),
+                device_type,
+                is_active: true,
+                volume_percent: vol,
+            }
+        });
+
+        let ps = match json.get("player_state") {
+            Some(v) if v.is_object() => v,
+            _ => return Ok((None, Vec::new())),
+        };
+
+        // Resolve upcoming queue tracks (up to 15) via zero-429 batched extended metadata.
+        let next_uris: Vec<SpotifyUri> = ps
+            .get("next_tracks")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.get("uri").and_then(|u| u.as_str()))
+                    .filter(|u| u.starts_with("spotify:track:"))
+                    .take(15)
+                    .filter_map(|u| SpotifyUri::from_uri(u).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let queue_items = if next_uris.is_empty() {
+            Vec::new()
+        } else {
+            resolve_tracks_batch(&session, next_uris)
+                .await
+                .unwrap_or_default()
+        };
+
+        let track_obj = match ps.get("track") {
+            Some(v) if v.is_object() => v,
+            _ => return Ok((None, queue_items)),
+        };
+        let uri = track_obj
+            .get("uri")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if uri.is_empty() {
+            return Ok((None, queue_items));
+        }
+
+        let parse_u64 = |v: Option<&serde_json::Value>| -> u64 {
+            v.and_then(|x| {
+                x.as_u64()
+                    .or_else(|| x.as_i64().map(|n| n.max(0) as u64))
+                    .or_else(|| x.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+            .unwrap_or(0)
+        };
+        let duration_ms = parse_u64(ps.get("duration"));
+        let base_pos = parse_u64(ps.get("position_as_of_timestamp"));
+        let ts = parse_u64(ps.get("timestamp"));
+        let is_paused = ps.get("is_paused").and_then(|v| v.as_bool()).unwrap_or(true);
+        let is_playing = ps
+            .get("is_playing")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+            && !is_paused;
+        let progress_ms = if is_playing && ts > 0 {
+            let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+            let computed = base_pos.saturating_add(now_ms.saturating_sub(ts));
+            if duration_ms > 0 {
+                computed.min(duration_ms)
+            } else {
+                computed
+            }
+        } else {
+            base_pos
+        };
+
+        let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
+        let meta = track_obj.get("metadata");
+        let name = meta
+            .and_then(|m| m.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Parça")
+            .to_string();
+        let artist_name = meta
+            .and_then(|m| m.get("artist_name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let artist_uri = meta
+            .and_then(|m| m.get("artist_uri"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let album_name = meta
+            .and_then(|m| m.get("album_title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let album_uri = meta
+            .and_then(|m| m.get("album_uri"))
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string);
+        let raw_img = meta
+            .and_then(|m| {
+                m.get("image_xlarge_url")
+                    .or_else(|| m.get("image_large_url"))
+                    .or_else(|| m.get("image_url"))
+            })
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let album_image_url = normalize_spotify_image_url(raw_img);
+
+        let mut track_item = TrackItem {
+            id,
+            uri: uri.clone(),
+            name,
+            artists: if artist_name.is_empty() {
+                Vec::new()
+            } else {
+                vec![artist_name]
+            },
+            artist_uris: if artist_uri.is_empty() {
+                Vec::new()
+            } else {
+                vec![artist_uri]
+            },
+            album_name,
+            album_uri,
+            album_image_url,
+            duration_ms,
+            explicit: false,
+            added_by: None,
+            added_by_id: None,
+        };
+
+        if (track_item.name == "Parça"
+            || track_item.artists.is_empty()
+            || track_item.album_image_url.is_none())
+            && uri.starts_with("spotify:track:")
+        {
+            if let Ok(parsed_uri) = SpotifyUri::from_uri(&uri) {
+                if let Ok(meta_track) = MetaTrack::get(&session, &parsed_uri).await {
+                    let resolved = meta_track_to_item(meta_track);
+                    if track_item.duration_ms == 0 {
+                        track_item.duration_ms = resolved.duration_ms;
+                    }
+                    track_item.name = resolved.name;
+                    track_item.artists = resolved.artists;
+                    track_item.artist_uris = resolved.artist_uris;
+                    track_item.album_name = resolved.album_name;
+                    track_item.album_uri = resolved.album_uri;
+                    track_item.album_image_url = resolved.album_image_url;
+                    track_item.explicit = resolved.explicit;
+                }
+            }
+        }
+
+        Ok((
+            Some(crate::spotify::PlaybackState {
+                is_playing,
+                progress_ms,
+                device,
+                track: Some(track_item),
+            }),
+            queue_items,
+        ))
     }
 
     /// Starts playback of a context or track on a specific Spotify Connect device (e.g. Web Playback SDK)

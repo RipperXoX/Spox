@@ -220,13 +220,7 @@
     activeIdx = -1;
     searchInputEl?.blur();
     addRecentTrack(track);
-    try {
-      await playSpotify({ trackUri: track.uri });
-      await spotifyStore.refreshPlayback();
-      spotifyStore.queueVersion += 1;
-    } catch (err) {
-      spotifyStore.errorMessage = String(err);
-    }
+    await spotifyStore.playTrack(track);
   }
 
   function handleSearchKeyDown(e: KeyboardEvent) {

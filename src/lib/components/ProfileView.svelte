@@ -68,6 +68,14 @@
   });
 
   const displayFollowers = $derived<ProfilePerson[]>(profileView?.followers ?? []);
+  const avatarSrc = $derived(
+    isOtherUser ? (profileView?.imageUrl ?? null) : (profileView?.imageUrl || user?.avatarUrl || null)
+  );
+  const displayName = $derived(
+    isOtherUser
+      ? (profileView?.name ?? "Spotify Kullanıcısı")
+      : (profileView?.name ?? user?.displayName ?? "Spotify Kullanıcısı")
+  );
 
   const displayPublicPlaylists = $derived.by(() => {
     if (profileView && profileView.publicPlaylists.length > 0) {
@@ -83,6 +91,9 @@
             }
           : p;
       });
+    }
+    if (isOtherUser) {
+      return profileView?.publicPlaylists ?? [];
     }
     return spotifyStore.playlists;
   });
@@ -216,15 +227,15 @@
 <div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-6">
   <!-- Profile Hero Header -->
   <div class="mb-7 flex flex-wrap items-end gap-5 rounded-2xl bg-white/[0.03] p-5 ring-1 ring-white/[0.06]">
-    {#if profileView?.imageUrl || user?.avatarUrl}
+    {#if avatarSrc}
       <img
-        src={cachedCoverUrl((profileView?.imageUrl || user?.avatarUrl)!)}
-        alt={profileView?.name ?? user?.displayName ?? "Profil"}
+        src={cachedCoverUrl(avatarSrc)}
+        alt={displayName}
         class="h-24 w-24 shrink-0 rounded-full object-cover shadow-lg ring-2 ring-white/[0.08]"
       />
     {:else}
       <div class="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#38d9e8]/30 to-[#5eead4]/10 text-3xl font-semibold text-[#5eead4] ring-2 ring-[#38d9e8]/30">
-        {(profileView?.name ?? user?.displayName ?? "S").slice(0, 1).toUpperCase()}
+        {displayName.slice(0, 1).toUpperCase()}
       </div>
     {/if}
 
@@ -233,14 +244,14 @@
         <span class="text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
           Spotify Profili
         </span>
-        {#if user?.product}
+        {#if !isOtherUser && user?.product}
           <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium capitalize text-[#5eead4] ring-1 ring-[#38d9e8]/30">
             {user.product}
           </span>
         {/if}
       </div>
       <h1 class="mt-1 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
-        {profileView?.name ?? user?.displayName ?? "Spotify Kullanıcısı"}
+        {displayName}
       </h1>
       <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#989da8]">
         <span>

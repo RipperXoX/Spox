@@ -90,8 +90,18 @@
 
   async function playEpisode(ep: PodcastEpisode) {
     try {
-      await playSpotify({ trackUri: ep.uri });
-      await spotifyStore.refreshPlayback();
+      await spotifyStore.playTrack({
+        id: ep.id,
+        uri: ep.uri,
+        name: ep.name,
+        artists: [selectedShow?.publisher || selectedShow?.name || "Podcast"],
+        artistUris: [],
+        albumName: selectedShow?.name ?? "Podcast",
+        albumUri: selectedShow?.uri ?? null,
+        albumImageUrl: ep.imageUrl ?? selectedShow?.imageUrl ?? null,
+        durationMs: ep.durationMs,
+        explicit: false,
+      });
     } catch (err) {
       errorText = String(err);
     }

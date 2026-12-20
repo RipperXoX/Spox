@@ -305,6 +305,7 @@ impl AuthManager {
     }
 
     pub async fn clear_websdk_tokens(&self) -> Result<(), AuthError> {
+        self.session_epoch.fetch_add(1, Ordering::AcqRel);
         *self.sdk_tokens.write().await = None;
         let _ = tokio::task::spawn_blocking(|| {
             let _ = delete_tokens_from_keyring_user(KEYRING_WEBSDK_USER);
@@ -313,34 +314,53 @@ impl AuthManager {
         Ok(())
     }
 
-    pub async fn get_valid_websdk_access_token(&self) -> Result<String, AuthError> {
+    /// Returns a valid access token ONLY if the user configured a personal Developer Web SDK Client ID.
+    /// Never falls back to the shared desktop Client ID (safe for zero-429 Web API calls).
+    pub async fn get_personal_websdk_access_token(&self) -> Option<String> {
         let maybe_sdk = { self.sdk_tokens.read().await.clone() };
-        let Some(tokens) = maybe_sdk else {
-            return self.get_valid_access_token().await;
-        };
+        let tokens = maybe_sdk?;
         if tokens.expires_at - Utc::now().timestamp() > 90 {
-            return Ok(tokens.access_token);
+            return Some(tokens.access_token);
         }
         let _refresh_guard = self.refresh_lock.lock().await;
+        let epoch_before = self.session_epoch.load(Ordering::Acquire);
         let current = { self.sdk_tokens.read().await.clone() };
-        let Some(tokens) = current else {
-            return self.get_valid_access_token().await;
-        };
+        let tokens = current?;
         if tokens.expires_at - Utc::now().timestamp() > 90 {
-            return Ok(tokens.access_token);
+            return Some(tokens.access_token);
         }
-        let Some(refresh_token) = tokens.refresh_token.clone() else {
-            return Err(AuthError::NotAuthenticated);
+        let refresh_token = tokens.refresh_token.clone()?;
+        let refreshed = match self.refresh_tokens(&tokens.client_id, &refresh_token).await {
+            Ok(t) => t,
+            Err(AuthError::NotAuthenticated) => {
+                if self.session_epoch.load(Ordering::Acquire) == epoch_before {
+                    *self.sdk_tokens.write().await = None;
+                    let _ = tokio::task::spawn_blocking(|| {
+                        let _ = delete_tokens_from_keyring_user(KEYRING_WEBSDK_USER);
+                    })
+                    .await;
+                }
+                return None;
+            }
+            Err(_) => return None,
         };
-        let refreshed = self.refresh_tokens(&tokens.client_id, &refresh_token).await?;
+        if self.session_epoch.load(Ordering::Acquire) != epoch_before {
+            return None;
+        }
         let to_save = refreshed.clone();
-        tokio::task::spawn_blocking(move || {
+        let _ = tokio::task::spawn_blocking(move || {
             save_tokens_to_keyring_user(KEYRING_WEBSDK_USER, &to_save)
         })
-        .await
-        .map_err(|e| AuthError::Keyring(e.to_string()))??;
+        .await;
         *self.sdk_tokens.write().await = Some(refreshed.clone());
-        Ok(refreshed.access_token)
+        Some(refreshed.access_token)
+    }
+
+    pub async fn get_valid_websdk_access_token(&self) -> Result<String, AuthError> {
+        if let Some(tok) = self.get_personal_websdk_access_token().await {
+            return Ok(tok);
+        }
+        self.get_valid_access_token().await
     }
 
     async fn exchange_code(
