@@ -32,11 +32,7 @@
     }
   }
 
-  onMount(() => {
-    void refresh();
-  });
-
-  // Auto-refresh when active track changes so newly played songs appear immediately.
+  // Runs on mount and auto-refreshes when active track changes.
   $effect(() => {
     const _uri = spotifyStore.playback?.track?.uri ?? null;
     void _uri;

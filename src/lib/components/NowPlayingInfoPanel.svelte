@@ -1,17 +1,20 @@
+<script module lang="ts">
+  import type { AlbumDetail } from "../ipc/commands";
+  const albumCache = new Map<string, AlbumDetail>();
+  const MAX_ALBUM_CACHE = 60;
+</script>
+
 <script lang="ts">
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     getAlbumDetail,
-    type AlbumDetail,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
-
-  const albumCache = new Map<string, AlbumDetail>();
 
   let albumDetail = $state<AlbumDetail | null>(null);
   let albumLoading = $state(false);
@@ -75,7 +78,11 @@
       albumDetail = null;
       void getAlbumDetail(id)
         .then((detail) => {
-          albumCache.set(id, detail);
+          if (albumCache.size >= MAX_ALBUM_CACHE) {
+          const oldest = albumCache.keys().next().value;
+          if (oldest) albumCache.delete(oldest);
+        }
+        albumCache.set(id, detail);
           if (lastAlbumId === id) {
             albumDetail = detail;
           }

@@ -179,14 +179,12 @@
     }
   }
 
-  // Live RAM & Power Monitor — polls every 3s ONLY while Settings is mounted (0% CPU when closed).
+  // Live RAM & Power Monitor — polls every 3s ONLY while Settings is visible (0% CPU when hidden).
   onMount(() => {
     let disposed = false;
+    let timerId: ReturnType<typeof setInterval> | null = null;
     void getObsOverlayStatus().then((st) => {
       if (!disposed) obsStatus = st;
-    });
-    void getDiagnosticLogs().then((logs) => {
-      if (!disposed) diagLogs = logs;
     });
     const poll = () => {
       if (document.hidden || disposed) return;
@@ -194,11 +192,27 @@
         if (!disposed) usage = res;
       });
     };
-    poll();
-    const id = setInterval(poll, 3000);
+    const startTimer = () => {
+      if (timerId) clearInterval(timerId);
+      poll();
+      timerId = setInterval(poll, 3000);
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        if (timerId) {
+          clearInterval(timerId);
+          timerId = null;
+        }
+      } else {
+        startTimer();
+      }
+    };
+    startTimer();
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       disposed = true;
-      clearInterval(id);
+      if (timerId) clearInterval(timerId);
+      document.removeEventListener("visibilitychange", onVis);
     };
   });
 

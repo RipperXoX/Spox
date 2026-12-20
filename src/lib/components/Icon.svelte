@@ -111,7 +111,7 @@
   {:else if name === "device"}
     <rect x="3" y="4" width="14" height="10" rx="2" />
     <path d="M7 18h6" />
-    <rect x="14" y="10" width="7" height="10" rx="1.5" fill="#1a1c20" />
+    <rect x="14" y="10" width="7" height="10" rx="1.5" fill="none" />
   {:else if name === "command"}
     <path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3Z" />
   {:else if name === "check"}

@@ -366,7 +366,9 @@ html.light .bg-\[\#25272e\] {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
-html.light .bg-\[\#131418\] {
+html.light .bg-\[\#131418\],
+html.light .bg-\[\#181a1e\],
+html.light .bg-\[\#22262b\] {
   background-color: #eff1f5 !important;
 }
 
@@ -386,7 +388,15 @@ html.light .text-\[\#111214\] {
 }
 
 html.light .text-\[\#5eead4\] {
-  color: #0e7490 !important;
+  color: var(--spox-accent, #0e7490) !important;
+}
+
+html.light .text-white\/32 {
+  color: rgba(24, 26, 32, 0.34) !important;
+}
+
+html.light .text-white\/56 {
+  color: rgba(24, 26, 32, 0.58) !important;
 }
 
 html.light .text-\[\#38d9e8\] {

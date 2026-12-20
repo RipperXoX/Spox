@@ -138,6 +138,7 @@ pub struct LocalAudioEngine {
     eq_state: Arc<SharedEqState>,
     meter: Arc<AudioMeter>,
     bitrate: Arc<AtomicU16>,
+    http: reqwest::Client,
     cache: Option<Arc<CacheStore>>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     local_queue: Arc<RwLock<Vec<TrackItem>>>,
@@ -146,12 +147,17 @@ pub struct LocalAudioEngine {
 
 impl Default for LocalAudioEngine {
     fn default() -> Self {
-        Self::new(EqConfig::default(), 320, None)
+        Self::new(reqwest::Client::new(), EqConfig::default(), 320, None)
     }
 }
 
 impl LocalAudioEngine {
-    pub fn new(initial_eq: EqConfig, initial_bitrate: u16, cache: Option<Arc<CacheStore>>) -> Self {
+    pub fn new(
+        http: reqwest::Client,
+        initial_eq: EqConfig,
+        initial_bitrate: u16,
+        cache: Option<Arc<CacheStore>>,
+    ) -> Self {
         let normalized_kbps = normalize_bitrate_kbps(initial_bitrate);
         let status = LocalEngineStatus {
             bitrate_kbps: normalized_kbps,
@@ -166,6 +172,7 @@ impl LocalAudioEngine {
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
             meter: Arc::new(AudioMeter::default()),
             bitrate: Arc::new(AtomicU16::new(normalized_kbps)),
+            http,
             cache,
             liked_uris_cache: RwLock::new(None),
             local_queue: Arc::new(RwLock::new(Vec::new())),
@@ -1667,7 +1674,7 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
 
-        let http_client = reqwest::Client::new();
+        let http_client = &self.http;
         let url = "https://spclient.wg.spotify.com/collection/v2/write";
 
         // 1. Try JSON payload with exact `spotify.collection.proto.v2.WriteRequest` field names
@@ -1752,7 +1759,7 @@ impl LocalAudioEngine {
         changes.want_sync_result = Some(false);
 
         let body = changes.write_to_bytes().map_err(|e| e.to_string())?;
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let resp = client
             .post("https://spclient.wg.spotify.com/playlist/v2/playlist")
             .bearer_auth(&token.access_token)
@@ -1900,7 +1907,7 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
         if let Ok(rev_resp) = client
             .get(format!("{pl_base}?from=0&length=0"))
@@ -1983,7 +1990,7 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
         if let Ok(rev_resp) = client
             .get(format!("{pl_base}?from=0&length=0"))
@@ -2038,7 +2045,7 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
 
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let up_resp = client
             .post("https://image-upload.spotify.com/v4/playlist")
             .bearer_auth(&token.access_token)
@@ -2097,7 +2104,7 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
 
-        let resp = reqwest::Client::new()
+        let resp = self.http
             .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
             .bearer_auth(&token.access_token)
             .header("Accept", "application/json")
@@ -2177,7 +2184,7 @@ impl LocalAudioEngine {
             .auth_token()
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
-        let client = reqwest::Client::new();
+        let client = &self.http;
 
         // Resolve the currently active Connect device ID from cluster so transfer works
         // even when another device (e.g. Web SDK or phone) was previously active.
@@ -2240,7 +2247,7 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
         let from_id = session.device_id();
-        let client = reqwest::Client::new();
+        let client = &self.http;
 
         let target_id = if let Some(tid) = target_device_id.filter(|s| !s.is_empty()) {
             tid.to_string()
@@ -2329,7 +2336,7 @@ impl LocalAudioEngine {
             .await
             .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
 
-        let resp = reqwest::Client::new()
+        let resp = self.http
             .get("https://spclient.wg.spotify.com/connect-state/v1/cluster")
             .bearer_auth(&token.access_token)
             .header("Accept", "application/json")
@@ -2595,7 +2602,7 @@ impl LocalAudioEngine {
         };
 
         let body = serde_json::json!({ "command": command });
-        let resp = reqwest::Client::new()
+        let resp = self.http
             .post(&url)
             .bearer_auth(&token.access_token)
             .header("Accept", "application/json")
@@ -2654,7 +2661,7 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
         if let Ok(rev_resp) = client
             .get(format!("{pl_base}?from=0&length=0"))
@@ -2731,7 +2738,7 @@ impl LocalAudioEngine {
         changes.want_resulting_revisions = Some(false);
         changes.want_sync_result = Some(false);
 
-        let client = reqwest::Client::new();
+        let client = &self.http;
         let pl_base = format!("https://spclient.wg.spotify.com/playlist/v2/playlist/{playlist_id}");
         if let Ok(rev_resp) = client
             .get(format!("{pl_base}?from=0&length=0"))

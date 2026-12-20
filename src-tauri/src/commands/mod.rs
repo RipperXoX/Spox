@@ -40,7 +40,9 @@ impl AppState {
     pub fn initialize() -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .user_agent(concat!("Spox/", env!("CARGO_PKG_VERSION")))
-            .pool_max_idle_per_host(4)
+            .connect_timeout(std::time::Duration::from_secs(8))
+            .timeout(std::time::Duration::from_secs(20))
+            .pool_max_idle_per_host(6)
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -64,6 +66,7 @@ impl AppState {
             .and_then(|raw| raw.parse::<u16>().ok())
             .unwrap_or(320);
         let audio = Arc::new(LocalAudioEngine::new(
+            http.clone(),
             initial_eq,
             initial_bitrate,
             Some(Arc::clone(&cache)),
@@ -750,38 +753,43 @@ pub async fn upload_playlist_cover(
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use image::codecs::jpeg::JpegEncoder;
 
-    let raw_b64 = image_base64
-        .split_once(',')
-        .map(|(_, data)| data)
-        .unwrap_or(&image_base64)
-        .trim();
-    let decoded = STANDARD
-        .decode(raw_b64.as_bytes())
-        .map_err(|_| "Görsel verisi okunamadı.".to_string())?;
+    let jpeg_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let raw_b64 = image_base64
+            .split_once(',')
+            .map(|(_, data)| data)
+            .unwrap_or(&image_base64)
+            .trim();
+        let decoded = STANDARD
+            .decode(raw_b64.as_bytes())
+            .map_err(|_| "Görsel verisi okunamadı.".to_string())?;
 
-    let img = image::load_from_memory(&decoded)
-        .map_err(|_| "Desteklenmeyen görsel formatı (JPG veya PNG seçin).".to_string())?;
+        let img = image::load_from_memory(&decoded)
+            .map_err(|_| "Desteklenmeyen görsel formatı (JPG veya PNG seçin).".to_string())?;
 
-    // Center-crop to square and resize to 512x512 so it always stays well under Spotify's 256 KB limit.
-    let (w, h) = (img.width(), img.height());
-    let side = w.min(h);
-    let cropped = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
-    let resized = cropped.resize_exact(512, 512, image::imageops::FilterType::Lanczos3);
-    let rgb = resized.to_rgb8();
+        // Center-crop to square and resize to 512x512 so it always stays well under Spotify's 256 KB limit.
+        let (w, h) = (img.width(), img.height());
+        let side = w.min(h);
+        let cropped = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
+        let resized = cropped.resize_exact(512, 512, image::imageops::FilterType::Lanczos3);
+        let rgb = resized.to_rgb8();
 
-    let mut jpeg_bytes = Vec::new();
-    let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, 84);
-    encoder
-        .encode_image(&rgb)
-        .map_err(|e| format!("JPEG dönüştürme hatası: {e}"))?;
-
-    if jpeg_bytes.len() > 250_000 {
-        jpeg_bytes.clear();
-        let mut encoder_low = JpegEncoder::new_with_quality(&mut jpeg_bytes, 68);
-        encoder_low
+        let mut jpeg_bytes = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, 84);
+        encoder
             .encode_image(&rgb)
-            .map_err(|e| format!("JPEG sıkıştırma hatası: {e}"))?;
-    }
+            .map_err(|e| format!("JPEG dönüştürme hatası: {e}"))?;
+
+        if jpeg_bytes.len() > 250_000 {
+            jpeg_bytes.clear();
+            let mut encoder_low = JpegEncoder::new_with_quality(&mut jpeg_bytes, 68);
+            encoder_low
+                .encode_image(&rgb)
+                .map_err(|e| format!("JPEG sıkıştırma hatası: {e}"))?;
+        }
+        Ok(jpeg_bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
 
     if state
         .audio

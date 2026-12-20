@@ -228,6 +228,9 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+const IS_WINDOWS =
+  typeof navigator !== "undefined" && navigator.userAgent.toLowerCase().includes("windows");
+
 /**
  * Routes Spotify cover images through Spox's 250 MB Rust LRU disk cache (`spox-cover://`).
  */
@@ -236,8 +239,7 @@ export function cachedCoverUrl(rawUrl: string | null | undefined): string | null
   if (!isTauriRuntime() || !rawUrl.startsWith("https://")) return rawUrl;
   try {
     const encoded = btoa(rawUrl).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-    const isWindows = navigator.userAgent.toLowerCase().includes("windows");
-    return isWindows
+    return IS_WINDOWS
       ? `http://spox-cover.localhost/${encoded}`
       : `spox-cover://localhost/${encoded}`;
   } catch {

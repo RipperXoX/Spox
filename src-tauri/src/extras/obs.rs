@@ -141,7 +141,12 @@ async fn handle_connection(
     audio: Arc<LocalAudioEngine>,
 ) {
     let mut buf = [0u8; 2048];
-    let Ok(n) = socket.read(&mut buf).await else {
+    let Ok(Ok(n)) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        socket.read(&mut buf),
+    )
+    .await
+    else {
         return;
     };
     if n == 0 {

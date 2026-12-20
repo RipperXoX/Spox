@@ -91,21 +91,27 @@
   }
 
   async function handleRemove(idx: number) {
+    const prev = remoteQueue;
     remoteQueue = remoteQueue.filter((_, i) => i !== idx);
-    await removeQueueTrack(idx);
+    try {
+      await removeQueueTrack(idx);
+    } catch {
+      remoteQueue = prev;
+    }
   }
 
   async function handleClear() {
+    const prev = remoteQueue;
     remoteQueue = [];
-    await clearQueue();
-    spotifyStore.showToast("Sıra temizlendi");
+    try {
+      await clearQueue();
+      spotifyStore.showToast("Sıra temizlendi");
+    } catch {
+      remoteQueue = prev;
+    }
   }
 
-  onMount(() => {
-    void refresh();
-  });
-
-  // Auto-refresh queue when active track changes or user enqueues a track.
+  // Runs on mount and auto-refreshes when active track changes or user enqueues a track.
   $effect(() => {
     const _trackUri = spotifyStore.playback?.track?.uri ?? null;
     const _ver = spotifyStore.queueVersion;
