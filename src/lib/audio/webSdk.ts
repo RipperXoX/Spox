@@ -145,9 +145,10 @@ function ensureSdkLoaded(): Promise<void> {
 
 function sliderToSdkVolume(percent: number): number {
   const norm = Math.max(0, Math.min(100, percent)) / 100;
-  // Perceptual power curve (~2.2) matches librespot's logarithmic mixer loudness
-  // so switching between Yerel and Uyumlu keeps consistent volume.
-  return Math.pow(norm, 2.2);
+  if (norm === 0) return 0;
+  // librespot uses a logarithmic mixer + loudness normalization (~-5 dB headroom),
+  // while Web SDK outputs un-normalized linear gain; cubic * 0.55 aligns perceived loudness.
+  return Math.pow(norm, 3.0) * 0.55;
 }
 
 export class WebPlaybackSdkEngine {
