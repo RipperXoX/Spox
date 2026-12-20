@@ -180,6 +180,7 @@ class SpotifyStore {
         onStateChanged: (pb, nextQueue) => {
           if (this.audioEngineMode !== "web-sdk") return;
           if (pb) {
+            this.webSdkError = null;
             const inSeekGuard = performance.now() < this.seekGuardUntil;
             this.playback = inSeekGuard && this.playback
               ? { ...pb, progressMs: this.playback.progressMs }

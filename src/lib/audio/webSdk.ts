@@ -254,6 +254,7 @@ export class WebPlaybackSdkEngine {
         });
 
         player.addListener("playback_error", ({ message }) => {
+          if (/no list was loaded/i.test(message)) return;
           callbacks.onError(`Web SDK oynatma hatası: ${message}`);
         });
 
