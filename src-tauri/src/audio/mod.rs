@@ -30,6 +30,7 @@ use librespot_metadata::{
 use librespot_playback::audio_backend;
 use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
 use librespot_playback::mixer::{self, Mixer, MixerConfig};
+use librespot_playback::config::VolumeCtrl;
 use librespot_playback::player::{Player, PlayerEvent};
 use librespot_protocol::extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery};
 use librespot_protocol::extension_kind::ExtensionKind;
@@ -338,7 +339,11 @@ impl LocalAudioEngine {
         let mixer_builder = mixer::find(None).ok_or_else(|| {
             AudioError::MixerInit("Varsayılan SoftMixer bulunamadı".to_string())
         })?;
-        let mixer = mixer_builder(MixerConfig::default())
+        let mixer_config = MixerConfig {
+            volume_ctrl: VolumeCtrl::Log(45.0),
+            ..MixerConfig::default()
+        };
+        let mixer = mixer_builder(mixer_config)
             .map_err(|e| AudioError::MixerInit(e.to_string()))?;
 
         let selected_kbps = self.bitrate.load(Ordering::Acquire);
@@ -349,6 +354,7 @@ impl LocalAudioEngine {
                 _ => Bitrate::Bitrate320,
             },
             normalisation: true,
+            normalisation_pregain_db: 4.0,
             position_update_interval: Some(Duration::from_millis(1000)),
             ..PlayerConfig::default()
         };

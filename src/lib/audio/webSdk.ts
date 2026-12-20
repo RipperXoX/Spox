@@ -146,9 +146,8 @@ function ensureSdkLoaded(): Promise<void> {
 function sliderToSdkVolume(percent: number): number {
   const norm = Math.max(0, Math.min(100, percent)) / 100;
   if (norm === 0) return 0;
-  // librespot uses a logarithmic mixer + loudness normalization (~-5 dB headroom),
-  // while Web SDK outputs un-normalized linear gain; cubic * 0.55 aligns perceived loudness.
-  return Math.pow(norm, 3.0) * 0.55;
+  // Matches librespot's 45 dB log mixer + +4 dB pregain loudness curve.
+  return Math.pow(norm, 2.2) * 0.85;
 }
 
 export class WebPlaybackSdkEngine {
