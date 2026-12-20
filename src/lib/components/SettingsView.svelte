@@ -711,9 +711,11 @@
                 </span>
               </div>
               <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                {spotifyStore.localEngine?.running
-                  ? "Resmi Spotify kapalıyken doğrudan çalar."
-                  : "Spotify Premium gerektirir."}
+                {spotifyStore.audioEngineMode === "web-sdk"
+                  ? "Uyumlu (Resmi DRM) modunda ses Web SDK'dan çalar; bu motor listeler/arama için 429'suz açık kalmalıdır."
+                  : spotifyStore.localEngine?.running
+                    ? "Resmi Spotify kapalıyken doğrudan çalar."
+                    : "Spotify Premium gerektirir."}
               </div>
               {#if spotifyStore.localEngine?.lastError}
                 <div class="mt-1 text-[11px] text-amber-300/90">

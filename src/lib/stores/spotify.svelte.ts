@@ -721,8 +721,23 @@ class SpotifyStore {
     this.errorMessage = null;
     this.lastContextUri = contextUri ?? null;
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
+    const isWeb = this.audioEngineMode === "web-sdk";
+    // Instant 0ms optimistic UI update for the bottom player bar & progress track.
+    this.seekGuardUntil = performance.now() + 1200;
+    this.playback = {
+      isPlaying: true,
+      progressMs: 0,
+      device: {
+        id: isWeb ? (webSdkEngine.deviceId ?? "spox-web") : "local-spox",
+        name: isWeb ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
+        deviceType: "Computer",
+        isActive: true,
+        volumePercent: this.lastVolume,
+      },
+      track,
+    };
     try {
-      if (this.audioEngineMode === "web-sdk") {
+      if (isWeb) {
         const devId = await this.ensureWebSdkReady();
         if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
         await playOnDevice({
@@ -772,6 +787,7 @@ class SpotifyStore {
 
   async playExplicit() {
     this.errorMessage = null;
+    if (this.playback) this.playback = { ...this.playback, isPlaying: true };
     try {
       if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
         await webSdkEngine.resume();
@@ -786,6 +802,7 @@ class SpotifyStore {
 
   async pauseExplicit() {
     this.errorMessage = null;
+    if (this.playback) this.playback = { ...this.playback, isPlaying: false };
     try {
       if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
         await webSdkEngine.pause();
@@ -800,12 +817,14 @@ class SpotifyStore {
 
   async togglePlayPause() {
     this.errorMessage = null;
+    const wasPlaying = Boolean(this.playback?.isPlaying);
+    if (this.playback) this.playback = { ...this.playback, isPlaying: !wasPlaying };
     try {
       if (this.audioEngineMode === "web-sdk" && this.webSdkReady) {
         await webSdkEngine.togglePlay();
         return;
       }
-      if (this.playback?.isPlaying) {
+      if (wasPlaying) {
         await pauseSpotify();
       } else {
         await playSpotify();
