@@ -207,7 +207,7 @@
             </div>
           </button>
 
-          <div class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <div class="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
             <AddToPlaylistMenu {track} position="up" />
             <button
               type="button"
@@ -223,7 +223,7 @@
           </div>
 
           {#if remoteQueue.length > 0}
-            <div class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <div class="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
               {#if idx > 0}
                 <button
                   type="button"
