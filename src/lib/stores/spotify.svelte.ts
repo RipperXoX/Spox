@@ -744,9 +744,6 @@ class SpotifyStore {
 
   async refreshDevices() {
     if (!this.isAuthenticated) return;
-    if (this.audioEngineMode === "web-sdk" && this.webSdkReady && this.playback) {
-      return;
-    }
     const epoch = this.sessionEpoch;
     try {
       const devices = await getDevices();

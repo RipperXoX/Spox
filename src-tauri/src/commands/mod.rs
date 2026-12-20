@@ -1198,9 +1198,58 @@ pub async fn search_spotify(
 #[tauri::command]
 pub async fn get_devices(state: State<'_, AppState>) -> Result<Vec<SpotifyDevice>, String> {
     if let Ok(devs) = state.audio.fetch_spclient_devices().await {
-        return Ok(devs);
+        if !devs.is_empty() {
+            return Ok(devs);
+        }
     }
-    state.spotify.get_devices().await.map_err(|e| e.to_string())
+    // If a personal Web SDK token is connected, query Web API devices with zero 429
+    // as a secondary discovery path for mobile/desktop Connect devices.
+    if let Ok(sdk_tok) = state.auth.get_valid_websdk_access_token().await {
+        if let Ok(resp) = state
+            .http
+            .get("https://api.spotify.com/v1/me/player/devices")
+            .bearer_auth(&sdk_tok)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(arr) = json.get("devices").and_then(|v| v.as_array()) {
+                        let out: Vec<SpotifyDevice> = arr
+                            .iter()
+                            .filter_map(|d| {
+                                let name = d.get("name")?.as_str()?.to_string();
+                                if name.eq_ignore_ascii_case("Spox") {
+                                    return None;
+                                }
+                                Some(SpotifyDevice {
+                                    id: d.get("id").and_then(|v| v.as_str()).map(ToString::to_string),
+                                    name,
+                                    device_type: d
+                                        .get("type")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("Cihaz")
+                                        .to_string(),
+                                    is_active: d
+                                        .get("is_active")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false),
+                                    volume_percent: d
+                                        .get("volume_percent")
+                                        .and_then(|v| v.as_u64())
+                                        .map(|v| v.min(100) as u8),
+                                })
+                            })
+                            .collect();
+                        if !out.is_empty() {
+                            return Ok(out);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(Vec::new())
 }
 
 #[tauri::command]
