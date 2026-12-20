@@ -1151,7 +1151,7 @@
                   : ""}
               </p>
 
-              <div class="mt-3.5 flex items-center gap-2.5">
+              <div class="mt-3 flex items-center gap-3">
                 <button
                   type="button"
                   onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
@@ -1164,12 +1164,24 @@
 
                 <button
                   type="button"
-                  onclick={() => void playContext(tabsStore.activeTab?.playlistUri, true)}
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:text-white active:scale-95"
-                  title="Karıştırarak oynat"
+                  onclick={() => {
+                    const plUri = tabsStore.activeTab?.playlistUri;
+                    if (plUri && spotifyStore.lastContextUri === plUri && spotifyStore.playback?.track) {
+                      void spotifyStore.toggleShuffle();
+                    } else {
+                      void playContext(plUri, true);
+                    }
+                  }}
+                  class="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {spotifyStore.shuffle
+                    ? 'text-[#38d9e8]'
+                    : 'text-[#989da8] hover:text-white'}"
+                  title={spotifyStore.shuffle ? "Karışık çalma açık" : "Karıştırarak oynat"}
                   aria-label="Karıştırarak oynat"
                 >
-                  <Icon name="shuffle" size={18} />
+                  <Icon name="shuffle" size={17} />
+                  {#if spotifyStore.shuffle}
+                    <span class="absolute bottom-1 h-1 w-1 rounded-full bg-[#38d9e8]"></span>
+                  {/if}
                 </button>
 
                 <button
@@ -1183,8 +1195,8 @@
                       imageUrl: plSummary?.imageUrl ?? null,
                       mosaicUrls: plSummary?.mosaicUrls,
                     })}
-                  class="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:scale-95 {allDl
-                    ? 'text-[#5eead4] hover:opacity-80'
+                  class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {allDl
+                    ? 'text-[#5eead4]'
                     : 'text-[#989da8] hover:text-white'}"
                   title={allDl
                     ? `İndirildi (${dlCount} parça)`
@@ -1193,7 +1205,13 @@
                       : "Tümünü çevrimdışı önbelleğe indir"}
                   aria-label="Listeyi indir"
                 >
-                  <Icon name={allDl ? "check" : "download"} size={18} />
+                  {#if allDl}
+                    <span class="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.75px] border-[#5eead4]">
+                      <Icon name="check" size={11} />
+                    </span>
+                  {:else}
+                    <Icon name="download" size={17} />
+                  {/if}
                 </button>
 
                 {#if !canEditPl}
@@ -1201,13 +1219,13 @@
                   <button
                     type="button"
                     onclick={() => void handleTogglePlaylistInLibrary(pid, inLib)}
-                    class="flex h-9 w-9 items-center justify-center rounded-full transition-colors active:scale-95 {inLib
+                    class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {inLib
                       ? 'text-[#5eead4] hover:text-red-300'
                       : 'text-[#989da8] hover:text-white'}"
                     title={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
                     aria-label={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
                   >
-                    <Icon name={inLib ? "check" : "plus"} size={18} />
+                    <Icon name={inLib ? "check" : "plus"} size={17} />
                   </button>
                 {/if}
 
@@ -1215,11 +1233,11 @@
                   <button
                     type="button"
                     onclick={() => (playlistMenuOpen = !playlistMenuOpen)}
-                    class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:text-white active:scale-95"
+                    class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-white active:scale-95"
                     title="Diğer seçenekler"
                     aria-label="Diğer seçenekler"
                   >
-                    <Icon name="more" size={18} />
+                    <Icon name="more" size={17} />
                   </button>
 
                   {#if playlistMenuOpen}
