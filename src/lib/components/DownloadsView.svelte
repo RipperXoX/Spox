@@ -93,13 +93,50 @@
 
   const downloadedPlaylistCards = $derived.by(() => {
     const downloadedSet = new Set(stateData.items.map((i) => i.track.id));
-    return Object.values(spotifyStore.downloadedPlaylists)
-      .map((snap) => ({
-        ...snap,
-        readyCount: snap.trackIds.filter((id) => downloadedSet.has(id)).length,
-      }))
-      .filter((snap) => snap.readyCount > 0)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+    if (downloadedSet.size === 0) return [];
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        uri: string;
+        name: string;
+        ownerName: string;
+        imageUrl: string | null;
+        mosaicUrls?: string[];
+        readyCount: number;
+        updatedAt: number;
+      }
+    >();
+
+    for (const snap of Object.values(spotifyStore.downloadedPlaylists)) {
+      const readyCount = snap.trackIds.filter((id) => downloadedSet.has(id)).length;
+      if (readyCount > 0) {
+        byId.set(snap.id, { ...snap, readyCount });
+      }
+    }
+
+    for (const pl of spotifyStore.playlists) {
+      if (byId.has(pl.id)) continue;
+      const tracks = spotifyStore.playlistTracks[pl.id];
+      if (!tracks) continue;
+      const readyCount = tracks.filter((t) => downloadedSet.has(t.id)).length;
+      if (readyCount > 0) {
+        byId.set(pl.id, {
+          id: pl.id,
+          uri: pl.uri,
+          name: pl.name,
+          ownerName: pl.ownerName,
+          imageUrl: pl.imageUrl,
+          mosaicUrls: pl.mosaicUrls,
+          readyCount,
+          updatedAt: 0,
+        });
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => b.readyCount - a.readyCount || b.updatedAt - a.updatedAt
+    );
   });
 
   onMount(() => {

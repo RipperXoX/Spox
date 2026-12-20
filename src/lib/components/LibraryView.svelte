@@ -55,6 +55,55 @@
     );
   });
 
+  const downloadedPlaylistCards = $derived.by(() => {
+    const dlSet = new Set((downloadsState?.items ?? []).map((i) => i.track.id));
+    if (dlSet.size === 0) return [];
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        uri: string;
+        name: string;
+        ownerName: string;
+        imageUrl: string | null;
+        mosaicUrls?: string[];
+        readyCount: number;
+        updatedAt: number;
+      }
+    >();
+
+    for (const snap of Object.values(spotifyStore.downloadedPlaylists)) {
+      const readyCount = snap.trackIds.filter((id) => dlSet.has(id)).length;
+      if (readyCount > 0) {
+        byId.set(snap.id, { ...snap, readyCount });
+      }
+    }
+
+    for (const pl of spotifyStore.playlists) {
+      if (byId.has(pl.id)) continue;
+      const tracks = spotifyStore.playlistTracks[pl.id];
+      if (!tracks) continue;
+      const readyCount = tracks.filter((t) => dlSet.has(t.id)).length;
+      if (readyCount > 0) {
+        byId.set(pl.id, {
+          id: pl.id,
+          uri: pl.uri,
+          name: pl.name,
+          ownerName: pl.ownerName,
+          imageUrl: pl.imageUrl,
+          mosaicUrls: pl.mosaicUrls,
+          readyCount,
+          updatedAt: 0,
+        });
+      }
+    }
+
+    const q = normalizedQuery;
+    return Array.from(byId.values())
+      .filter((p) => !q || p.name.toLowerCase().includes(q))
+      .sort((a, b) => b.readyCount - a.readyCount || b.updatedAt - a.updatedAt);
+  });
+
   const filteredArtists = $derived.by(() => {
     const q = normalizedQuery;
     if (!q) return followedArtists;
@@ -152,9 +201,9 @@
     </div>
   </div>
 
-  <!-- Quick-Access Pinned Hubs (Beğenilenler, İndirilenler Kütüphanesi, Podcastler) -->
+  <!-- Quick-Access Pinned Hubs (Beğenilenler, İndirilenler, Podcastler) -->
   {#if !normalizedQuery && activeFilter === "all"}
-    <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div class="mb-6 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
       <div
         role="button"
         tabindex="0"
@@ -165,17 +214,17 @@
             tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
       >
-        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#38d9e8]/15 text-[#5eead4]">
-          <Icon name="heart-filled" size={20} />
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#38d9e8]/15 text-[#5eead4]">
+          <Icon name="heart-filled" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">Beğenilen Parçalar</div>
-          <div class="text-[11.5px] text-[#7d828e]">
+          <div class="truncate text-[13px] font-semibold text-[#eceef2]">Beğenilenler</div>
+          <div class="truncate text-[11px] text-[#7d828e]">
             {spotifyStore.likedTracks.length > 0
               ? `${spotifyStore.likedTracks.length}${spotifyStore.likedHasMore ? "+" : ""} parça`
-              : "Beğendiğin tüm parçalar"}
+              : "Beğendiğin parçalar"}
           </div>
         </div>
         <button
@@ -184,11 +233,11 @@
             e.stopPropagation();
             if (likedContextUri) void spotifyStore.playContext(likedContextUri, false);
           }}
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 transition-opacity group-hover:opacity-100"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 transition-opacity group-hover:opacity-100"
           title="Beğenilenleri çal"
           aria-label="Beğenilenleri çal"
         >
-          <Icon name="play" size={14} />
+          <Icon name="play" size={13} />
         </button>
       </div>
 
@@ -202,20 +251,20 @@
             tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
       >
-        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
-          <Icon name="download" size={20} />
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+          <Icon name="download" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">İndirilenler Kütüphanesi</div>
-          <div class="text-[11.5px] text-[#7d828e]">
+          <div class="truncate text-[13px] font-semibold text-[#eceef2]">İndirilenler</div>
+          <div class="truncate text-[11px] text-[#7d828e]">
             {downloadsState
               ? `${downloadsState.items.length} parça • ${formatMb(downloadsState.totalBytes)}`
               : "Çevrimdışı önbellek"}
           </div>
         </div>
-        <Icon name="chevron-right" size={15} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+        <Icon name="chevron-right" size={14} class="shrink-0 text-[#6d727e] group-hover:text-white" />
       </div>
 
       <div
@@ -228,16 +277,16 @@
             tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3.5 rounded-2xl bg-[#16181d] p-3.5 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
       >
-        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
-          <Icon name="podcast" size={20} />
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
+          <Icon name="podcast" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13.5px] font-semibold text-[#eceef2]">Podcastler</div>
-          <div class="text-[11.5px] text-[#7d828e]">Takip ettiğin yayınlar ve bölümler</div>
+          <div class="truncate text-[13px] font-semibold text-[#eceef2]">Podcastler</div>
+          <div class="truncate text-[11px] text-[#7d828e]">Takip edilen yayınlar</div>
         </div>
-        <Icon name="chevron-right" size={15} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+        <Icon name="chevron-right" size={14} class="shrink-0 text-[#6d727e] group-hover:text-white" />
       </div>
     </div>
   {/if}
@@ -327,6 +376,46 @@
 
   <!-- Downloads Section -->
   {#if activeFilter === "downloads"}
+    {#if downloadedPlaylistCards.length > 0}
+      <section class="mb-6">
+        <div class="mb-3">
+          <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+            İndirilen Çalma Listeleri ({downloadedPlaylistCards.length})
+          </h2>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {#each downloadedPlaylistCards as pl (pl.id)}
+            <button
+              type="button"
+              onclick={() =>
+                tabsStore.openPlaylistTab({
+                  id: pl.id,
+                  uri: pl.uri,
+                  name: pl.name,
+                  ownerName: pl.ownerName,
+                })}
+              class="group flex flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
+                <PlaylistCover
+                  imageUrl={pl.imageUrl}
+                  mosaicUrls={pl.mosaicUrls}
+                  alt={pl.name}
+                  sizeClass="h-full w-full"
+                  roundedClass="rounded-xl"
+                  iconSize={22}
+                />
+              </div>
+              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+              <div class="mt-0.5 truncate text-[11px] text-[#5eead4]">
+                {pl.readyCount} parça indirildi
+              </div>
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
         <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">

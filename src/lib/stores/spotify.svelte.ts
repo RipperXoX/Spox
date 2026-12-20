@@ -957,6 +957,26 @@ class SpotifyStore {
       if (epoch !== this.sessionEpoch) return;
       this.playlistTracks = { ...this.playlistTracks, [playlistId]: page.items };
       this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
+      // Auto-register playlist in downloadedPlaylists if any of its tracks are already downloaded.
+      const dlMatches = page.items.filter((t) => this.downloadedIds[t.id]);
+      if (dlMatches.length > 0) {
+        const plSummary = this.playlists.find((p) => p.id === playlistId);
+        if (plSummary) {
+          const snapshot: DownloadedPlaylistSnapshot = {
+            id: plSummary.id,
+            uri: plSummary.uri,
+            name: plSummary.name,
+            ownerName: plSummary.ownerName,
+            imageUrl: plSummary.imageUrl,
+            mosaicUrls: plSummary.mosaicUrls,
+            trackIds: page.items.map((t) => t.id),
+            updatedAt: Date.now(),
+          };
+          const next = { ...this.downloadedPlaylists, [playlistId]: snapshot };
+          this.downloadedPlaylists = next;
+          safeSaveJson(DOWNLOADED_PLAYLISTS_KEY, next);
+        }
+      }
       this.playlistMeta = {
         ...this.playlistMeta,
         [playlistId]: {

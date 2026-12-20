@@ -1343,11 +1343,11 @@
         >
           <div class="mb-3 flex shrink-0 items-center justify-between gap-2">
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
-              <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5">
+              <div class="flex gap-0.5 rounded-xl bg-[#111214] p-0.5">
                 <button
                   type="button"
                   onclick={() => (appState.rightPaneMode = "info")}
-                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'info'
+                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'info'
                     ? 'bg-[#38d9e8]/18 text-[#5eead4]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
@@ -1356,11 +1356,20 @@
                 <button
                   type="button"
                   onclick={() => (appState.rightPaneMode = "queue")}
-                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'queue'
+                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'queue'
                     ? 'bg-[#38d9e8]/18 text-[#5eead4]'
                     : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
                 >
                   Sıra
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (appState.rightPaneMode = "recent")}
+                  class="rounded-lg px-2 py-1 text-[11px] font-medium transition-colors {appState.rightPaneMode === 'recent'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+                    : 'text-[#7c818d] hover:text-[#c7cbd4]'}"
+                >
+                  Son Çalınanlar
                 </button>
               </div>
             {:else}
@@ -1381,6 +1390,55 @@
               <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
                 {#if appState.rightPaneMode === "queue"}
                   <QueuePanel />
+                {:else if appState.rightPaneMode === "recent"}
+                  <div class="flex min-h-0 flex-1 flex-col">
+                    <div class="mb-2 flex items-center justify-between">
+                      <span class="text-[11px] font-medium text-[#727783]">
+                        Son Çalınanlar ({spotifyStore.recentTracks.length})
+                      </span>
+                    </div>
+                    {#if spotifyStore.recentTracks.length === 0}
+                      <div class="flex flex-1 items-center justify-center text-center text-xs text-[#727783]">
+                        Henüz çalınan parça kaydı yok.
+                      </div>
+                    {:else}
+                      <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
+                        {#each spotifyStore.recentTracks as entry (entry.track.id + ":" + entry.playedAt)}
+                          {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
+                          <button
+                            type="button"
+                            onclick={() =>
+                              void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined)}
+                            class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
+                          >
+                            {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                              {#if entry.track.albumImageUrl}
+                                <img
+                                  src={cachedCoverUrl(entry.track.albumImageUrl)}
+                                  alt={entry.track.albumName}
+                                  loading="lazy"
+                                  decoding="async"
+                                  class="h-8 w-8 shrink-0 rounded-lg object-cover"
+                                />
+                              {:else}
+                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                                  <Icon name="music" size={12} />
+                                </div>
+                              {/if}
+                            {/if}
+                            <div class="min-w-0 flex-1">
+                              <div class="truncate text-xs {isCur ? 'font-medium text-[#2ec26b]' : 'text-[#eceef2]'}">
+                                {entry.track.name}
+                              </div>
+                              <div class="truncate text-[11px] text-[#7c818d]">
+                                {entry.track.artists.join(", ")}
+                              </div>
+                            </div>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
                 {:else}
                   <NowPlayingInfoPanel />
                 {/if}

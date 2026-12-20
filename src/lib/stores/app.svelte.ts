@@ -3,7 +3,7 @@ import { setUiZoom, type CoverTint } from "../ipc/commands";
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
 export type ThemeMode = "dark" | "amoled" | "ocean" | "forest" | "light";
-export type RightPaneMode = "info" | "queue";
+export type RightPaneMode = "info" | "queue" | "recent";
 
 export const THEME_OPTIONS: { id: ThemeMode; label: string; swatch: string }[] = [
   { id: "dark", label: "Koyu", swatch: "#191b1f" },
