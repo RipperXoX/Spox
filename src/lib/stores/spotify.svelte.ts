@@ -835,22 +835,41 @@ class SpotifyStore {
     this.errorMessage = null;
     this.lastContextUri = contextUri ?? null;
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
-    const isWeb = this.audioEngineMode === "web-sdk";
+    const activeDev = this.playback?.device ?? null;
+    const isRemoteDevice = Boolean(
+      activeDev?.id &&
+        activeDev.id !== "local-spox" &&
+        activeDev.id !== "spox-web" &&
+        activeDev.id !== webSdkEngine.deviceId
+    );
+    const isWeb = !isRemoteDevice && this.audioEngineMode === "web-sdk";
     // Instant 0ms optimistic UI update for the bottom player bar & progress track.
     this.seekGuardUntil = performance.now() + 1200;
     this.playback = {
       isPlaying: true,
       progressMs: 0,
-      device: {
-        id: isWeb ? (webSdkEngine.deviceId ?? "spox-web") : "local-spox",
-        name: isWeb ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
-        deviceType: "Computer",
-        isActive: true,
-        volumePercent: this.muted ? 0 : this.lastVolume,
-      },
+      device: isRemoteDevice && activeDev
+        ? activeDev
+        : {
+            id: isWeb ? (webSdkEngine.deviceId ?? "spox-web") : "local-spox",
+            name: isWeb ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
+            deviceType: "Computer",
+            isActive: true,
+            volumePercent: this.muted ? 0 : this.lastVolume,
+          },
       track,
     };
     try {
+      if (isRemoteDevice && activeDev?.id) {
+        await playOnDevice({
+          deviceId: activeDev.id,
+          contextUri,
+          uris: contextUri ? undefined : [track.uri],
+          offsetUri: contextUri ? track.uri : undefined,
+        });
+        this.queueVersion += 1;
+        return;
+      }
       if (isWeb) {
         const devId = await this.ensureWebSdkReady();
         if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");

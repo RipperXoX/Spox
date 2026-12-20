@@ -423,7 +423,7 @@
       } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (spotifyStore.isAuthenticated) void spotifyStore.toggleShuffle();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
         if (spotifyStore.isAuthenticated) void spotifyStore.cycleRepeat();
       } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
