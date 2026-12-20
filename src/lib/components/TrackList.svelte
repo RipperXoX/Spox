@@ -246,6 +246,11 @@
             <div
               role="row"
               tabindex="0"
+              draggable="true"
+              ondragstart={(e) => {
+                e.dataTransfer?.setData("application/x-spox-track", JSON.stringify(track));
+                if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+              }}
               onclick={() => spotifyStore.playTrack(track, contextUri)}
               onkeydown={(e) => {
                 if (e.target === e.currentTarget && e.key === "Enter") {

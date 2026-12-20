@@ -1709,6 +1709,162 @@ impl LocalAudioEngine {
         Err(format!("SpClient /collection/v2/write {status}: {body_text}"))
     }
 
+    /// Saves/follows or removes an artist or album via zero-429 SpClient `/collection/v2/write`.
+    pub async fn spclient_set_collection_item(
+        &self,
+        set_name: &str,
+        uri: &str,
+        saved: bool,
+    ) -> Result<(), String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        if username.is_empty() {
+            return Err("Kullanıcı adı alınamadı".to_string());
+        }
+        let now_secs = chrono::Utc::now().timestamp().max(1) as i32;
+        let update_id = format!(
+            "{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}",
+            rand::random::<u32>(),
+            rand::random::<u16>(),
+            rand::random::<u16>() & 0x0fff,
+            rand::random::<u16>() & 0x0fff,
+            rand::random::<u64>() & 0xffff_ffff_ffff
+        );
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let json_body = serde_json::json!({
+            "username": username,
+            "set": set_name,
+            "items": [{
+                "uri": uri,
+                "added_at": now_secs,
+                "is_removed": !saved
+            }],
+            "client_update_id": update_id
+        });
+
+        let resp = self
+            .http
+            .post("https://spclient.wg.spotify.com/collection/v2/write")
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/json")
+            .json(&json_body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        let status = resp.status();
+        let txt = resp.text().await.unwrap_or_default();
+        Err(format!("SpClient collection write {status}: {txt}"))
+    }
+
+    /// Adds or removes (follows / unfollows / deletes) a playlist from the user's rootlist
+    /// via zero-429 SpClient `playlist4`.
+    pub async fn spclient_set_playlist_followed(
+        &self,
+        playlist_id: &str,
+        follow: bool,
+    ) -> Result<(), String> {
+        use librespot_protocol::playlist4_external::{
+            op::Kind as OpKind, Add, Delta, Item, ItemAttributes, ListChanges, Op, Rem,
+        };
+
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        if username.is_empty() {
+            return Err("Kullanıcı adı alınamadı".to_string());
+        }
+        let clean_id = playlist_id.rsplit(':').next().unwrap_or(playlist_id);
+        let playlist_uri = format!("spotify:playlist:{clean_id}");
+
+        let token = session
+            .login5()
+            .auth_token()
+            .await
+            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+
+        let mut root_item = Item::new();
+        root_item.uri = Some(playlist_uri);
+        if follow {
+            let mut item_attrs = ItemAttributes::new();
+            item_attrs.timestamp = Some(chrono::Utc::now().timestamp_millis());
+            root_item.attributes = protobuf::MessageField::some(item_attrs);
+        }
+
+        let mut root_op = Op::new();
+        if follow {
+            let mut add = Add::new();
+            add.add_first = Some(true);
+            add.items.push(root_item);
+            root_op.kind = Some(OpKind::ADD.into());
+            root_op.add = protobuf::MessageField::some(add);
+        } else {
+            let mut rem = Rem::new();
+            rem.items.push(root_item);
+            rem.items_as_key = Some(true);
+            root_op.kind = Some(OpKind::REM.into());
+            root_op.rem = protobuf::MessageField::some(rem);
+        }
+
+        let mut root_delta = Delta::new();
+        root_delta.ops.push(root_op);
+
+        let mut root_changes = ListChanges::new();
+        root_changes.deltas.push(root_delta);
+        root_changes.want_resulting_revisions = Some(false);
+        root_changes.want_sync_result = Some(false);
+
+        let root_base =
+            format!("https://spclient.wg.spotify.com/playlist/v2/user/{username}/rootlist");
+        if let Ok(rev_resp) = self
+            .http
+            .get(format!("{root_base}?from=0&length=0"))
+            .bearer_auth(&token.access_token)
+            .header("Accept", "application/x-protobuf")
+            .send()
+            .await
+        {
+            if let Ok(rev_bytes) = rev_resp.bytes().await {
+                if let Ok(sel) = SelectedListContent::parse_from_bytes(&rev_bytes) {
+                    if let Some(rev) = sel.revision {
+                        root_changes.base_revision = Some(rev);
+                    }
+                }
+            }
+        }
+
+        let body = root_changes.write_to_bytes().map_err(|e| e.to_string())?;
+        let resp = self
+            .http
+            .post(format!("{root_base}/changes"))
+            .bearer_auth(&token.access_token)
+            .header("Content-Type", "application/x-protobuf")
+            .header("Accept", "application/x-protobuf")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            let st = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("SpClient rootlist update {st}: {txt}"));
+        }
+        Ok(())
+    }
+
     /// Creates a new Spotify playlist via zero-rate-limit SpClient `playlist4` protobuf
     /// (`POST /playlist/v2/playlist` + `POST /playlist/v2/user/{username}/rootlist/changes`).
     pub async fn spclient_create_playlist(

@@ -1985,3 +1985,48 @@ pub async fn get_user_profile_view(
     let _ = state.cache.set_cached_json(&cache_key, &profile, 600);
     Ok(profile)
 }
+
+#[tauri::command]
+pub async fn set_artist_followed(
+    state: State<'_, AppState>,
+    artist_id: String,
+    followed: bool,
+) -> Result<(), String> {
+    let clean = artist_id.rsplit(':').next().unwrap_or(&artist_id);
+    let uri = format!("spotify:artist:{clean}");
+    state
+        .audio
+        .spclient_set_collection_item("artist", &uri, followed)
+        .await?;
+    let _ = state.cache.delete_by_prefix("user_profile_view_v1");
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_album_saved(
+    state: State<'_, AppState>,
+    album_id: String,
+    saved: bool,
+) -> Result<(), String> {
+    let clean = album_id.rsplit(':').next().unwrap_or(&album_id);
+    let uri = format!("spotify:album:{clean}");
+    state
+        .audio
+        .spclient_set_collection_item("collection", &uri, saved)
+        .await
+}
+
+#[tauri::command]
+pub async fn set_playlist_followed(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    followed: bool,
+) -> Result<(), String> {
+    state
+        .audio
+        .spclient_set_playlist_followed(&playlist_id, followed)
+        .await?;
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(())
+}

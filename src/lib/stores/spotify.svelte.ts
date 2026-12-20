@@ -536,7 +536,7 @@ class SpotifyStore {
     }
 
     try {
-      const playlists = await getUserPlaylists(40, 0, forceRefresh);
+      const playlists = await getUserPlaylists(100, 0, forceRefresh);
       if (epoch !== this.sessionEpoch) return;
       this.playlists = playlists;
       if (this.playlists.length > 0) {

@@ -32,9 +32,12 @@
     if (!user) return [];
     const q = query.trim().toLowerCase();
     return spotifyStore.playlists.filter((p) => {
-      const owned =
-        !p.ownerName || p.ownerName === user.id || p.ownerName === user.displayName;
-      if (!owned) return false;
+      const editable =
+        p.collaborative ||
+        !p.ownerName ||
+        p.ownerName === user.id ||
+        p.ownerName === user.displayName;
+      if (!editable) return false;
       return !q || p.name.toLowerCase().includes(q);
     });
   });

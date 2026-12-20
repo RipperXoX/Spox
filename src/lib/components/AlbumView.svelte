@@ -13,7 +13,7 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { getAlbumDetail } from "../ipc/commands";
+  import { getAlbumDetail, setAlbumSaved } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import TrackList from "./TrackList.svelte";
@@ -94,6 +94,25 @@
     });
   });
 
+  let saved = $state(false);
+  let saveBusy = $state(false);
+
+  async function toggleSaveAlbum() {
+    if (!album || saveBusy) return;
+    saveBusy = true;
+    const next = !saved;
+    saved = next;
+    try {
+      await setAlbumSaved(album.id, next);
+      spotifyStore.showToast(next ? "Albüm kitaplığa kaydedildi" : "Albüm kitaplıktan kaldırıldı");
+    } catch (e) {
+      saved = !next;
+      spotifyStore.showToast(`Albüm güncellenemedi: ${String(e)}`);
+    } finally {
+      saveBusy = false;
+    }
+  }
+
   function playAlbum(shuffled: boolean) {
     if (!album) return;
     return spotifyStore.playContext(album.uri, shuffled);
@@ -162,6 +181,30 @@
           >
             <Icon name="shuffle" size={13} />
             <span>Karıştır</span>
+          </button>
+          <button
+            type="button"
+            disabled={saveBusy}
+            onclick={() => void toggleSaveAlbum()}
+            class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {saved
+              ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+              : 'bg-white/[0.06] text-[#d5d8e0] hover:bg-white/[0.1]'}"
+          >
+            <Icon name={saved ? "heart-filled" : "heart"} size={13} />
+            <span>{saved ? "Kaydedildi" : "Kitaplığa Kaydet"}</span>
+          </button>
+          <button
+            type="button"
+            onclick={() =>
+              album &&
+              void spotifyStore.copyShareLink(
+                `https://open.spotify.com/album/${album.id}`,
+                "Albüm"
+              )}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+          >
+            <Icon name="link" size={13} />
+            <span>Paylaş</span>
           </button>
         </div>
       </div>

@@ -16,6 +16,7 @@
   import {
     cachedCoverUrl,
     getArtistDetail,
+    setArtistFollowed,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -86,6 +87,25 @@
     });
   });
 
+  let following = $state(false);
+  let followBusy = $state(false);
+
+  async function toggleFollow() {
+    if (!artist || followBusy) return;
+    followBusy = true;
+    const next = !following;
+    following = next;
+    try {
+      await setArtistFollowed(artist.id, next);
+      spotifyStore.showToast(next ? `${artist.name} takip ediliyor` : `${artist.name} takipten çıkarıldı`);
+    } catch (e) {
+      following = !next;
+      spotifyStore.showToast(`Takip güncellenemedi: ${String(e)}`);
+    } finally {
+      followBusy = false;
+    }
+  }
+
   function playArtist(shuffled: boolean) {
     if (!artist) return;
     return spotifyStore.playContext(artist.uri, shuffled);
@@ -137,6 +157,29 @@
           >
             <Icon name="shuffle" size={13} />
             <span>Karıştır</span>
+          </button>
+          <button
+            type="button"
+            disabled={followBusy}
+            onclick={() => void toggleFollow()}
+            class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {following
+              ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+              : 'bg-white/[0.06] text-[#d5d8e0] hover:bg-white/[0.1]'}"
+          >
+            <span>{following ? "Takip Ediliyor" : "Takip Et"}</span>
+          </button>
+          <button
+            type="button"
+            onclick={() =>
+              artist &&
+              void spotifyStore.copyShareLink(
+                `https://open.spotify.com/artist/${artist.id}`,
+                "Sanatçı"
+              )}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+          >
+            <Icon name="link" size={13} />
+            <span>Paylaş</span>
           </button>
         </div>
       </div>

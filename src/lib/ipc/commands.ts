@@ -958,3 +958,18 @@ export async function loginWebsdkClient(clientId: string): Promise<AuthStatus> {
 export async function clearWebsdkClient(): Promise<AuthStatus> {
   return invoke<AuthStatus>("clear_websdk_client");
 }
+
+export async function setArtistFollowed(artistId: string, followed: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_artist_followed", { artistId, followed });
+}
+
+export async function setAlbumSaved(albumId: string, saved: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_album_saved", { albumId, saved });
+}
+
+export async function setPlaylistFollowed(playlistId: string, followed: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_playlist_followed", { playlistId, followed });
+}

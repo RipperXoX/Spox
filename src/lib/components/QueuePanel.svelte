@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     clearQueue,
@@ -10,6 +10,7 @@
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
@@ -205,6 +206,21 @@
               <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
             </div>
           </button>
+
+          <div class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <AddToPlaylistMenu {track} position="up" />
+            <button
+              type="button"
+              onclick={() => void spotifyStore.toggleLikeTrack(track)}
+              class="flex h-6 w-6 items-center justify-center rounded transition-colors {spotifyStore.isTrackLiked(track.id)
+                ? 'text-[#38d9e8]'
+                : 'text-[#8e939f] hover:text-white'}"
+              title="Beğen"
+              aria-label="Beğen"
+            >
+              <Icon name={spotifyStore.isTrackLiked(track.id) ? "heart-filled" : "heart"} size={12} />
+            </button>
+          </div>
 
           {#if remoteQueue.length > 0}
             <div class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">

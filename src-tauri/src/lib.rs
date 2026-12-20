@@ -196,6 +196,9 @@ pub fn run() {
             commands::get_user_profile_view,
             commands::login_websdk_client,
             commands::clear_websdk_client,
+            commands::set_artist_followed,
+            commands::set_album_saved,
+            commands::set_playlist_followed,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

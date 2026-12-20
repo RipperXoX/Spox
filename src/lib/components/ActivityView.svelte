@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { untrack } from "svelte";
   import {
     cachedCoverUrl,
     getListeningActivity,
@@ -13,6 +13,7 @@
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
@@ -191,6 +192,7 @@
             <div class="space-y-1">
               {#each group.items as entry, idx (entry.track.uri + ":" + entry.playedAt + ":" + idx)}
                 {@const isPlayingThis = spotifyStore.playback?.track?.uri === entry.track.uri}
+                {@const liked = spotifyStore.isTrackLiked(entry.track.id)}
                 <div
                   class="group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.05]"
                 >
@@ -229,19 +231,59 @@
                     </div>
                   </button>
 
-                  {#if entry.track.artistUris?.[0]}
+                  <div class="flex shrink-0 items-center gap-1">
+                    {#if entry.track.artistUris?.[0]}
+                      <button
+                        type="button"
+                        onclick={() =>
+                          tabsStore.openArtistTab({
+                            uri: entry.track.artistUris![0],
+                            name: entry.track.artists[0] ?? "Sanatçı",
+                          })}
+                        class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white sm:inline-block"
+                      >
+                        Sanatçı
+                      </button>
+                    {/if}
+                    {#if entry.track.albumUri}
+                      <button
+                        type="button"
+                        onclick={() =>
+                          tabsStore.openAlbumTab({
+                            uri: entry.track.albumUri!,
+                            name: entry.track.albumName || "Albüm",
+                          })}
+                        class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white md:inline-block"
+                      >
+                        Albüm
+                      </button>
+                    {/if}
                     <button
                       type="button"
-                      onclick={() =>
-                        tabsStore.openArtistTab({
-                          uri: entry.track.artistUris![0],
-                          name: entry.track.artists[0] ?? "Sanatçı",
-                        })}
-                      class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white sm:inline-block"
+                      onclick={() => void spotifyStore.enqueueTrack(entry.track)}
+                      class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7c818d] opacity-0 transition-all group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white"
+                      title="Sıraya ekle"
+                      aria-label="Sıraya ekle"
                     >
-                      Sanatçı
+                      <Icon name="queue" size={13} />
                     </button>
-                  {/if}
+                    <AddToPlaylistMenu
+                      track={entry.track}
+                      position="up"
+                      triggerClass="opacity-0 group-hover:opacity-100"
+                    />
+                    <button
+                      type="button"
+                      onclick={() => void spotifyStore.toggleLikeTrack(entry.track)}
+                      class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
+                        ? 'text-[#38d9e8]'
+                        : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
+                      title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                      aria-label="Beğen"
+                    >
+                      <Icon name={liked ? "heart-filled" : "heart"} size={14} />
+                    </button>
+                  </div>
 
                   <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
                     {formatPlayedAt(entry.playedAt)}

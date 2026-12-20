@@ -25,6 +25,7 @@
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
@@ -269,6 +270,22 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      {#if (isOtherUser && userId) || user?.id}
+        <button
+          type="button"
+          onclick={() => {
+            const pid = (isOtherUser ? userId : user?.id) ?? "";
+            if (!pid) return;
+            void navigator.clipboard
+              .writeText(`https://open.spotify.com/user/${pid}`)
+              .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
+          }}
+          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+        >
+          <Icon name="link" size={13} />
+          <span>Paylaş</span>
+        </button>
+      {/if}
       <button
         type="button"
         disabled={loading}
@@ -334,38 +351,59 @@
       <div class="space-y-1 rounded-2xl bg-white/[0.025] p-2 ring-1 ring-white/[0.05]">
         {#each topTracks as track, idx (track.id + ":" + idx)}
           {@const active = spotifyStore.playback?.track?.uri === track.uri}
-          <button
-            type="button"
-            onclick={() => void spotifyStore.playTrack(track)}
-            class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06]"
-          >
-            <span class="w-5 text-right text-xs tabular-nums text-[#6d727e]">{idx + 1}</span>
-            {#if track.albumImageUrl}
-              <img
-                src={cachedCoverUrl(track.albumImageUrl)}
-                alt={track.albumName}
-                loading="lazy"
-                decoding="async"
-                class="h-9 w-9 shrink-0 rounded-lg object-cover"
-              />
-            {:else}
-              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                <Icon name="music" size={14} />
+          {@const liked = spotifyStore.isTrackLiked(track.id)}
+          <div class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.06]">
+            <button
+              type="button"
+              onclick={() => void spotifyStore.playTrack(track)}
+              class="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <span class="w-5 text-right text-xs tabular-nums text-[#6d727e]">{idx + 1}</span>
+              {#if track.albumImageUrl}
+                <img
+                  src={cachedCoverUrl(track.albumImageUrl)}
+                  alt={track.albumName}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-9 w-9 shrink-0 rounded-lg object-cover"
+                />
+              {:else}
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                  <Icon name="music" size={14} />
+                </div>
+              {/if}
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                  {track.name}
+                </div>
+                <div class="truncate text-[11.5px] text-[#7d828e]">{track.artists.join(", ")}</div>
               </div>
-            {/if}
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
-                {track.name}
-              </div>
-              <div class="truncate text-[11.5px] text-[#7d828e]">{track.artists.join(", ")}</div>
-            </div>
+            </button>
             <span class="hidden max-w-44 truncate text-xs text-[#787d89] md:inline">
               {track.albumName}
             </span>
+            <div class="flex shrink-0 items-center gap-1">
+              <AddToPlaylistMenu
+                {track}
+                position="up"
+                triggerClass="opacity-0 group-hover:opacity-100"
+              />
+              <button
+                type="button"
+                onclick={() => void spotifyStore.toggleLikeTrack(track)}
+                class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
+                  ? 'text-[#38d9e8]'
+                  : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
+                title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                aria-label="Beğen"
+              >
+                <Icon name={liked ? "heart-filled" : "heart"} size={14} />
+              </button>
+            </div>
             <span class="w-10 text-right text-xs tabular-nums text-[#6d727e]">
               {formatDuration(track.durationMs)}
             </span>
-          </button>
+          </div>
         {/each}
       </div>
     </section>

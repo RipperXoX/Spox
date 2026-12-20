@@ -38,6 +38,7 @@
     setAudioQuality,
     setDiscordRpcEnabled,
     setEcoTrayEnabled,
+    setPlaylistFollowed,
     syncOsMedia,
     toggleMiniPlayer,
     uploadPlaylistCover,
@@ -51,6 +52,47 @@
   let audioQualityKbps = $state<number>(320);
   let audioQualityBusy = $state(false);
   let devicesPanelOpen = $state(false);
+  let dragOverPlaylistId = $state<string | null>(null);
+  let confirmRemovePlaylistId = $state<string | null>(null);
+
+  async function handleDropTrackOnPlaylist(e: DragEvent, playlistId: string, playlistName: string) {
+    e.preventDefault();
+    dragOverPlaylistId = null;
+    const raw = e.dataTransfer?.getData("application/x-spox-track");
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as import("./lib/ipc/commands").TrackItem;
+      if (!parsed?.uri) return;
+      await spotifyStore.addToPlaylist(playlistId, playlistName, parsed);
+    } catch {
+      // ignore invalid drag payload
+    }
+  }
+
+  async function handleTogglePlaylistInLibrary(pid: string, currentlyInLibrary: boolean) {
+    if (currentlyInLibrary && confirmRemovePlaylistId !== pid) {
+      confirmRemovePlaylistId = pid;
+      spotifyStore.showToast("Onaylamak için tekrar tıklayın");
+      setTimeout(() => {
+        if (confirmRemovePlaylistId === pid) confirmRemovePlaylistId = null;
+      }, 4000);
+      return;
+    }
+    confirmRemovePlaylistId = null;
+    try {
+      await setPlaylistFollowed(pid, !currentlyInLibrary);
+      if (currentlyInLibrary) {
+        spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pid);
+        spotifyStore.showToast("Liste kitaplıktan kaldırıldı");
+        tabsStore.closeTab(`playlist:${pid}`);
+      } else {
+        spotifyStore.showToast("Liste kitaplığa eklendi");
+        void spotifyStore.loadAuthenticatedData(true);
+      }
+    } catch (e) {
+      spotifyStore.showToast(`Liste güncellenemedi: ${String(e)}`);
+    }
+  }
   let lastTintUrl = $state<string | null>(null);
   let playlistModalOpen = $state(false);
   let playlistModalMode = $state<"create" | "edit">("create");
@@ -674,6 +716,7 @@
           <div class="no-scrollbar flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
             {#each spotifyStore.playlists as pl (pl.id)}
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
+              {@const isDropTarget = dragOverPlaylistId === pl.id}
               <button
                 type="button"
                 onclick={(e) =>
@@ -684,10 +727,22 @@
                     tabsStore.openPlaylistTab(pl, { background: true });
                   }
                 }}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[12.5px] transition-colors {active
-                  ? 'bg-white/[0.08] text-[#eceef2]'
-                  : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
-                title={`${pl.name} (${pl.trackCount} parça) • Orta tık: arka planda aç`}
+                ondragover={(e) => {
+                  if (e.dataTransfer?.types.includes("application/x-spox-track")) {
+                    e.preventDefault();
+                    dragOverPlaylistId = pl.id;
+                  }
+                }}
+                ondragleave={() => {
+                  if (dragOverPlaylistId === pl.id) dragOverPlaylistId = null;
+                }}
+                ondrop={(e) => void handleDropTrackOnPlaylist(e, pl.id, pl.name)}
+                class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[12.5px] transition-colors {isDropTarget
+                  ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/55'
+                  : active
+                    ? 'bg-white/[0.08] text-[#eceef2]'
+                    : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
+                title={`${pl.name} (${pl.trackCount} parça) • Parça sürükleyip bırakabilirsiniz`}
               >
                 <PlaylistCover
                   imageUrl={pl.imageUrl}
@@ -960,6 +1015,27 @@
                 >
                   <Icon name="link" size={13} />
                   <span>Paylaş</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() =>
+                    void handleTogglePlaylistInLibrary(
+                      pid,
+                      Boolean(spotifyStore.playlists.some((p) => p.id === pid))
+                    )}
+                  class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {confirmRemovePlaylistId === pid
+                    ? 'bg-red-500/20 text-red-200 ring-1 ring-red-400/40'
+                    : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
+                >
+                  <span>
+                    {spotifyStore.playlists.some((p) => p.id === pid)
+                      ? confirmRemovePlaylistId === pid
+                        ? "Kaldırmayı Onayla"
+                        : isOwnedPlaylist(plSummary?.ownerName)
+                          ? "Listeyi Sil"
+                          : "Takipten Çık"
+                      : "Kitaplığa Ekle"}
+                  </span>
                 </button>
                 <button
                   type="button"
