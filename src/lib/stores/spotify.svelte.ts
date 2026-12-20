@@ -367,6 +367,25 @@ class SpotifyStore {
     }
   }
 
+  async downloadTrackList(tracks: TrackItem[]) {
+    if (tracks.length === 0) {
+      this.showToast("İndirilecek parça yok");
+      return;
+    }
+    this.showToast(`${tracks.length} parça önbelleğe indiriliyor...`);
+    try {
+      const count = await downloadTracks(
+        tracks,
+        appState.downloadIncludeLyrics,
+        appState.downloadIncludeCovers
+      );
+      await this.refreshDownloadedIds();
+      this.showToast(`${count} / ${tracks.length} parça indirildi (İndirilenler)`);
+    } catch (e) {
+      this.showToast(`İndirme hatası: ${String(e)}`);
+    }
+  }
+
   private syncVolumeState(volumePercent: number | null | undefined) {
     if (typeof volumePercent !== "number") return;
     const clamped = Math.max(0, Math.min(100, Math.round(volumePercent)));

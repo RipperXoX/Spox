@@ -27,7 +27,6 @@
   import {
     cachedCoverUrl,
     checkForUpdate,
-    downloadTracks,
     extractCoverTint,
     getAudioQuality,
     getDiscordRpcEnabled,
@@ -1181,21 +1180,7 @@
                 </button>
                 <button
                   type="button"
-                  onclick={() => {
-                    const list = spotifyStore.playlistTracks[pid] ?? [];
-                    if (list.length === 0) {
-                      spotifyStore.showToast("İndirilecek parça yok");
-                      return;
-                    }
-                    spotifyStore.showToast(`${list.length} parça önbelleğe indiriliyor...`);
-                    void downloadTracks(
-                      list,
-                      appState.downloadIncludeLyrics,
-                      appState.downloadIncludeCovers
-                    ).then((count) => {
-                      spotifyStore.showToast(`${count} parça indirildi (İndirilenler)`);
-                    });
-                  }}
+                  onclick={() => void spotifyStore.downloadTrackList(spotifyStore.playlistTracks[pid] ?? [])}
                   class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
                   title="Listedeki parçaları şifreli yerel önbelleğe indir (düşük güç tüketimi)"
                 >

@@ -13,8 +13,7 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { downloadTracks, getAlbumDetail, setAlbumSaved } from "../ipc/commands";
-  import { appState } from "../stores/app.svelte";
+  import { getAlbumDetail, setAlbumSaved } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import TrackList from "./TrackList.svelte";
@@ -196,17 +195,7 @@
           </button>
           <button
             type="button"
-            onclick={() => {
-              if (!album || album.tracks.length === 0) return;
-              spotifyStore.showToast(`${album.tracks.length} parça indiriliyor...`);
-              void downloadTracks(
-                album.tracks,
-                appState.downloadIncludeLyrics,
-                appState.downloadIncludeCovers
-              ).then((count) => {
-                spotifyStore.showToast(`${count} parça indirildi (İndirilenler)`);
-              });
-            }}
+            onclick={() => album && void spotifyStore.downloadTrackList(album.tracks)}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
             title="Albümü düşük güç önbelleğine indir"
           >

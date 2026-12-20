@@ -800,10 +800,25 @@ impl LocalAudioEngine {
             ],
         };
 
-        let file_id = preferred_formats
-            .iter()
-            .find_map(|fmt| meta.files.get(fmt).copied())
-            .or_else(|| meta.files.values().next().copied())
+        let pick_file_id = |files: &std::collections::HashMap<AudioFileFormat, librespot_core::FileId>| {
+            preferred_formats
+                .iter()
+                .find_map(|fmt| files.get(fmt).copied())
+                .or_else(|| files.values().next().copied())
+        };
+
+        let mut file_id = pick_file_id(&meta.files);
+        if file_id.is_none() {
+            for alt_uri in meta.alternatives.iter().take(5) {
+                if let Ok(alt_meta) = MetaTrack::get(&session, alt_uri).await {
+                    if let Some(fid) = pick_file_id(&alt_meta.files) {
+                        file_id = Some(fid);
+                        break;
+                    }
+                }
+            }
+        }
+        let file_id = file_id
             .ok_or_else(|| "Bu parça için indirilebilir ses dosyası bulunamadı".to_string())?;
 
         // Check if already present in librespot's encrypted cache on disk.
