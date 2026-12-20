@@ -16,6 +16,13 @@
   let lyricsSeq = 0;
   let userScrollPausedUntil = 0;
   let syncOffsetMs = $state(0);
+  let ecoOverride = $state(false);
+
+  const ecoPaused = $derived(appState.ecoMode && appState.ecoMinimalPanels && !ecoOverride);
+
+  $effect(() => {
+    if (!appState.ecoMode) ecoOverride = false;
+  });
 
   async function copyLyricsText() {
     if (!lyrics) return;
@@ -50,12 +57,14 @@
 
   $effect(() => {
     const current = track;
-    if (!current) {
+    if (ecoPaused || !current) {
       untrack(() => {
-        lyricsSeq += 1;
-        lastTrackUri = null;
-        lyrics = null;
-        errorText = null;
+        if (!current) {
+          lyricsSeq += 1;
+          lastTrackUri = null;
+          lyrics = null;
+          errorText = null;
+        }
         loading = false;
       });
       return;
@@ -280,7 +289,24 @@
     onwheel={pauseAutoScrollBriefly}
     ontouchstart={pauseAutoScrollBriefly}
   >
-    {#if !track}
+    {#if ecoPaused}
+      <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#38d9e8]/12 text-[#38d9e8]">
+          <Icon name="leaf" size={24} />
+        </div>
+        <div class="text-base font-medium text-[#eceef2]">Sade Eco Modunda Sözler Duraklatıldı</div>
+        <p class="max-w-sm text-xs leading-relaxed text-[#8e939f]">
+          RAM ve ağ kullanımını minimumda tutmak için şarkı sözleri otomatik yüklenmiyor.
+        </p>
+        <button
+          type="button"
+          onclick={() => (ecoOverride = true)}
+          class="mt-1 rounded-xl bg-[#38d9e8]/15 px-4 py-2 text-xs font-medium text-[#38d9e8] transition-colors hover:bg-[#38d9e8]/25"
+        >
+          Yine de Yükle
+        </button>
+      </div>
+    {:else if !track}
       <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-[#8e939f]">
           <Icon name="lyrics" size={24} />

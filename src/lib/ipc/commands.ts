@@ -502,6 +502,15 @@ export async function setEcoTrayEnabled(enabled: boolean): Promise<void> {
   return invoke("set_eco_tray_enabled", { enabled });
 }
 
+export async function trimMemory(): Promise<number> {
+  if (!isTauriRuntime()) return 0;
+  try {
+    return await invoke<number>("trim_memory");
+  } catch {
+    return 0;
+  }
+}
+
 export async function toggleMiniPlayer(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_mini_player");

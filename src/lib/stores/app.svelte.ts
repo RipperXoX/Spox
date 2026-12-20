@@ -37,6 +37,11 @@ interface PersistedSettings {
   ecoAutoBattery?: boolean;
   ecoLowerBitrate?: boolean;
   ecoPauseDiscord?: boolean;
+  ecoMinimalPanels?: boolean;
+  ecoLimitQueue5?: boolean;
+  ecoHideRowCovers?: boolean;
+  ecoAutoZen?: boolean;
+  ecoTrimMemory?: boolean;
   downloadIncludeLyrics?: boolean;
   downloadIncludeCovers?: boolean;
   ambientTintEnabled: boolean;
@@ -104,6 +109,11 @@ class AppSettingsStore {
   ecoAutoBattery = $state(true);
   ecoLowerBitrate = $state(true);
   ecoPauseDiscord = $state(false);
+  ecoMinimalPanels = $state(true);
+  ecoLimitQueue5 = $state(true);
+  ecoHideRowCovers = $state(true);
+  ecoAutoZen = $state(false);
+  ecoTrimMemory = $state(true);
   downloadIncludeLyrics = $state(true);
   downloadIncludeCovers = $state(true);
   ambientTintEnabled = $state(true);
@@ -148,6 +158,21 @@ class AppSettingsStore {
     if (typeof saved.ecoPauseDiscord === "boolean") {
       this.ecoPauseDiscord = saved.ecoPauseDiscord;
     }
+    if (typeof saved.ecoMinimalPanels === "boolean") {
+      this.ecoMinimalPanels = saved.ecoMinimalPanels;
+    }
+    if (typeof saved.ecoLimitQueue5 === "boolean") {
+      this.ecoLimitQueue5 = saved.ecoLimitQueue5;
+    }
+    if (typeof saved.ecoHideRowCovers === "boolean") {
+      this.ecoHideRowCovers = saved.ecoHideRowCovers;
+    }
+    if (typeof saved.ecoAutoZen === "boolean") {
+      this.ecoAutoZen = saved.ecoAutoZen;
+    }
+    if (typeof saved.ecoTrimMemory === "boolean") {
+      this.ecoTrimMemory = saved.ecoTrimMemory;
+    }
     if (typeof saved.downloadIncludeLyrics === "boolean") {
       this.downloadIncludeLyrics = saved.downloadIncludeLyrics;
     }
@@ -185,6 +210,11 @@ class AppSettingsStore {
         ecoAutoBattery: this.ecoAutoBattery,
         ecoLowerBitrate: this.ecoLowerBitrate,
         ecoPauseDiscord: this.ecoPauseDiscord,
+        ecoMinimalPanels: this.ecoMinimalPanels,
+        ecoLimitQueue5: this.ecoLimitQueue5,
+        ecoHideRowCovers: this.ecoHideRowCovers,
+        ecoAutoZen: this.ecoAutoZen,
+        ecoTrimMemory: this.ecoTrimMemory,
         downloadIncludeLyrics: this.downloadIncludeLyrics,
         downloadIncludeCovers: this.downloadIncludeCovers,
         ambientTintEnabled: this.ambientTintEnabled,
@@ -335,6 +365,31 @@ class AppSettingsStore {
 
   toggleEcoPauseDiscord() {
     this.ecoPauseDiscord = !this.ecoPauseDiscord;
+    this.persist();
+  }
+
+  toggleEcoMinimalPanels() {
+    this.ecoMinimalPanels = !this.ecoMinimalPanels;
+    this.persist();
+  }
+
+  toggleEcoLimitQueue5() {
+    this.ecoLimitQueue5 = !this.ecoLimitQueue5;
+    this.persist();
+  }
+
+  toggleEcoHideRowCovers() {
+    this.ecoHideRowCovers = !this.ecoHideRowCovers;
+    this.persist();
+  }
+
+  toggleEcoAutoZen() {
+    this.ecoAutoZen = !this.ecoAutoZen;
+    this.persist();
+  }
+
+  toggleEcoTrimMemory() {
+    this.ecoTrimMemory = !this.ecoTrimMemory;
     this.persist();
   }
 

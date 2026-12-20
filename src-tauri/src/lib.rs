@@ -204,6 +204,7 @@ pub fn run() {
             commands::remove_downloaded_track,
             commands::clear_all_downloads,
             commands::set_audio_cache_limit_mb,
+            commands::trim_memory,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

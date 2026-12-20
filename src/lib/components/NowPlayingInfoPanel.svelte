@@ -19,6 +19,13 @@
   let albumDetail = $state<AlbumDetail | null>(null);
   let albumLoading = $state(false);
   let lastAlbumId = $state<string | null>(null);
+  let ecoOverride = $state(false);
+
+  const ecoPaused = $derived(appState.ecoMode && appState.ecoMinimalPanels && !ecoOverride);
+
+  $effect(() => {
+    if (!appState.ecoMode) ecoOverride = false;
+  });
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const albumId = $derived.by(() => {
@@ -55,10 +62,12 @@
 
   $effect(() => {
     const id = albumId;
-    if (!id) {
+    if (ecoPaused || !id) {
       untrack(() => {
-        lastAlbumId = null;
-        albumDetail = null;
+        if (!id) {
+          lastAlbumId = null;
+          albumDetail = null;
+        }
         albumLoading = false;
       });
       return;
@@ -108,7 +117,33 @@
   }
 </script>
 
-{#if !track}
+{#if ecoPaused}
+  <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+    <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#38d9e8]/12 text-[#38d9e8]">
+      <Icon name="leaf" size={20} />
+    </div>
+    <div class="text-xs font-medium text-[#eceef2]">Sade Eco Modu Aktif</div>
+    <p class="text-[11px] leading-relaxed text-[#7c818d]">
+      Albüm detayları ve yüksek çözünürlüklü kapak bellek tasarrufu için duraklatıldı.
+    </p>
+    <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
+      <button
+        type="button"
+        onclick={() => (appState.rightPaneMode = "queue")}
+        class="rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-[11px] font-medium text-[#38d9e8] transition-colors hover:bg-[#38d9e8]/25"
+      >
+        Sırayı Göster
+      </button>
+      <button
+        type="button"
+        onclick={() => (ecoOverride = true)}
+        class="rounded-xl bg-white/[0.05] px-3 py-1.5 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
+      >
+        Yine de Yükle
+      </button>
+    </div>
+  </div>
+{:else if !track}
   <div class="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
     <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.04] text-[#6d727e]">
       <Icon name="disc" size={20} />

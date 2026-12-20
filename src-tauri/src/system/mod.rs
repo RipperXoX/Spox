@@ -698,6 +698,111 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
     (0, 0, 1)
 }
 
+/// Ask Windows to trim unused working-set pages from Spox and its WebView2 child processes.
+/// Returns the number of processes successfully trimmed.
+#[cfg(target_os = "windows")]
+pub fn trim_process_memory() -> u32 {
+    use std::collections::{HashMap, HashSet};
+    use std::ffi::c_void;
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const INVALID_HANDLE_VALUE: *mut c_void = (-1isize) as *mut c_void;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> *mut c_void;
+        fn Process32FirstW(hSnapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(hSnapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> *mut c_void;
+        fn CloseHandle(hObject: *mut c_void) -> i32;
+        fn K32EmptyWorkingSet(hProcess: *mut c_void) -> i32;
+    }
+
+    let self_pid = std::process::id();
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap.is_null() || snap == INVALID_HANDLE_VALUE {
+            return 0;
+        }
+
+        let mut entry = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0; 260],
+        };
+
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                children_by_parent
+                    .entry(entry.th32_parent_process_id)
+                    .or_default()
+                    .push(entry.th32_process_id);
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+
+        let mut visited = HashSet::new();
+        let mut stack = vec![self_pid];
+        visited.insert(self_pid);
+        let mut pids = vec![self_pid];
+        while let Some(pid) = stack.pop() {
+            if let Some(kids) = children_by_parent.get(&pid) {
+                for &kid in kids {
+                    if visited.insert(kid) {
+                        pids.push(kid);
+                        stack.push(kid);
+                    }
+                }
+            }
+        }
+
+        let mut trimmed = 0u32;
+        for pid in pids {
+            let handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if !handle.is_null() {
+                if K32EmptyWorkingSet(handle) != 0 {
+                    trimmed += 1;
+                }
+                CloseHandle(handle);
+            }
+        }
+        trimmed
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_process_memory() -> u32 {
+    0
+}
+
 #[cfg(target_os = "windows")]
 fn set_windows_smtc_app_name(name: &str) {
     #[link(name = "shell32")]

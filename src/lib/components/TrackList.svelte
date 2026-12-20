@@ -264,7 +264,7 @@
                 openMenu(track, e.clientX, e.clientY);
               }}
               style="height: {rowHeight}px;"
-              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
+              class="spox-cv-row group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
                 : ''}"
             >
@@ -280,18 +280,20 @@
               </span>
 
               <div class="flex min-w-0 items-center gap-3">
-                {#if track.albumImageUrl}
-                  <img
-                    src={cachedCoverUrl(track.albumImageUrl)}
-                    alt={track.albumName}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-8 w-8 shrink-0 rounded-lg bg-white/[0.04] object-cover"
-                  />
-                {:else}
-                  <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                    <Icon name="music" size={13} />
-                  </div>
+                {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                  {#if track.albumImageUrl}
+                    <img
+                      src={cachedCoverUrl(track.albumImageUrl)}
+                      alt={track.albumName}
+                      loading="lazy"
+                      decoding="async"
+                      class="h-8 w-8 shrink-0 rounded-lg bg-white/[0.04] object-cover"
+                    />
+                  {:else}
+                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                      <Icon name="music" size={13} />
+                    </div>
+                  {/if}
                 {/if}
 
                 <div class="min-w-0">

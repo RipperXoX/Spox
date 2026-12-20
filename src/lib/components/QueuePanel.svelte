@@ -10,6 +10,7 @@
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import { appState } from "../stores/app.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
@@ -29,9 +30,12 @@
     return undefined;
   });
 
+  const ecoQueueLimited = $derived(appState.ecoMode && appState.ecoLimitQueue5);
+  const ecoHideCovers = $derived(appState.ecoMode && appState.ecoHideRowCovers);
+
   // If Spotify Web API queue is rate-limited or lags behind librespot, gracefully derive upcoming
   // tracks from the active playback context (playlist / liked songs) even when viewing Lyrics!
-  const displayQueue = $derived.by(() => {
+  const fullQueue = $derived.by(() => {
     if (spotifyStore.audioEngineMode === "web-sdk" && spotifyStore.webSdkQueue.length > 0) {
       return spotifyStore.webSdkQueue;
     }
@@ -61,6 +65,8 @@
     const idx = pool.findIndex((t) => t.uri === currentUri);
     return idx >= 0 ? pool.slice(idx + 1, idx + 25) : [];
   });
+
+  const displayQueue = $derived(ecoQueueLimited ? fullQueue.slice(0, 5) : fullQueue);
 
   async function refresh() {
     if (!spotifyStore.isAuthenticated) return;
@@ -148,9 +154,16 @@
   {/if}
 
   <div class="mb-1.5 flex items-center justify-between">
-    <span class="text-[11px] font-medium text-[#727783]">
-      Sıradakiler ({displayQueue.length})
-    </span>
+    <div class="flex items-center gap-1.5">
+      <span class="text-[11px] font-medium text-[#727783]">
+        Sıradakiler ({displayQueue.length})
+      </span>
+      {#if ecoQueueLimited}
+        <span class="rounded bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#38d9e8]">
+          Eco • 5
+        </span>
+      {/if}
+    </div>
     <div class="flex items-center gap-2">
       {#if remoteQueue.length > 0}
         <button
@@ -188,18 +201,24 @@
               spotifyStore.playTrack(track, remoteQueue.length === 0 ? fallbackContextUri : undefined)}
             class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
-            {#if track.albumImageUrl}
-              <img
-                src={cachedCoverUrl(track.albumImageUrl)}
-                alt={track.albumName}
-                loading="lazy"
-                decoding="async"
-                class="h-8 w-8 shrink-0 rounded-lg object-cover"
-              />
+            {#if !ecoHideCovers}
+              {#if track.albumImageUrl}
+                <img
+                  src={cachedCoverUrl(track.albumImageUrl)}
+                  alt={track.albumName}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-8 w-8 shrink-0 rounded-lg object-cover"
+                />
+              {:else}
+                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                  <Icon name="music" size={12} />
+                </div>
+              {/if}
             {:else}
-              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                <Icon name="music" size={12} />
-              </div>
+              <span class="w-4 shrink-0 text-center text-[10.5px] tabular-nums text-[#6d727e]">
+                {idx + 1}
+              </span>
             {/if}
             <div class="min-w-0">
               <div class="truncate text-xs text-[#eceef2]">{track.name}</div>

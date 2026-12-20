@@ -2290,3 +2290,8 @@ pub async fn set_audio_cache_limit_mb(
     }
     Ok(clamped)
 }
+
+#[tauri::command]
+pub fn trim_memory() -> u32 {
+    crate::system::trim_process_memory()
+}

@@ -43,6 +43,7 @@
     setPlaylistFollowed,
     syncOsMedia,
     toggleMiniPlayer,
+    trimMemory,
     uploadPlaylistCover,
     type SystemHealth,
     type UpdateInfo,
@@ -268,49 +269,86 @@
     };
   });
 
-  // Real Eco Mode power actions: auto-reduce streaming bitrate & optionally pause Discord RPC.
+  // Real Eco Mode power & RAM actions: bitrate, Discord RPC, minimal panels, auto-Zen, and Win32 memory trim.
   let preEcoBitrate: number | null = null;
   let preEcoDiscord: boolean | null = null;
+  let preEcoLayout: LayoutProfile | null = null;
   let lastAppliedEco = appState.ecoMode;
   $effect(() => {
     const eco = appState.ecoMode;
     const lowerBitrate = appState.ecoLowerBitrate;
     const pauseDiscord = appState.ecoPauseDiscord;
+    const minimalPanels = appState.ecoMinimalPanels;
+    const autoZen = appState.ecoAutoZen;
+    const shouldTrim = appState.ecoTrimMemory;
     if (eco === lastAppliedEco) return;
     lastAppliedEco = eco;
     untrack(() => {
-      if (!spotifyStore.isAuthenticated) return;
       if (eco) {
-        if (lowerBitrate && audioQualityKbps > 160) {
-          preEcoBitrate = audioQualityKbps;
-          void setAudioQuality(160)
-            .then((applied) => {
-              audioQualityKbps = applied;
-            })
-            .catch(() => {});
+        if (minimalPanels) {
+          appState.rightPaneMode = "queue";
+          if (tabsStore.activeTab?.kind === "lyrics") {
+            tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" });
+          }
         }
-        if (pauseDiscord && discordRpcEnabled) {
-          preEcoDiscord = true;
-          discordRpcEnabled = false;
-          void setDiscordRpcEnabled(false).catch(() => {});
+        if (autoZen && appState.layout !== "zen") {
+          preEcoLayout = appState.layout;
+          appState.setLayout("zen");
+        }
+        if (spotifyStore.isAuthenticated) {
+          if (lowerBitrate && audioQualityKbps > 160) {
+            preEcoBitrate = audioQualityKbps;
+            void setAudioQuality(160)
+              .then((applied) => {
+                audioQualityKbps = applied;
+              })
+              .catch(() => {});
+          }
+          if (pauseDiscord && discordRpcEnabled) {
+            preEcoDiscord = true;
+            discordRpcEnabled = false;
+            void setDiscordRpcEnabled(false).catch(() => {});
+          }
+        }
+        if (shouldTrim) {
+          setTimeout(() => void trimMemory(), 350);
         }
       } else {
-        if (preEcoBitrate && preEcoBitrate !== audioQualityKbps) {
-          const restore = preEcoBitrate;
-          preEcoBitrate = null;
-          void setAudioQuality(restore)
-            .then((applied) => {
-              audioQualityKbps = applied;
-            })
-            .catch(() => {});
+        if (preEcoLayout) {
+          const restoreLayout = preEcoLayout;
+          preEcoLayout = null;
+          appState.setLayout(restoreLayout);
         }
-        if (preEcoDiscord) {
-          preEcoDiscord = null;
-          discordRpcEnabled = true;
-          void setDiscordRpcEnabled(true).catch(() => {});
+        if (spotifyStore.isAuthenticated) {
+          if (preEcoBitrate && preEcoBitrate !== audioQualityKbps) {
+            const restore = preEcoBitrate;
+            preEcoBitrate = null;
+            void setAudioQuality(restore)
+              .then((applied) => {
+                audioQualityKbps = applied;
+              })
+              .catch(() => {});
+          }
+          if (preEcoDiscord) {
+            preEcoDiscord = null;
+            discordRpcEnabled = true;
+            void setDiscordRpcEnabled(true).catch(() => {});
+          }
         }
       }
     });
+  });
+
+  // Automatically trim idle WebView2 working-set RAM whenever window is minimized / hidden.
+  $effect(() => {
+    if (typeof document === "undefined") return;
+    const onHiddenTrim = () => {
+      if (document.hidden && appState.ecoTrimMemory) {
+        void trimMemory();
+      }
+    };
+    document.addEventListener("visibilitychange", onHiddenTrim);
+    return () => document.removeEventListener("visibilitychange", onHiddenTrim);
   });
 
   const mediaTitle = $derived(spotifyStore.playback?.track?.name ?? null);

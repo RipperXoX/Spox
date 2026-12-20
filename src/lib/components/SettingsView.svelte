@@ -9,6 +9,7 @@
     loginWebsdkClient,
     openExternalUrl,
     setObsOverlayEnabled,
+    trimMemory,
     type ObsOverlayStatus,
     type ResourceUsage,
     type SystemHealth,
@@ -66,6 +67,27 @@
   let obsCopied = $state(false);
   let diagLogs = $state<string[]>([]);
   let diagOpen = $state(false);
+  let trimmingMemory = $state(false);
+
+  async function handleTrimMemory() {
+    if (trimmingMemory) return;
+    trimmingMemory = true;
+    const beforeMb = usage?.totalRamMb ?? null;
+    try {
+      await trimMemory();
+      await new Promise((r) => setTimeout(r, 180));
+      const next = await getResourceUsage();
+      usage = next;
+      if (beforeMb !== null && beforeMb > next.totalRamMb + 1) {
+        const saved = Math.round(beforeMb - next.totalRamMb);
+        spotifyStore.showToast(`Bellek sıkıştırıldı (~${saved} MB serbest bırakıldı)`);
+      } else {
+        spotifyStore.showToast("Bellek sıkıştırıldı");
+      }
+    } finally {
+      trimmingMemory = false;
+    }
+  }
 
   async function refreshDiagLogs() {
     diagLogs = await getDiagnosticLogs();
@@ -276,9 +298,21 @@
             Spox Canlı Kaynak & Güç Monitörü
           </span>
         </div>
-        <span class="rounded-full bg-[#38d9e8]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/30">
-          {usage?.powerLabel ?? "Ölçülüyor..."}
-        </span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={() => void handleTrimMemory()}
+            disabled={trimmingMemory}
+            class="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#c5c9d2] transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-50"
+            title="Kullanılmayan WebView2 ve çekirdek belleğini Windows'a geri bırak"
+          >
+            <Icon name="leaf" size={11} />
+            <span>{trimmingMemory ? "Temizleniyor..." : "Belleği Temizle"}</span>
+          </button>
+          <span class="rounded-full bg-[#38d9e8]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/30">
+            {usage?.powerLabel ?? "Ölçülüyor..."}
+          </span>
+        </div>
       </div>
 
       <div class="grid grid-cols-3 gap-2.5">
@@ -478,42 +512,149 @@
         <div class="px-4 py-3.5">
           <div class="flex items-center justify-between gap-4">
             <div>
-              <div class="text-[13px] font-medium text-[#eceef2]">Eco / Güç Tasarrufu Modu</div>
-              <div class="text-[11.5px] text-[#787d89]">
-                GPU efektlerini, blur/gölgeleri ve arka plan yükünü kapatır; isteğe bağlı akış kalitesini düşürür.
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-medium text-[#eceef2]">Eco / Güç ve Bellek Tasarrufu</span>
+                {#if appState.ecoMode}
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10px] font-medium text-[#5eead4]">
+                    Aktif
+                  </span>
+                {/if}
+              </div>
+              <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                GPU efektlerini, arka plan yükünü ve seçtiğin RAM kurallarını tek tuşla devreye alır.
               </div>
             </div>
             {@render toggleSwitch(appState.ecoMode, () => appState.toggleEcoMode(), "Eco Modu")}
           </div>
 
-          <div class="mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-xl bg-[#111214] px-3 py-2.5 text-[11.5px] text-[#a7acb8] ring-1 ring-white/[0.05]">
-            <label class="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={appState.ecoAutoBattery}
-                onchange={() => appState.toggleEcoAutoBattery()}
-                class="h-3.5 w-3.5 accent-[#38d9e8]"
-              />
-              <span>Pilde otomatik aç</span>
-            </label>
-            <label class="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={appState.ecoLowerBitrate}
-                onchange={() => appState.toggleEcoLowerBitrate()}
-                class="h-3.5 w-3.5 accent-[#38d9e8]"
-              />
-              <span>Eco'da kaliteyi 160k'ya düşür</span>
-            </label>
-            <label class="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={appState.ecoPauseDiscord}
-                onchange={() => appState.toggleEcoPauseDiscord()}
-                class="h-3.5 w-3.5 accent-[#38d9e8]"
-              />
-              <span>Eco'da Discord RPC'yi duraklat</span>
-            </label>
+          <div class="mt-3.5 space-y-3 rounded-xl bg-[#111214] p-3 ring-1 ring-white/[0.05]">
+            <div>
+              <div class="mb-2 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#6d727e]">
+                Bellek & Arayüz Tasarrufu
+              </div>
+              <div class="divide-y divide-white/[0.05]">
+                <div class="flex items-center justify-between gap-3 py-2 first:pt-0.5">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">
+                      Sade Eco (Sözler & Albüm Bilgisini Duraklat)
+                    </div>
+                    <div class="text-[11px] text-[#727783]">
+                      Eco açıkken sadece Sıra panelini yükler; söz ve albüm verisi çekmez.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoMinimalPanels,
+                    () => appState.toggleEcoMinimalPanels(),
+                    "Sade Eco"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Sırayı 5 Parça ile Sınırla</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Sıra listesinde en fazla 5 parça tutarak DOM ve bellek yükünü azaltır.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoLimitQueue5,
+                    () => appState.toggleEcoLimitQueue5(),
+                    "Sırayı 5 Parça ile Sınırla"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Liste ve Sıra Kapaklarını Gizle</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Satırlardaki küçük kapakları çizmez (~35–60 MB RAM tasarrufu).
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoHideRowCovers,
+                    () => appState.toggleEcoHideRowCovers(),
+                    "Liste ve Sıra Kapaklarını Gizle"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Otomatik Zen Görünümüne Geç</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Eco açılınca kenar çubuğunu gizler, kapanınca önceki yerleşime döner.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoAutoZen,
+                    () => appState.toggleEcoAutoZen(),
+                    "Otomatik Zen Görünümü"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2 last:pb-0.5">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Belleği Otomatik Sıkıştır</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Eco açıldığında ve pencere gizlendiğinde kullanılmayan RAM'i serbest bırakır.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoTrimMemory,
+                    () => appState.toggleEcoTrimMemory(),
+                    "Belleği Otomatik Sıkıştır"
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div class="border-t border-white/[0.06] pt-2.5">
+              <div class="mb-2 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#6d727e]">
+                Güç & Ağ Tasarrufu
+              </div>
+              <div class="divide-y divide-white/[0.05]">
+                <div class="flex items-center justify-between gap-3 py-2 first:pt-0.5">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Pilde Otomatik Aç</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Dizüstü bataryaya geçtiğinde Eco Modunu kendiliğinden etkinleştirir.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoAutoBattery,
+                    () => appState.toggleEcoAutoBattery(),
+                    "Pilde Otomatik Aç"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Ses Kalitesini 160k'ya Düşür</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Eco açıkken ağ ve dekoder yükünü azaltır, kapanınca eski kaliteye döner.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoLowerBitrate,
+                    () => appState.toggleEcoLowerBitrate(),
+                    "Ses Kalitesini 160k'ya Düşür"
+                  )}
+                </div>
+
+                <div class="flex items-center justify-between gap-3 py-2 last:pb-0.5">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-medium text-[#e0e3ea]">Discord RPC'yi Duraklat</div>
+                    <div class="text-[11px] text-[#727783]">
+                      Eco açıkken Discord durum güncellemesini geçici olarak durdurur.
+                    </div>
+                  </div>
+                  {@render toggleSwitch(
+                    appState.ecoPauseDiscord,
+                    () => appState.toggleEcoPauseDiscord(),
+                    "Discord RPC'yi Duraklat"
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 

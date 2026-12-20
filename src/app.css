@@ -472,3 +472,14 @@ html.light input[type="range"].spox-slider::-webkit-slider-thumb {
 html.light *::-webkit-scrollbar-thumb {
   background: rgba(15, 23, 42, 0.14);
 }
+
+/* Skip layout & paint for off-screen rows/cards in WebView2 to reduce RAM/GPU footprint */
+.spox-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
+}
+
+.spox-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
