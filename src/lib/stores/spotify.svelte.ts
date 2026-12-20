@@ -141,7 +141,18 @@ class SpotifyStore {
       // ignore
     }
     if (mode === "web-sdk") {
-      await this.ensureWebSdkReady();
+      const devId = await this.ensureWebSdkReady();
+      if (devId && this.playback?.track) {
+        const currentTrack = this.playback.track;
+        const shouldPlay = this.playback.isPlaying;
+        void pauseSpotify().catch(() => {});
+        if (shouldPlay) {
+          void playOnDevice({
+            deviceId: devId,
+            uris: [currentTrack.uri],
+          }).catch(() => {});
+        }
+      }
     } else {
       webSdkEngine.stop();
       this.webSdkReady = false;
@@ -318,6 +329,9 @@ class SpotifyStore {
       if (status.authenticated) {
         if (!engine.running) {
           await this.startLocalAudio();
+        }
+        if (this.audioEngineMode === "web-sdk") {
+          void this.ensureWebSdkReady();
         }
         await this.loadAuthenticatedData(false);
       }

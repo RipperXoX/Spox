@@ -124,6 +124,43 @@
     { id: "zen", label: "Zen" },
   ];
 
+  let customClientIdInput = $state(spotifyStore.authStatus?.customClientId ?? "");
+  let showClientIdEditor = $state(false);
+  let redirectCopied = $state(false);
+
+  async function copyRedirectUri() {
+    const uri = spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login";
+    try {
+      await navigator.clipboard.writeText(uri);
+      redirectCopied = true;
+      spotifyStore.showToast("Redirect URI kopyalandı");
+      setTimeout(() => {
+        redirectCopied = false;
+      }, 2000);
+    } catch {
+      spotifyStore.showToast("Kopyalanamadı");
+    }
+  }
+
+  async function saveCustomClientId() {
+    const trimmed = customClientIdInput.trim();
+    if (!trimmed) {
+      spotifyStore.showToast("Geçerli bir Spotify Developer Client ID girin");
+      return;
+    }
+    await spotifyStore.login(trimmed);
+    showClientIdEditor = false;
+    if (spotifyStore.audioEngineMode === "web-sdk") {
+      void spotifyStore.ensureWebSdkReady();
+    }
+  }
+
+  async function resetToDefaultClientId() {
+    customClientIdInput = "";
+    await spotifyStore.login("");
+    showClientIdEditor = false;
+  }
+
   // Live RAM & Power Monitor — polls every 3s ONLY while Settings is mounted (0% CPU when closed).
   onMount(() => {
     let disposed = false;
@@ -698,23 +735,83 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
-            <div>
+          <div class="px-4 py-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-[13px] font-medium text-[#eceef2]">İstemci Kimliği (Client ID)</span>
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
+                    {spotifyStore.authStatus?.usingCustomClientId ? "Kişisel Developer" : "Yerleşik Masaüstü"}
+                  </span>
+                </div>
+                <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                  Normal hesaplar için yerleşik kimlik yeterlidir. Yalnızca Uyumlu (Resmi DRM) motorunu 429'suz kullanmak için kendi ücretsiz Developer Client ID'nizi girebilirsiniz.
+                </div>
+              </div>
               <div class="flex items-center gap-2">
-                <span class="text-[13px] font-medium text-[#eceef2]">İstemci Kimliği (Client ID)</span>
-                <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
-                  {spotifyStore.authStatus?.usingCustomClientId ? "Özel" : "Yerleşik Masaüstü"}
-                </span>
-              </div>
-              <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                Spox, yerel ses motorunun tüm hesaplarda sorunsuz çalışması için Spotify'ın yerleşik masaüstü kimliğini otomatik kullanır.
+                <div class="rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]">
+                  {spotifyStore.authStatus?.usingCustomClientId && spotifyStore.authStatus.customClientId
+                    ? `${spotifyStore.authStatus.customClientId.slice(0, 6)}…${spotifyStore.authStatus.customClientId.slice(-5)}`
+                    : "65b708…a87bd"}
+                </div>
+                <button
+                  type="button"
+                  onclick={() => (showClientIdEditor = !showClientIdEditor)}
+                  class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
+                >
+                  {showClientIdEditor ? "Kapat" : "Özel ID Gir"}
+                </button>
               </div>
             </div>
-            <div class="rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]">
-              {spotifyStore.authStatus?.usingCustomClientId && spotifyStore.authStatus.customClientId
-                ? `${spotifyStore.authStatus.customClientId.slice(0, 6)}…${spotifyStore.authStatus.customClientId.slice(-5)}`
-                : "65b708…a87bd"}
-            </div>
+
+            {#if showClientIdEditor || Boolean(spotifyStore.webSdkError && spotifyStore.webSdkError.includes("Client ID"))}
+              <div class="spox-view-enter mt-3 space-y-2.5 rounded-xl bg-[#111214] p-3 ring-1 ring-white/[0.06]">
+                <div class="text-[11px] text-[#8b909c]">
+                  <span class="text-[#d5d8e0] font-medium">developer.spotify.com</span> → Create App → Web Playback SDK seçin ve şu Redirect URI'yi ekleyin:
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readonly
+                    value={spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login"}
+                    class="flex-1 rounded-lg bg-[#181a1e] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]"
+                  />
+                  <button
+                    type="button"
+                    onclick={() => void copyRedirectUri()}
+                    class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
+                  >
+                    {redirectCopied ? "Kopyalandı" : "Kopyala"}
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    bind:value={customClientIdInput}
+                    placeholder="32 karakterli Spotify Developer Client ID..."
+                    class="min-w-[220px] flex-1 rounded-lg bg-[#181a1e] px-2.5 py-1.5 font-mono text-[11.5px] text-[#eceef2] placeholder:text-[#5c616d] ring-1 ring-white/[0.08] focus:outline-none focus:ring-[#38d9e8]/50"
+                  />
+                  <button
+                    type="button"
+                    disabled={spotifyStore.loginBusy}
+                    onclick={() => void saveCustomClientId()}
+                    class="rounded-lg bg-[#38d9e8] px-3 py-1.5 text-[11.5px] font-semibold text-[#111214] hover:bg-[#5eead4] disabled:opacity-50"
+                  >
+                    {spotifyStore.loginBusy ? "Bağlanıyor..." : "Kaydet ve Giriş Yap"}
+                  </button>
+                  {#if spotifyStore.authStatus?.usingCustomClientId}
+                    <button
+                      type="button"
+                      disabled={spotifyStore.loginBusy}
+                      onclick={() => void resetToDefaultClientId()}
+                      class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-[#d5d8e0] hover:bg-white/[0.12] disabled:opacity-50"
+                    >
+                      Varsayılana Dön
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/if}
           </div>
 
           <div class="flex items-center justify-between gap-4 px-4 py-3.5">

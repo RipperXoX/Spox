@@ -21,7 +21,7 @@
         "resizable": true,
         "decorations": false,
         "center": true,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-background-networking --disable-component-update --disable-sync --js-flags=--max-old-space-size=96"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-sync --autoplay-policy=no-user-gesture-required --js-flags=--max-old-space-size=128"
       }
     ],
     "security": {

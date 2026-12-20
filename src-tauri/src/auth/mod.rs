@@ -99,15 +99,7 @@ pub struct AuthManager {
 
 impl AuthManager {
     pub fn new(http: Client) -> Self {
-        let initial = match load_tokens_from_keyring().ok().flatten() {
-            Some(t) if t.client_id != DEFAULT_SPOTIFY_CLIENT_ID => {
-                // Auto-purge legacy custom Developer Client ID tokens from OS Keyring
-                // so librespot playback never gets stuck on old credentials.
-                let _ = delete_tokens_from_keyring();
-                None
-            }
-            other => other,
-        };
+        let initial = load_tokens_from_keyring().ok().flatten();
         Self {
             http,
             tokens: RwLock::new(initial),
@@ -116,14 +108,14 @@ impl AuthManager {
         }
     }
 
-    pub fn resolve_client_id(_custom: Option<&str>) -> String {
-        // librespot audio streaming requires Spotify's Keymaster desktop Client ID;
-        // custom Spotify Developer App Client IDs lack audio-key/streaming entitlements
-        // and cause PlayerEvent::Unavailable on every track.
+    pub fn resolve_client_id(custom: Option<&str>) -> String {
+        if let Some(cid) = custom.map(str::trim).filter(|s| !s.is_empty()) {
+            return cid.to_string();
+        }
         DEFAULT_SPOTIFY_CLIENT_ID.to_string()
     }
 
-    pub async fn status(&self, _configured_custom_id: Option<String>) -> AuthStatus {
+    pub async fn status(&self, configured_custom_id: Option<String>) -> AuthStatus {
         let guard = self.tokens.read().await;
         let now = Utc::now().timestamp();
         let authenticated = guard
@@ -132,11 +124,14 @@ impl AuthManager {
         let using_custom = guard
             .as_ref()
             .is_some_and(|t| t.client_id != DEFAULT_SPOTIFY_CLIENT_ID);
+        let custom_clean = configured_custom_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         AuthStatus {
             authenticated,
             using_custom_client_id: using_custom,
-            custom_client_id: None,
+            custom_client_id: custom_clean,
             redirect_uri: OAUTH_REDIRECT_URI.to_string(),
             expires_at: guard.as_ref().map(|t| t.expires_at),
         }

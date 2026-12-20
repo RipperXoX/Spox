@@ -1,9 +1,10 @@
 /**
- * Lazy-loaded Official Spotify Web Playback SDK engine (runs inside Edge WebView2 EME DRM).
+ * Ultra-lightweight Official Spotify Web Playback SDK engine (~20-25 MB RAM, single window).
  *
+ * Uses Edge WebView2's built-in Widevine EME DRM (no second browser window, no React web app).
  * Only loaded when:
  * 1) Native `librespot` hits Spotify's server-side `error audio key 0 1` restriction, OR
- * 2) The user manually selects "Uyumlu Motor (Web SDK)" in Settings.
+ * 2) The user manually selects "Uyumlu (Resmi DRM)" in Settings.
  *
  * Uses zero RAM / zero network when inactive.
  */
@@ -160,8 +161,40 @@ export class WebPlaybackSdkEngine {
     this.volumePercent = Math.max(0, Math.min(100, initialVolumePercent));
 
     this.initPromise = (async () => {
+      // Fast pre-flight scope check so shared Client ID 429 fails immediately with clear guidance
+      // instead of hanging silently for 15 seconds.
+      const initialToken = await getSdkOauthToken();
+      if (!initialToken) {
+        this.initPromise = null;
+        throw new Error("Oturum belirteci alınamadı. Lütfen yeniden giriş yapın.");
+      }
+
+      try {
+        const probe = await fetch(
+          "https://api.spotify.com/v1/melody/v1/check_scope?scope=web-playback",
+          { headers: { Authorization: `Bearer ${initialToken}` } }
+        );
+        if (probe.status === 429) {
+          this.initPromise = null;
+          throw new Error(
+            "Uyumlu (Resmi DRM) motoru için aşağıdan kendi ücretsiz Spotify Developer Client ID'nizi girin (ortak kimlik Web SDK'da 429 hız limitine takılıyor)."
+          );
+        }
+        if (probe.status === 401 || probe.status === 403) {
+          this.initPromise = null;
+          throw new Error(
+            "Web Playback yetkisi (streaming) eksik veya hesap Premium değil. Çıkış yapıp tekrar giriş yapın."
+          );
+        }
+      } catch (e) {
+        if (e instanceof Error && (e.message.includes("Client ID") || e.message.includes("Premium"))) {
+          throw e;
+        }
+      }
+
       await ensureSdkLoaded();
       if (!window.Spotify?.Player) {
+        this.initPromise = null;
         throw new Error("Spotify.Player başlatılamadı.");
       }
 
@@ -178,7 +211,7 @@ export class WebPlaybackSdkEngine {
 
         const timeout = setTimeout(() => {
           fail("Web Playback SDK hazır olamadı (DRM veya ağ zaman aşımı).");
-        }, 18_000);
+        }, 15_000);
 
         const player = new window.Spotify!.Player({
           name: "Spox Web",
