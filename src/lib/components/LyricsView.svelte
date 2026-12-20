@@ -190,6 +190,8 @@
     <div class="flex shrink-0 items-center gap-1.5">
       {#if track && spotifyStore.isAuthenticated}
         {@const likedTrack = spotifyStore.isTrackLiked(track.id)}
+        {@const downloadedTrack = spotifyStore.isTrackDownloaded(track.id)}
+        {@const downloadingTrack = spotifyStore.isTrackDownloading(track.id)}
         <button
           type="button"
           onclick={() => spotifyStore.toggleLikeTrack(track)}
@@ -200,6 +202,18 @@
           aria-label="Beğen"
         >
           <Icon name={likedTrack ? "heart-filled" : "heart"} size={14} />
+        </button>
+        <button
+          type="button"
+          disabled={downloadingTrack}
+          onclick={() => void spotifyStore.downloadTrack(track)}
+          class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 disabled:opacity-50 {downloadedTrack
+            ? 'bg-[#38d9e8]/15 text-[#5eead4]'
+            : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
+          title={downloadingTrack ? "İndiriliyor..." : downloadedTrack ? "İndirildi (Çevrimdışı)" : "İndir"}
+          aria-label="Parçayı indir"
+        >
+          <Icon name={downloadedTrack ? "check" : "download"} size={14} />
         </button>
         <AddToPlaylistMenu
           {track}

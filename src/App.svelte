@@ -20,7 +20,6 @@
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
-  import AddToPlaylistMenu from "./lib/components/AddToPlaylistMenu.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -57,6 +56,8 @@
   let audioQualityBusy = $state(false);
   let devicesPanelOpen = $state(false);
   let sleepPanelOpen = $state(false);
+  let trackMenuOpen = $state(false);
+  let trackMenuShowPlaylists = $state(false);
   let isOffline = $state(typeof navigator !== "undefined" ? !navigator.onLine : false);
   let dragOverPlaylistId = $state<string | null>(null);
   let confirmRemovePlaylistId = $state<string | null>(null);
@@ -1560,6 +1561,167 @@
   </div>
 {/if}
 
+{#if trackMenuOpen && spotifyStore.playback?.track}
+  {@const mTrack = spotifyStore.playback.track}
+  {@const mDownloaded = spotifyStore.isTrackDownloaded(mTrack.id)}
+  {@const mDownloading = spotifyStore.isTrackDownloading(mTrack.id)}
+  {@const mWritablePlaylists = spotifyStore.playlists.filter((p) => {
+    const u = spotifyStore.user;
+    if (!u) return false;
+    return p.collaborative || p.ownerName === u.id || p.ownerName === u.displayName;
+  })}
+  <div
+    class="fixed inset-0 z-50"
+    role="presentation"
+    onclick={() => {
+      trackMenuOpen = false;
+      trackMenuShowPlaylists = false;
+    }}
+  >
+    <div
+      class="fixed left-4 z-50 w-60 rounded-2xl bg-[#1e2026] p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08] {appState.playerPosition === 'bottom'
+        ? 'bottom-[90px]'
+        : 'top-[126px]'}"
+      role="menu"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          trackMenuOpen = false;
+          trackMenuShowPlaylists = false;
+        }
+      }}
+    >
+      <div class="border-b border-white/[0.06] px-2.5 py-2">
+        <div class="truncate text-xs font-medium text-[#eceef2]">{mTrack.name}</div>
+        <div class="truncate text-[11px] text-[#7d828e]">{mTrack.artists.join(", ")}</div>
+      </div>
+
+      <div class="mt-1 space-y-0.5">
+        <button
+          type="button"
+          disabled={mDownloading}
+          onclick={() => {
+            void spotifyStore.downloadTrack(mTrack);
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+          class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07] disabled:opacity-50 {mDownloaded
+            ? 'text-[#5eead4]'
+            : 'text-[#d8dce3]'}"
+        >
+          <span class="flex items-center gap-2.5">
+            <Icon name={mDownloaded ? "check" : "download"} size={13} />
+            <span>
+              {mDownloading ? "İndiriliyor..." : mDownloaded ? "İndirildi (Çevrimdışı)" : "İndir (Önbelleğe Al)"}
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onclick={() => (trackMenuShowPlaylists = !trackMenuShowPlaylists)}
+          class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
+        >
+          <span class="flex items-center gap-2.5">
+            <Icon name="plus" size={13} />
+            <span>Listeye Ekle</span>
+          </span>
+          <Icon name={trackMenuShowPlaylists ? "chevron-down" : "chevron-right"} size={12} class="text-[#7c818d]" />
+        </button>
+
+        {#if trackMenuShowPlaylists}
+          <div class="no-scrollbar max-h-44 space-y-0.5 overflow-y-auto rounded-xl bg-[#15161a] p-1">
+            {#each mWritablePlaylists as pl (pl.id)}
+              <button
+                type="button"
+                onclick={() => {
+                  void spotifyStore.addToPlaylist(pl.id, pl.name, mTrack);
+                  trackMenuOpen = false;
+                  trackMenuShowPlaylists = false;
+                }}
+                class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#c5c9d2] hover:bg-white/[0.07] hover:text-white"
+              >
+                <span class="truncate">{pl.name}</span>
+              </button>
+            {/each}
+            <button
+              type="button"
+              onclick={() => {
+                trackMenuOpen = false;
+                trackMenuShowPlaylists = false;
+                openCreatePlaylistModal();
+              }}
+              class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] font-medium text-[#5eead4] hover:bg-white/[0.07]"
+            >
+              <Icon name="plus" size={11} />
+              <span>Yeni Liste Oluştur</span>
+            </button>
+          </div>
+        {/if}
+
+        <button
+          type="button"
+          onclick={() => {
+            void spotifyStore.copyShareLink(`https://open.spotify.com/track/${mTrack.id}`, "Parça");
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
+        >
+          <Icon name="link" size={13} />
+          <span>Bağlantıyı Kopyala</span>
+        </button>
+
+        <button
+          type="button"
+          onclick={() => {
+            void spotifyStore.enqueueTrack(mTrack);
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
+        >
+          <Icon name="queue" size={13} />
+          <span>Sıraya Ekle</span>
+        </button>
+
+        <div class="my-1 h-px bg-white/[0.06]"></div>
+
+        <button
+          type="button"
+          onclick={() => {
+            tabsStore.toggleLyricsMain();
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#b7bcc6] transition-colors hover:bg-white/[0.07] hover:text-white"
+        >
+          <Icon name="lyrics" size={13} />
+          <span>Şarkı Sözleri</span>
+        </button>
+
+        {#if mTrack.albumUri}
+          <button
+            type="button"
+            onclick={() => {
+              if (mTrack.albumUri) {
+                tabsStore.openAlbumTab({ uri: mTrack.albumUri, name: mTrack.albumName });
+              }
+              trackMenuOpen = false;
+              trackMenuShowPlaylists = false;
+            }}
+            class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#b7bcc6] transition-colors hover:bg-white/[0.07] hover:text-white"
+          >
+            <Icon name="disc" size={13} />
+            <span>Albüme Git</span>
+          </button>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#snippet playerBar()}
   {@const currentTrack = spotifyStore.playback?.track}
   {@const activeDevice = spotifyStore.playback?.device}
@@ -1591,11 +1753,20 @@
         {#if currentTrack}
           <button
             type="button"
-            onclick={() => tabsStore.toggleLyricsMain()}
-            class="block max-w-full truncate text-left text-[13px] font-medium text-[#eceef2] hover:underline"
-            title="Şarkı sözlerini büyük ekranda aç"
+            onclick={() => {
+              trackMenuOpen = !trackMenuOpen;
+              trackMenuShowPlaylists = false;
+            }}
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              trackMenuOpen = true;
+              trackMenuShowPlaylists = false;
+            }}
+            class="group flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#eceef2] transition-colors hover:text-[#5eead4]"
+            title="Parça seçenekleri: İndir, Listeye Ekle, Kopyala..."
           >
-            {currentTrack.name}
+            <span class="truncate">{currentTrack.name}</span>
+            <Icon name="more" size={12} class="shrink-0 text-[#6d727e] opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
         {:else}
           <div class="truncate text-[13px] font-medium text-[#eceef2]">Çalan parça yok</div>
@@ -1634,24 +1805,6 @@
           aria-label="Çalan parçayı beğen"
         >
           <Icon name={likedCurrent ? "heart-filled" : "heart"} size={14} />
-        </button>
-        <AddToPlaylistMenu
-          track={currentTrack}
-          position={appState.playerPosition === "bottom" ? "up" : "down"}
-          onCreatePlaylist={openCreatePlaylistModal}
-        />
-        <button
-          type="button"
-          onclick={() =>
-            void spotifyStore.copyShareLink(
-              `https://open.spotify.com/track/${currentTrack.id}`,
-              "Parça"
-            )}
-          class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-all duration-150 hover:bg-white/[0.06] hover:text-[#eceef2] active:scale-90 lg:flex"
-          title="Parça bağlantısını kopyala"
-          aria-label="Parça bağlantısını kopyala"
-        >
-          <Icon name="link" size={13} />
         </button>
       {/if}
     </div>
