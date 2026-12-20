@@ -34,6 +34,9 @@
     loading = true;
     try {
       stateData = await getDownloadsState();
+      if (stateData.items.length > 0) {
+        void spotifyStore.syncDownloadedPlaylistsFromCache();
+      }
     } catch {
       // ignore
     } finally {

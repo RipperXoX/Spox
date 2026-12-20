@@ -364,8 +364,19 @@
                 </button>
               </div>
               <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
-              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
-                {pl.trackCount > 0 ? `${pl.trackCount} parça` : pl.ownerName}
+              <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-[#7d828e]">
+                <span class="truncate">
+                  {pl.trackCount > 0 ? `${pl.trackCount} parça` : pl.ownerName}
+                </span>
+                {#if spotifyStore.isPlaylistDownloaded(pl.id)}
+                  <span
+                    class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#38d9e8]/14 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]"
+                    title="Çevrimdışı önbelleğe indirildi"
+                  >
+                    <Icon name="check" size={9} />
+                    <span>İnik</span>
+                  </span>
+                {/if}
               </div>
             </div>
           {/each}

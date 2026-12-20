@@ -938,7 +938,15 @@
                   roundedClass="rounded-md"
                   iconSize={11}
                 />
-                <span class="truncate">{pl.name}</span>
+                <span class="min-w-0 flex-1 truncate">{pl.name}</span>
+                {#if spotifyStore.isPlaylistDownloaded(pl.id)}
+                  <span
+                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
+                    title="Çevrimdışı önbelleğe indirildi"
+                  >
+                    <Icon name="check" size={9} />
+                  </span>
+                {/if}
               </button>
             {/each}
           </div>
@@ -1108,6 +1116,8 @@
           {@const plLoaded = Boolean(spotifyStore.playlistTracks[pid])}
           {@const canEditPl = isOwnedPlaylist(plSummary?.ownerName ?? tabsStore.activeTab.subtitle)}
           {@const durationLabel = formatTotalDuration(plTracks)}
+          {@const dlCount = spotifyStore.getPlaylistDownloadedCount(pid)}
+          {@const allDl = plTracks.length > 0 && dlCount >= plTracks.length}
           <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
             <PlaylistCover
               imageUrl={plSummary?.imageUrl}
@@ -1247,11 +1257,13 @@
                       imageUrl: plSummary?.imageUrl ?? null,
                       mosaicUrls: plSummary?.mosaicUrls,
                     })}
-                  class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs text-[#9a9fa8] transition-colors hover:bg-white/[0.08] hover:text-white"
+                  class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {allDl
+                    ? 'bg-[#38d9e8]/15 text-[#5eead4] hover:bg-[#38d9e8]/25'
+                    : 'bg-white/[0.04] text-[#9a9fa8] hover:bg-white/[0.08] hover:text-white'}"
                   title="Listedeki parçaları şifreli yerel önbelleğe indir (düşük güç tüketimi)"
                 >
-                  <Icon name="download" size={13} />
-                  <span>Tümünü İndir</span>
+                  <Icon name={allDl ? "check" : "download"} size={13} />
+                  <span>{allDl ? `İndirildi (${dlCount})` : dlCount > 0 ? `İndir (${dlCount}/${plTracks.length})` : "Tümünü İndir"}</span>
                 </button>
                 <button
                   type="button"
@@ -1728,7 +1740,15 @@
                   }}
                   class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#c5c9d2] hover:bg-white/[0.07] hover:text-white"
                 >
-                  <span class="truncate">{pl.name}</span>
+                  <span class="min-w-0 flex-1 truncate">{pl.name}</span>
+                {#if spotifyStore.isPlaylistDownloaded(pl.id)}
+                  <span
+                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
+                    title="Çevrimdışı önbelleğe indirildi"
+                  >
+                    <Icon name="check" size={9} />
+                  </span>
+                {/if}
                   {#if pl.collaborative}
                     <span class="shrink-0 text-[9.5px] text-[#5eead4]">Ortak</span>
                   {/if}

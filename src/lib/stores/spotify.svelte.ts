@@ -389,6 +389,65 @@ class SpotifyStore {
     return Boolean(this.downloadingIds[trackId]);
   }
 
+  getPlaylistDownloadedCount(playlistId: string): number {
+    const snap = this.downloadedPlaylists[playlistId];
+    if (snap && snap.trackIds.length > 0) {
+      return snap.trackIds.filter((id) => this.downloadedIds[id]).length;
+    }
+    const loaded = this.playlistTracks[playlistId];
+    if (loaded && loaded.length > 0) {
+      return loaded.filter((t) => this.downloadedIds[t.id]).length;
+    }
+    return 0;
+  }
+
+  isPlaylistDownloaded(playlistId: string): boolean {
+    return this.getPlaylistDownloadedCount(playlistId) > 0;
+  }
+
+  private syncedDlPlaylistsOnce = false;
+  async syncDownloadedPlaylistsFromCache() {
+    if (this.syncedDlPlaylistsOnce) return;
+    const dlIds = Object.keys(this.downloadedIds);
+    if (dlIds.length === 0 || this.playlists.length === 0) return;
+    this.syncedDlPlaylistsOnce = true;
+
+    const dlSet = new Set(dlIds);
+    const next = { ...this.downloadedPlaylists };
+    let changed = false;
+
+    for (const pl of this.playlists.slice(0, 30)) {
+      if (next[pl.id] && next[pl.id].trackIds.some((id) => dlSet.has(id))) {
+        continue;
+      }
+      try {
+        const existing = this.playlistTracks[pl.id];
+        const items = existing ?? (await getPlaylistTracks(pl.id, 100, 0, false)).items;
+        const matched = items.filter((t) => dlSet.has(t.id));
+        if (matched.length > 0) {
+          next[pl.id] = {
+            id: pl.id,
+            uri: pl.uri,
+            name: pl.name,
+            ownerName: pl.ownerName,
+            imageUrl: pl.imageUrl,
+            mosaicUrls: pl.mosaicUrls,
+            trackIds: items.map((t) => t.id),
+            updatedAt: Date.now(),
+          };
+          changed = true;
+        }
+      } catch {
+        // ignore uncached/offline playlists
+      }
+    }
+
+    if (changed) {
+      this.downloadedPlaylists = next;
+      safeSaveJson(DOWNLOADED_PLAYLISTS_KEY, next);
+    }
+  }
+
   async refreshDownloadedIds() {
     try {
       const st = await getDownloadsState();
@@ -397,6 +456,9 @@ class SpotifyStore {
         map[item.track.id] = true;
       }
       this.downloadedIds = map;
+      if (st.items.length > 0 && this.playlists.length > 0) {
+        void this.syncDownloadedPlaylistsFromCache();
+      }
     } catch {
       // ignore
     }
@@ -812,6 +874,9 @@ class SpotifyStore {
       if (playlists.length > 0) {
         safeSaveJson(CACHED_PLAYLISTS_KEY, playlists);
         this.errorMessage = null;
+        if (Object.keys(this.downloadedIds).length > 0) {
+          void this.syncDownloadedPlaylistsFromCache();
+        }
       }
     } catch (err) {
       if (epoch !== this.sessionEpoch) return;
