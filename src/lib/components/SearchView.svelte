@@ -15,6 +15,15 @@
   let history = $state<string[]>(loadHistory());
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+  function isProfileLink(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    return (
+      /^spotify:user:[^\s/?#]+/i.test(trimmed) ||
+      /(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z-]+\/)?user\/[^/?#\s]+/i.test(trimmed)
+    );
+  }
+
   $effect(() => {
     const storeQ = spotifyStore.searchQuery;
     untrack(() => {
@@ -28,14 +37,35 @@
     if (debounceTimer) clearTimeout(debounceTimer);
   });
 
-  const filters: { id: SearchFilter; label: string }[] = [
+  const baseFilters: { id: SearchFilter; label: string }[] = [
     { id: "all", label: "Tümü" },
-    { id: "tracks", label: "Parçalar" },
     { id: "artists", label: "Sanatçılar" },
+    { id: "playlists", label: "Çalma Listeleri" },
+    { id: "tracks", label: "Şarkılar" },
     { id: "albums", label: "Albümler" },
-    { id: "playlists", label: "Listeler" },
-    { id: "profiles", label: "Profiller" },
   ];
+
+  function normTr(s: string): string {
+    return s
+      .replace(/[İIı]/g, "i")
+      .replace(/[Öö]/g, "o")
+      .replace(/[Üü]/g, "u")
+      .replace(/[Şş]/g, "s")
+      .replace(/[Ğğ]/g, "g")
+      .replace(/[Çç]/g, "c")
+      .toLowerCase()
+      .trim();
+  }
+
+  function matchScore(candidate: string, qNorm: string): number {
+    if (!qNorm) return 0;
+    const c = normTr(candidate);
+    if (c === qNorm) return 100;
+    if (c.replace(/\s+/g, "") === qNorm.replace(/\s+/g, "")) return 95;
+    if (c.startsWith(qNorm)) return 80;
+    if (c.includes(qNorm)) return 60;
+    return 10;
+  }
 
   function loadHistory(): string[] {
     if (typeof localStorage === "undefined") return [];
@@ -97,7 +127,20 @@
   }
 
   const results = $derived(spotifyStore.searchResults);
-  const profiles = $derived(results.profiles ?? []);
+  const isProfileQuery = $derived(isProfileLink(query));
+  const profiles = $derived(isProfileQuery ? (results.profiles ?? []) : []);
+  const visibleFilters = $derived(
+    isProfileQuery || profiles.length > 0
+      ? [...baseFilters, { id: "profiles" as const, label: "Profiller" }]
+      : baseFilters
+  );
+
+  $effect(() => {
+    if (filter === "profiles" && !isProfileQuery && profiles.length === 0) {
+      filter = "all";
+    }
+  });
+
   const hasResults = $derived(
     results.tracks.length > 0 ||
       results.artists.length > 0 ||
@@ -105,6 +148,125 @@
       results.playlists.length > 0 ||
       profiles.length > 0
   );
+
+  type TopHit =
+    | { kind: "profile"; item: (typeof profiles)[number] }
+    | { kind: "artist"; item: (typeof results.artists)[number] }
+    | { kind: "playlist"; item: (typeof results.playlists)[number] }
+    | { kind: "album"; item: (typeof results.albums)[number] }
+    | { kind: "track"; item: (typeof results.tracks)[number] };
+
+  const topHit = $derived.by<TopHit | null>(() => {
+    const qNorm = normTr(query);
+    if (isProfileQuery && profiles[0]) {
+      return { kind: "profile", item: profiles[0] };
+    }
+    const candidates: Array<{ score: number; hit: TopHit }> = [];
+    if (results.artists[0]) {
+      candidates.push({
+        score: matchScore(results.artists[0].name, qNorm) + 6,
+        hit: { kind: "artist", item: results.artists[0] },
+      });
+    }
+    if (results.playlists[0]) {
+      candidates.push({
+        score: matchScore(results.playlists[0].name, qNorm) + 5,
+        hit: { kind: "playlist", item: results.playlists[0] },
+      });
+    }
+    if (results.albums[0]) {
+      candidates.push({
+        score: matchScore(results.albums[0].name, qNorm) + 1,
+        hit: { kind: "album", item: results.albums[0] },
+      });
+    }
+    if (results.tracks[0]) {
+      candidates.push({
+        score: matchScore(results.tracks[0].name, qNorm),
+        hit: { kind: "track", item: results.tracks[0] },
+      });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates[0].hit;
+  });
+
+  type UnifiedRow =
+    | { key: string; kind: "artist"; title: string; subtitle: string; badge: string; imageUrl?: string | null; round: true; onOpen: () => void }
+    | { key: string; kind: "playlist"; title: string; subtitle: string; badge: string; imageUrl?: string | null; mosaicUrls?: string[]; round: false; onOpen: () => void }
+    | { key: string; kind: "album"; title: string; subtitle: string; badge: string; imageUrl?: string | null; round: false; onOpen: () => void }
+    | { key: string; kind: "profile"; title: string; subtitle: string; badge: string; imageUrl?: string | null; round: true; onOpen: () => void };
+
+  const unifiedRows = $derived.by<UnifiedRow[]>(() => {
+    const rows: UnifiedRow[] = [];
+    const skipProfileUri = topHit?.kind === "profile" ? topHit.item.uri : null;
+    const skipArtistId = topHit?.kind === "artist" ? topHit.item.id : null;
+    const skipPlaylistId = topHit?.kind === "playlist" ? topHit.item.id : null;
+    const skipAlbumId = topHit?.kind === "album" ? topHit.item.id : null;
+
+    for (const artist of results.artists) {
+      if (artist.id === skipArtistId) continue;
+      rows.push({
+        key: `artist:${artist.id}`,
+        kind: "artist",
+        title: artist.name,
+        subtitle: "Sanatçı",
+        badge: "Sanatçı",
+        imageUrl: artist.imageUrl,
+        round: true,
+        onOpen: () => tabsStore.openArtistTab(artist),
+      });
+      if (rows.length >= 2) break;
+    }
+
+    for (const pl of results.playlists) {
+      if (pl.id === skipPlaylistId) continue;
+      rows.push({
+        key: `playlist:${pl.id}`,
+        kind: "playlist",
+        title: pl.name,
+        subtitle: `Çalma listesi • ${pl.ownerName}`,
+        badge: "Çalma listesi",
+        imageUrl: pl.imageUrl,
+        mosaicUrls: pl.mosaicUrls,
+        round: false,
+        onOpen: () => tabsStore.openPlaylistTab(pl),
+      });
+      if (rows.filter((r) => r.kind === "playlist").length >= 3) break;
+    }
+
+    for (const album of results.albums) {
+      if (album.id === skipAlbumId) continue;
+      rows.push({
+        key: `album:${album.id}`,
+        kind: "album",
+        title: album.name,
+        subtitle: `Albüm • ${album.artists.join(", ")}`,
+        badge: "Albüm",
+        imageUrl: album.imageUrl,
+        round: false,
+        onOpen: () => tabsStore.openAlbumTab(album),
+      });
+      if (rows.filter((r) => r.kind === "album").length >= 2) break;
+    }
+
+    for (const person of profiles) {
+      if (person.uri === skipProfileUri) continue;
+      rows.push({
+        key: `profile:${person.uri}`,
+        kind: "profile",
+        title: person.name,
+        subtitle: "Profil",
+        badge: "Profil",
+        imageUrl: person.imageUrl,
+        round: true,
+        onOpen: () => tabsStore.openUserProfileTab({ id: person.uri, name: person.name }),
+      });
+      if (rows.filter((r) => r.kind === "profile").length >= 3) break;
+    }
+
+    return rows;
+  });
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -146,15 +308,21 @@
       </button>
     </form>
 
+    {#if spotifyStore.errorMessage}
+      <div class="mt-3 rounded-xl bg-red-500/10 px-3.5 py-2 text-xs text-red-300 ring-1 ring-red-500/20">
+        Arama sırasında bir hata oluştu: {spotifyStore.errorMessage}
+      </div>
+    {/if}
+
     {#if hasResults}
       <div class="mt-3 flex flex-wrap gap-1.5">
-        {#each filters as f (f.id)}
+        {#each visibleFilters as f (f.id)}
           <button
             type="button"
             onclick={() => (filter = f.id)}
-            class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {filter === f.id
-              ? 'bg-white/[0.12] text-[#eceef2]'
-              : 'bg-white/[0.04] text-[#878c98] hover:bg-white/[0.07] hover:text-[#d0d4dc]'}"
+            class="rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors {filter === f.id
+              ? 'bg-[#eceef2] text-[#111214]'
+              : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.11] hover:text-white'}"
           >
             {f.label}
           </button>
@@ -208,16 +376,155 @@
     <TrackList tracks={results.tracks} emptyText="Parça bulunamadı." />
   {:else}
     <div class="min-h-0 flex-1 space-y-6 overflow-y-auto pr-1">
-      {#if (filter === "artists" && results.artists.length === 0) || (filter === "albums" && results.albums.length === 0) || (filter === "playlists" && results.playlists.length === 0)}
-        <div class="rounded-xl bg-white/[0.02] px-6 py-10 text-center text-xs text-[#727783]">
-          Bu kategoride sonuç bulunamadı.
+      {#if filter === "artists" && results.artists.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu arama için eşleşen sanatçı bulunamadı.
+        </div>
+      {:else if filter === "albums" && results.albums.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu arama için eşleşen albüm bulunamadı.
+        </div>
+      {:else if filter === "playlists" && results.playlists.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu arama için eşleşen çalma listesi bulunamadı.
+        </div>
+      {:else if filter === "profiles" && profiles.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu bağlantı için kullanıcı profili bulunamadı.
         </div>
       {/if}
-      {#if (filter === "all" || filter === "artists") && results.artists.length > 0}
+      {#if filter === "all" && topHit}
+        {@const hero = topHit}
+        <button
+          type="button"
+          onclick={() => {
+            if (hero.kind === "profile") {
+              tabsStore.openUserProfileTab({ id: hero.item.uri, name: hero.item.name });
+            } else if (hero.kind === "artist") {
+              tabsStore.openArtistTab(hero.item);
+            } else if (hero.kind === "playlist") {
+              tabsStore.openPlaylistTab(hero.item);
+            } else if (hero.kind === "album") {
+              tabsStore.openAlbumTab(hero.item);
+            } else {
+              void spotifyStore.playTrack(hero.item);
+            }
+          }}
+          class="group flex w-full items-center gap-4 rounded-2xl bg-white/[0.045] p-4 text-left ring-1 ring-white/[0.06] transition-colors hover:bg-white/[0.08]"
+        >
+          {#if hero.kind === "profile" || hero.kind === "artist"}
+            {#if hero.item.imageUrl}
+              <img
+                src={cachedCoverUrl(hero.item.imageUrl)}
+                alt={hero.item.name}
+                class="h-16 w-16 shrink-0 rounded-full object-cover shadow-lg"
+              />
+            {:else}
+              <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-xl font-bold text-[#5eead4]">
+                {hero.item.name.slice(0, 1).toUpperCase()}
+              </div>
+            {/if}
+          {:else if hero.kind === "playlist"}
+            <PlaylistCover
+              imageUrl={hero.item.imageUrl}
+              mosaicUrls={hero.item.mosaicUrls}
+              alt={hero.item.name}
+              sizeClass="h-16 w-16 shadow-lg"
+              roundedClass="rounded-xl"
+              iconSize={22}
+            />
+          {:else if hero.kind === "album"}
+            <PlaylistCover
+              imageUrl={hero.item.imageUrl}
+              alt={hero.item.name}
+              sizeClass="h-16 w-16 shadow-lg"
+              roundedClass="rounded-xl"
+              iconSize={22}
+            />
+          {:else}
+            <PlaylistCover
+              imageUrl={hero.item.albumImageUrl}
+              alt={hero.item.name}
+              sizeClass="h-16 w-16 shadow-lg"
+              roundedClass="rounded-xl"
+              iconSize={22}
+            />
+          {/if}
+
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-lg font-bold tracking-tight text-[#eceef2]">
+              {hero.item.name}
+            </div>
+            <div class="mt-0.5 truncate text-xs text-[#8e939f]">
+              {#if hero.kind === "profile"}
+                Profil
+              {:else if hero.kind === "artist"}
+                Sanatçı
+              {:else if hero.kind === "playlist"}
+                Çalma listesi • {hero.item.ownerName}
+              {:else if hero.kind === "album"}
+                Albüm • {hero.item.artists.join(", ")}
+              {:else}
+                Şarkı • {hero.item.artists.join(", ")}
+              {/if}
+            </div>
+          </div>
+
+          <span class="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#d8dce3] ring-1 ring-white/[0.2] transition-colors group-hover:bg-white/[0.08] group-hover:text-white">
+            {hero.kind === "track" ? "Oynat" : "Aç"}
+          </span>
+        </button>
+
+        {#if unifiedRows.length > 0}
+          <div class="space-y-1">
+            {#each unifiedRows as row (row.key)}
+              <button
+                type="button"
+                onclick={row.onOpen}
+                class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.055]"
+              >
+                {#if row.round}
+                  {#if row.imageUrl}
+                    <img
+                      src={cachedCoverUrl(row.imageUrl)}
+                      alt={row.title}
+                      loading="lazy"
+                      decoding="async"
+                      class="h-11 w-11 shrink-0 rounded-full object-cover"
+                    />
+                  {:else}
+                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-sm font-semibold text-[#5eead4]">
+                      {row.title.slice(0, 1).toUpperCase()}
+                    </div>
+                  {/if}
+                {:else}
+                  <PlaylistCover
+                    imageUrl={row.imageUrl}
+                    mosaicUrls={row.kind === "playlist" ? row.mosaicUrls : []}
+                    alt={row.title}
+                    sizeClass="h-11 w-11"
+                    roundedClass="rounded-lg"
+                    iconSize={16}
+                  />
+                {/if}
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-[13.5px] font-medium text-[#eceef2]">{row.title}</div>
+                  <div class="truncate text-xs text-[#838894]">{row.subtitle}</div>
+                </div>
+                <span class="shrink-0 rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] text-[#b7bcc6]">
+                  {row.badge}
+                </span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+
+      {#if filter === "artists" && results.artists.length > 0}
         <div>
           <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Sanatçılar</h2>
           <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {#each (filter === "all" ? results.artists.slice(0, 4) : results.artists) as artist (artist.id)}
+            {#each results.artists as artist (artist.id)}
               <button
                 type="button"
                 onclick={() => tabsStore.openArtistTab(artist)}
@@ -247,11 +554,11 @@
         </div>
       {/if}
 
-      {#if (filter === "all" || filter === "albums") && results.albums.length > 0}
+      {#if filter === "albums" && results.albums.length > 0}
         <div>
           <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Albümler</h2>
           <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {#each (filter === "all" ? results.albums.slice(0, 4) : results.albums) as album (album.id)}
+            {#each results.albums as album (album.id)}
               <button
                 type="button"
                 onclick={() => tabsStore.openAlbumTab(album)}
@@ -271,11 +578,11 @@
         </div>
       {/if}
 
-      {#if (filter === "all" || filter === "playlists") && results.playlists.length > 0}
+      {#if filter === "playlists" && results.playlists.length > 0}
         <div>
           <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Çalma Listeleri</h2>
           <div class="grid gap-2 sm:grid-cols-3">
-            {#each (filter === "all" ? results.playlists.slice(0, 6) : results.playlists) as pl (pl.id)}
+            {#each results.playlists as pl (pl.id)}
               <button
                 type="button"
                 onclick={() => tabsStore.openPlaylistTab(pl)}
@@ -292,11 +599,11 @@
         </div>
       {/if}
 
-      {#if (filter === "all" || filter === "profiles") && profiles.length > 0}
+      {#if filter === "profiles" && profiles.length > 0}
         <div>
           <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Profiller</h2>
           <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {#each (filter === "all" ? profiles.slice(0, 6) : profiles) as person (person.uri)}
+            {#each profiles as person (person.uri)}
               <button
                 type="button"
                 onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
@@ -322,18 +629,6 @@
               </button>
             {/each}
           </div>
-        </div>
-      {/if}
-
-      {#if filter === "profiles" && profiles.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
-          Bu arama için eşleşen kullanıcı profili bulunamadı.
-        </div>
-      {/if}
-
-      {#if filter === "playlists" && results.playlists.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
-          Bu arama için eşleşen çalma listesi bulunamadı.
         </div>
       {/if}
 

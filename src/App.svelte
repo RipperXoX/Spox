@@ -303,6 +303,37 @@
     };
   });
 
+  // Reusable full memory cleanup: prunes inactive JS caches, shrinks SQLite, and trims Win32 working set.
+  function runMemoryCleanup() {
+    const keepPlaylists = new Set<string>();
+    if (tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId) {
+      keepPlaylists.add(tabsStore.activeTab.playlistId);
+    }
+    if (tabsStore.splitTab?.kind === "playlist" && tabsStore.splitTab.playlistId) {
+      keepPlaylists.add(tabsStore.splitTab.playlistId);
+    }
+    const keepSearch =
+      tabsStore.activeTab?.kind === "search" || tabsStore.splitTab?.kind === "search";
+    spotifyStore.pruneInactiveMemory(keepPlaylists, keepSearch);
+    void trimMemory();
+    appState.markMemoryCleaned();
+  }
+
+  // Keep `.eco-mode` synchronized on <html> so overlays (F11, modals) also get Eco CSS optimizations.
+  $effect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.classList.toggle("eco-mode", appState.ecoMode);
+  });
+
+  // When entering F11 mode, the background app shell is hidden (display: none); trim unused RAM shortly after.
+  $effect(() => {
+    if (!fullscreenPlayerOpen) return;
+    const t = setTimeout(() => {
+      runMemoryCleanup();
+    }, 500);
+    return () => clearTimeout(t);
+  });
+
   // Real Eco Mode power & RAM actions: bitrate, Discord RPC, minimal panels, auto-Zen, and Win32 memory trim.
   let preEcoBitrate: number | null = null;
   let preEcoDiscord: boolean | null = null;
@@ -319,6 +350,9 @@
     lastAppliedEco = eco;
     untrack(() => {
       if (eco) {
+        // Drop ambient radial gradient immediately so GPU layer is freed.
+        appState.coverTint = null;
+        lastTintUrl = null;
         if (minimalPanels) {
           appState.rightPaneMode = "queue";
           if (tabsStore.activeTab?.kind === "lyrics") {
@@ -345,7 +379,7 @@
           }
         }
         if (shouldTrim) {
-          setTimeout(() => void trimMemory(), 350);
+          setTimeout(() => runMemoryCleanup(), 350);
         }
       } else {
         if (preEcoLayout) {
@@ -424,11 +458,23 @@
     if (typeof document === "undefined") return;
     const onHiddenTrim = () => {
       if (document.hidden && appState.ecoTrimMemory) {
-        void trimMemory();
+        runMemoryCleanup();
       }
     };
     document.addEventListener("visibilitychange", onHiddenTrim);
     return () => document.removeEventListener("visibilitychange", onHiddenTrim);
+  });
+
+  // General automatic periodic memory cleanup (runs silently in background; even faster in Eco Mode).
+  $effect(() => {
+    const baseMins = appState.autoMemoryCleanMinutes;
+    if (baseMins <= 0) return;
+    const effectiveMins = appState.ecoMode ? Math.min(baseMins, 3) : baseMins;
+    const intervalMs = effectiveMins * 60_000;
+    const id = setInterval(() => {
+      runMemoryCleanup();
+    }, intervalMs);
+    return () => clearInterval(id);
   });
 
   const mediaTitle = $derived(spotifyStore.playback?.track?.name ?? null);
@@ -460,7 +506,7 @@
   // Eco-aware playback polling: conservative intervals to avoid Spotify API rate limits.
   $effect(() => {
     if (!spotifyStore.isAuthenticated) return;
-    const intervalMs = appState.ecoMode ? 30000 : 12000;
+    const intervalMs = appState.ecoMode ? 45000 : 12000;
     const id = setInterval(() => {
       if (!document.hidden) {
         void spotifyStore.refreshPlayback();
@@ -861,7 +907,9 @@
 </script>
 
 <div
-  class="flex h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.ecoMode
+  class="{fullscreenPlayerOpen
+    ? 'hidden'
+    : 'flex'} h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.ecoMode
     ? 'eco-mode'
     : ''}"
 >
@@ -879,23 +927,18 @@
           ? 'w-[68px] items-center'
           : ''}"
       >
-        <nav class="flex w-full flex-col gap-0.5">
+        <nav class="flex w-full shrink-0 flex-col gap-0.5">
           {#each [
             { id: "home", title: "Ana Sayfa", kind: "home" as const },
             { id: "library", title: "Kitaplığın", kind: "library" as const },
             { id: "liked", title: "Beğenilenler", kind: "liked" as const },
-            { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
-            { id: "activity", title: "Etkinlik", kind: "activity" as const },
-            { id: "profile", title: "Profil", kind: "profile" as const },
             { id: "search", title: "Keşfet & Ara", kind: "search" as const },
-            { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
-            { id: "settings", title: "Ayarlar", kind: "settings" as const },
           ] as item (item.id)}
             {@const active = tabsStore.activeTabId === item.id}
             <button
               type="button"
               onclick={() => tabsStore.openTab({ id: item.id, title: item.title, kind: item.kind })}
-              class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors {active
+              class="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[12.5px] transition-colors {active
                 ? 'bg-white/[0.08] text-[#eceef2]'
                 : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'} {appState.layout === 'compact'
                 ? 'justify-center px-0'
@@ -908,6 +951,48 @@
               {/if}
             </button>
           {/each}
+
+          {#if appState.layout !== "compact"}
+            <div class="mt-1 grid grid-cols-4 gap-1 rounded-xl bg-white/[0.025] p-1">
+              {#each [
+                { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
+                { id: "activity", title: "Etkinlik", kind: "activity" as const },
+                { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
+                { id: "settings", title: "Ayarlar", kind: "settings" as const },
+              ] as item (item.id)}
+                {@const active = tabsStore.activeTabId === item.id}
+                <button
+                  type="button"
+                  onclick={() => tabsStore.openTab({ id: item.id, title: item.title, kind: item.kind })}
+                  class="flex h-7 items-center justify-center rounded-lg transition-colors {active
+                    ? 'bg-white/[0.1] text-[#eceef2]'
+                    : 'text-[#838894] hover:bg-white/[0.05] hover:text-[#d5d8e0]'}"
+                  title={item.title}
+                  aria-label={item.title}
+                >
+                  <Icon name={navIcon(item.kind)} size={14} />
+                </button>
+              {/each}
+            </div>
+          {:else}
+            {#each [
+              { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
+              { id: "activity", title: "Etkinlik", kind: "activity" as const },
+              { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
+            ] as item (item.id)}
+              {@const active = tabsStore.activeTabId === item.id}
+              <button
+                type="button"
+                onclick={() => tabsStore.openTab({ id: item.id, title: item.title, kind: item.kind })}
+                class="flex items-center justify-center rounded-xl px-0 py-1.5 transition-colors {active
+                  ? 'bg-white/[0.08] text-[#eceef2]'
+                  : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
+                title={item.title}
+              >
+                <Icon name={navIcon(item.kind)} size={15} class="shrink-0" />
+              </button>
+            {/each}
+          {/if}
         </nav>
 
         {#if spotifyStore.isAuthenticated && appState.layout === "compact"}
@@ -962,7 +1047,7 @@
             <Icon name="chevron-right" size={14} />
           </button>
         {:else if spotifyStore.isAuthenticated && appState.layout !== "compact"}
-          <div class="mt-5 mb-2 flex items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
+          <div class="mt-2.5 mb-1.5 flex shrink-0 items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
             <span>Çalma Listeleri ({spotifyStore.playlists.length})</span>
             <div class="flex items-center gap-0.5">
               <button
@@ -985,7 +1070,7 @@
             </div>
           </div>
 
-          <div class="no-scrollbar flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
+          <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
             {#each sidebarPlaylists as pl (pl.id)}
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
               {@const isDropTarget = dragOverPlaylistId === pl.id}
@@ -1053,13 +1138,13 @@
         {/if}
 
         {#if appState.layout !== "compact"}
-          <div class="mt-auto pt-3">
-            <div class="grid grid-cols-3 gap-0.5 rounded-xl bg-[#111214] p-1">
+          <div class="mt-auto shrink-0 pt-2">
+            <div class="grid grid-cols-3 gap-0.5 rounded-xl bg-[#111214] p-0.5">
               {#each layouts as item (item.id)}
                 <button
                   type="button"
                   onclick={() => appState.setLayout(item.id)}
-                  class="rounded-lg py-1.5 text-[11px] transition-colors {appState.layout === item.id
+                  class="rounded-lg py-1 text-[11px] transition-colors {appState.layout === item.id
                     ? 'bg-[#22242a] text-[#eceef2]'
                     : 'text-[#777c88] hover:text-[#c5c9d2]'}"
                 >
@@ -1218,10 +1303,24 @@
           {@const durationLabel = formatTotalDuration(plTracks)}
           {@const dlCount = spotifyStore.getPlaylistDownloadedCount(pid)}
           {@const allDl = plTracks.length > 0 && dlCount >= plTracks.length}
+          {@const plCoverUrl = plSummary?.imageUrl ?? tabsStore.activeTab.imageUrl ?? null}
+          {@const plMosaicUrls = plSummary?.mosaicUrls?.length
+            ? plSummary.mosaicUrls
+            : tabsStore.activeTab.mosaicUrls?.length
+              ? tabsStore.activeTab.mosaicUrls
+              : !plCoverUrl
+                ? Array.from(
+                    new Set(
+                      plTracks
+                        .map((t) => t.albumImageUrl)
+                        .filter((u): u is string => Boolean(u))
+                    )
+                  ).slice(0, 4)
+                : []}
           <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
             <PlaylistCover
-              imageUrl={plSummary?.imageUrl}
-              mosaicUrls={plSummary?.mosaicUrls}
+              imageUrl={plCoverUrl}
+              mosaicUrls={plMosaicUrls}
               alt={tabsStore.activeTab.title}
               sizeClass="h-32 w-32 shadow-xl"
               roundedClass="rounded-2xl"
@@ -1292,8 +1391,8 @@
                       uri: tabsStore.activeTab?.playlistUri ?? `spotify:playlist:${pid}`,
                       name: plSummary?.name || tabsStore.activeTab?.title || "Çalma Listesi",
                       ownerName: plSummary?.ownerName ?? tabsStore.activeTab?.subtitle ?? "",
-                      imageUrl: plSummary?.imageUrl ?? null,
-                      mosaicUrls: plSummary?.mosaicUrls,
+                      imageUrl: plCoverUrl,
+                      mosaicUrls: plMosaicUrls,
                     })}
                   class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {allDl
                     ? 'text-[#5eead4]'

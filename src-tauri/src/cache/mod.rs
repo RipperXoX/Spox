@@ -559,4 +559,16 @@ impl CacheStore {
             let _ = conn.execute("DELETE FROM downloaded_tracks", []);
         }
     }
+
+    /// Purge expired response cache entries and ask SQLite to release unused page cache RAM.
+    pub fn shrink_memory(&self) {
+        if let Ok(conn) = self.conn.lock() {
+            let now = Utc::now().timestamp();
+            let _ = conn.execute(
+                "DELETE FROM cached_responses WHERE (updated_at + ttl_secs) < ?1",
+                params![now],
+            );
+            let _ = conn.execute_batch("PRAGMA shrink_memory;");
+        }
+    }
 }

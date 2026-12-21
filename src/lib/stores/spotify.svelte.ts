@@ -886,7 +886,7 @@ class SpotifyStore {
       this.playlistMeta = {};
       this.playlistLoadedWithEngine = {};
       this.searchQuery = "";
-      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [] };
+      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [], profiles: [] };
       this.searching = false;
       this.devices = [];
       this.playback = null;
@@ -1195,7 +1195,7 @@ class SpotifyStore {
     const trimmed = query.trim();
     if (!trimmed) {
       this.searching = false;
-      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [] };
+      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [], profiles: [] };
       return;
     }
     this.searching = true;
@@ -1831,6 +1831,49 @@ class SpotifyStore {
     } catch (err) {
       this.errorMessage = String(err);
     }
+  }
+
+  /**
+   * Release inactive JS-heap caches (unviewed playlist track arrays & stale search results)
+   * without touching active playback, liked track IDs, or currently visible views.
+   */
+  pruneInactiveMemory(keepPlaylistIds: Set<string>, keepSearch: boolean): number {
+    let evicted = 0;
+    const nextTracks: Record<string, TrackItem[]> = {};
+    const nextMeta: Record<string, PlaylistPageMeta> = {};
+    const nextEngine: Record<string, boolean> = {};
+
+    for (const pid of Object.keys(this.playlistTracks)) {
+      if (keepPlaylistIds.has(pid)) {
+        nextTracks[pid] = this.playlistTracks[pid];
+        if (this.playlistMeta[pid]) nextMeta[pid] = this.playlistMeta[pid];
+        if (this.playlistLoadedWithEngine[pid] !== undefined) {
+          nextEngine[pid] = this.playlistLoadedWithEngine[pid];
+        }
+      } else {
+        evicted += 1;
+      }
+    }
+
+    if (evicted > 0) {
+      this.playlistTracks = nextTracks;
+      this.playlistMeta = nextMeta;
+      this.playlistLoadedWithEngine = nextEngine;
+    }
+
+    if (
+      !keepSearch &&
+      (this.searchResults.tracks.length > 0 ||
+        this.searchResults.playlists.length > 0 ||
+        this.searchResults.artists.length > 0 ||
+        this.searchResults.albums.length > 0 ||
+        (this.searchResults.profiles?.length ?? 0) > 0)
+    ) {
+      this.searchResults = { tracks: [], playlists: [], artists: [], albums: [], profiles: [] };
+      evicted += 1;
+    }
+
+    return evicted;
   }
 }
 

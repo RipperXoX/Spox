@@ -23,6 +23,8 @@ export interface SpoxTab {
   subtitle?: string;
   playlistId?: string;
   playlistUri?: string;
+  imageUrl?: string | null;
+  mosaicUrls?: string[];
   entityId?: string;
   entityUri?: string;
 }
@@ -242,13 +244,21 @@ class TabsStore {
   }
 
   openPlaylistTab(
-    playlist: { id: string; uri: string; name: string; ownerName?: string },
+    playlist: {
+      id: string;
+      uri: string;
+      name: string;
+      ownerName?: string;
+      imageUrl?: string | null;
+      mosaicUrls?: string[];
+    },
     options?: boolean | { inSplit?: boolean; background?: boolean }
   ) {
     this.recordPlaylistVisit(playlist.id);
     const opts = typeof options === "boolean" ? { inSplit: options } : (options ?? {});
     const id = `playlist:${playlist.id}`;
-    if (!this.tabs.some((t) => t.id === id)) {
+    const existing = this.tabs.find((t) => t.id === id);
+    if (!existing) {
       this.tabs.push({
         id,
         title: playlist.name,
@@ -256,8 +266,17 @@ class TabsStore {
         playlistId: playlist.id,
         playlistUri: playlist.uri,
         subtitle: playlist.ownerName,
+        imageUrl: playlist.imageUrl ?? null,
+        mosaicUrls: playlist.mosaicUrls,
       });
       this.evictOverflowTabs();
+    } else {
+      if (playlist.imageUrl && !existing.imageUrl) {
+        existing.imageUrl = playlist.imageUrl;
+      }
+      if (playlist.mosaicUrls?.length && !existing.mosaicUrls?.length) {
+        existing.mosaicUrls = playlist.mosaicUrls;
+      }
     }
     if (opts.inSplit && id !== this.activeTabId) {
       this.splitTabId = id;

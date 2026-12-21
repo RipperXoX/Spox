@@ -1351,15 +1351,16 @@ impl LocalAudioEngine {
         let limit = limit.clamp(1, 30);
 
         // 1. Primary: Login5-authenticated Spotify catalog search (`track,artist,album,playlist`)
-        //    Returns real Spotify tracks, artists with photos, albums, and public playlists (e.g. "ets oynarken").
+        //    Spotify Web API caps `/v1/search` limit at 10 (values > 10 return 400 Bad Request).
         let mut combined: Option<SearchResults> = None;
-        if let Ok(token) = session.login5().auth_token().await {
+        let login5_token = session.login5().auth_token().await.ok();
+        if let Some(ref token) = login5_token {
             let encoded_q: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
-            let api_lim = limit.min(20);
+            let api_lim = limit.min(10);
             let url = format!(
                 "https://api.spotify.com/v1/search?q={encoded_q}&type=track,artist,album,playlist&limit={api_lim}"
             );
-            if let Ok(resp) = self
+            match self
                 .http
                 .get(&url)
                 .bearer_auth(&token.access_token)
@@ -1367,47 +1368,114 @@ impl LocalAudioEngine {
                 .send()
                 .await
             {
-                if resp.status().is_success() {
+                Ok(resp) if resp.status().is_success() => {
                     if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        let parsed = parse_web_api_search(&json);
+                        let mut parsed = parse_web_api_search(&json, trimmed);
+                        // If combined query returned no playlists (e.g. null items in Spotify's payload),
+                        // run a dedicated playlist-only search.
+                        if parsed.playlists.is_empty() {
+                            let pl_url = format!(
+                                "https://api.spotify.com/v1/search?q={encoded_q}&type=playlist&limit={api_lim}"
+                            );
+                            if let Ok(pl_resp) = self
+                                .http
+                                .get(&pl_url)
+                                .bearer_auth(&token.access_token)
+                                .header("Accept", "application/json")
+                                .send()
+                                .await
+                            {
+                                if pl_resp.status().is_success() {
+                                    if let Ok(pl_json) = pl_resp.json::<serde_json::Value>().await {
+                                        let pl_only = parse_web_api_search(&pl_json, trimmed);
+                                        if !pl_only.playlists.is_empty() {
+                                            parsed.playlists = pl_only.playlists;
+                                        }
+                                        if parsed.profiles.is_empty() && !pl_only.profiles.is_empty() {
+                                            parsed.profiles = pl_only.profiles;
+                                        }
+                                    }
+                                } else {
+                                    let st = pl_resp.status();
+                                    let body = pl_resp.text().await.unwrap_or_default();
+                                    eprintln!("[Spox] Web API playlist search failed ({st}): {body}");
+                                }
+                            }
+                        }
                         if !parsed.tracks.is_empty()
                             || !parsed.playlists.is_empty()
                             || !parsed.artists.is_empty()
                             || !parsed.albums.is_empty()
+                            || !parsed.profiles.is_empty()
                         {
                             combined = Some(parsed);
                         }
                     }
                 }
+                Ok(resp) => {
+                    let st = resp.status();
+                    let body = resp.text().await.unwrap_or_default();
+                    eprintln!("[Spox] Web API search failed ({st}): {body}");
+                }
+                Err(err) => {
+                    eprintln!("[Spox] Web API search network error: {err}");
+                }
             }
         }
 
-        // 2. Also query SpClient searchview for user profiles (and as fallback if Web API was rate-limited).
+        // 2. SpClient searchview as fallback when Web API was rate-limited or missed artists/playlists.
         let encoded = encode_path_segment(trimmed);
-        let endpoint = format!(
-            "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
-        );
-        if let Ok(bytes) = session
-            .spclient()
-            .request_as_json(&http::Method::GET, &endpoint, None, None)
-            .await
-        {
-            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                let sv = parse_spclient_search(&json);
-                if let Some(ref mut base) = combined {
-                    if base.profiles.is_empty() && !sv.profiles.is_empty() {
-                        base.profiles = sv.profiles;
+        let sv_endpoints = [
+            format!(
+                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
+            ),
+            format!(
+                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr&types=artists,playlists"
+            ),
+            format!(
+                "/searchview/v3/search/{encoded}?limit={limit}&catalogue=premium&locale=tr"
+            ),
+        ];
+
+        for endpoint in &sv_endpoints {
+            let already_has_both = combined
+                .as_ref()
+                .map(|c| !c.playlists.is_empty() && !c.artists.is_empty())
+                .unwrap_or(false);
+            if already_has_both {
+                break;
+            }
+
+            match session
+                .spclient()
+                .request_as_json(&http::Method::GET, endpoint, None, None)
+                .await
+            {
+                Ok(bytes) => {
+                    if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                        let sv = parse_spclient_search(&json);
+                        if let Some(ref mut base) = combined {
+                            if base.artists.is_empty() && !sv.artists.is_empty() {
+                                base.artists = sv.artists;
+                            }
+                            if base.playlists.is_empty() && !sv.playlists.is_empty() {
+                                base.playlists = sv.playlists;
+                            }
+                        } else if !sv.tracks.is_empty()
+                            || !sv.artists.is_empty()
+                            || !sv.albums.is_empty()
+                            || !sv.playlists.is_empty()
+                        {
+                            combined = Some(sv);
+                        }
+                    } else {
+                        let preview = String::from_utf8_lossy(&bytes);
+                        let short: String = preview.chars().take(180).collect();
+                        eprintln!("[Spox] SpClient {endpoint} non-JSON response: {short}");
                     }
-                    if base.playlists.is_empty() && !sv.playlists.is_empty() {
-                        base.playlists = sv.playlists;
-                    }
-                } else if !sv.tracks.is_empty()
-                    || !sv.artists.is_empty()
-                    || !sv.albums.is_empty()
-                    || !sv.playlists.is_empty()
-                    || !sv.profiles.is_empty()
-                {
-                    combined = Some(sv);
+                }
+                Err(err) => {
+                    eprintln!("[Spox] SpClient {endpoint} failed: {err}");
                 }
             }
         }
@@ -3793,8 +3861,8 @@ impl LocalAudioEngine {
             .session()
             .await
             .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
-        let username = match target_user.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(u) => u.to_string(),
+        let username = match target_user.and_then(clean_spotify_user_id) {
+            Some(u) => u,
             None => session.username(),
         };
         if username.is_empty() {
@@ -3819,11 +3887,17 @@ impl LocalAudioEngine {
         let main_json: serde_json::Value =
             serde_json::from_slice(&main_bytes).map_err(|e| e.to_string())?;
 
-        let name = main_json
+        let raw_name = main_json
             .get("name")
             .and_then(|v| v.as_str())
-            .unwrap_or(&username)
-            .to_string();
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let has_uri = main_json
+            .get("uri")
+            .and_then(|v| v.as_str())
+            .map(|u| u.starts_with("spotify:user:"))
+            .unwrap_or(false);
+        let name = raw_name.unwrap_or(&username).to_string();
         let image_url = main_json
             .get("image_url")
             .and_then(|v| v.as_str())
@@ -3836,6 +3910,25 @@ impl LocalAudioEngine {
             .get("following_count")
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
+        let has_public_playlists = main_json
+            .get("public_playlists")
+            .and_then(|v| v.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false);
+
+        let is_placeholder_name = raw_name.is_none()
+            || name.eq_ignore_ascii_case("Spotify User")
+            || name.eq_ignore_ascii_case("Spotify Kullanıcısı");
+        if target_user.is_some()
+            && (!has_uri
+                || (is_placeholder_name
+                    && image_url.is_none()
+                    && followers_count == 0
+                    && following_count == 0
+                    && !has_public_playlists))
+        {
+            return Err(format!("Kullanıcı profili bulunamadı: {username}"));
+        }
 
         let public_playlists: Vec<PlaylistSummary> = main_json
             .get("public_playlists")
@@ -4454,7 +4547,7 @@ fn normalize_spotify_image_url(raw: &str) -> Option<String> {
     None
 }
 
-fn parse_web_api_search(root: &serde_json::Value) -> SearchResults {
+fn parse_web_api_search(root: &serde_json::Value, query: &str) -> SearchResults {
     let tracks = root
         .pointer("/tracks/items")
         .and_then(|v| v.as_array())
@@ -4654,12 +4747,56 @@ fn parse_web_api_search(root: &serde_json::Value) -> SearchResults {
         })
         .unwrap_or_default();
 
+    let mut profiles = Vec::new();
+    let mut seen_profiles = std::collections::HashSet::new();
+    let q_norm = crate::spotify::normalize_search_text(query);
+    let q_words: Vec<&str> = q_norm.split_whitespace().collect();
+    if let Some(arr) = root.pointer("/playlists/items").and_then(|v| v.as_array()) {
+        for p in arr {
+            let Some(owner_id) = p.pointer("/owner/id").and_then(|v| v.as_str()).map(str::trim) else {
+                continue;
+            };
+            if owner_id.is_empty() || owner_id.eq_ignore_ascii_case("spotify") {
+                continue;
+            }
+            let display = p
+                .pointer("/owner/display_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(owner_id);
+            let hay = format!(
+                "{} {}",
+                crate::spotify::normalize_search_text(display),
+                crate::spotify::normalize_search_text(owner_id)
+            );
+            let matches = !q_norm.is_empty()
+                && (hay.contains(&q_norm)
+                    || (!q_words.is_empty() && q_words.iter().all(|w| hay.contains(w))));
+            if matches {
+                let uri = p
+                    .pointer("/owner/uri")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("spotify:user:{owner_id}"));
+                if seen_profiles.insert(uri.clone()) {
+                    profiles.push(ProfilePerson {
+                        uri,
+                        name: display.to_string(),
+                        image_url: None,
+                        is_artist: false,
+                    });
+                }
+            }
+        }
+    }
+
     SearchResults {
         tracks,
         playlists,
         artists,
         albums,
-        profiles: Vec::new(),
+        profiles,
     }
 }
 
@@ -4800,41 +4937,25 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
         })
         .unwrap_or_default();
 
-    let playlists = results
+    let mut playlists: Vec<PlaylistSummary> = results
         .pointer("/playlists/hits")
+        .or_else(|| results.pointer("/playlists/items"))
+        .or_else(|| root.pointer("/playlists/hits"))
+        .or_else(|| root.pointer("/playlists/items"))
         .and_then(|v| v.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|item| {
-                    let uri = item.get("uri")?.as_str()?.to_string();
-                    let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
-                    let name = item.get("name")?.as_str()?.to_string();
-                    let owner_name = item
-                        .get("author")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Spotify")
-                        .to_string();
-                    let image_url = item
-                        .get("image")
-                        .and_then(|v| v.as_str())
-                        .and_then(normalize_spotify_image_url);
-                    Some(PlaylistSummary {
-                        id,
-                        uri,
-                        name,
-                        description: String::new(),
-                        owner_name,
-                        track_count: 0,
-                        image_url,
-                        mosaic_urls: Vec::new(),
-                        collaborative: false,
-                    })
-                })
+                .filter_map(parse_spclient_playlist_item)
                 .collect()
         })
         .unwrap_or_default();
 
-    let profiles = results
+    if playlists.is_empty() {
+        let mut seen = std::collections::HashSet::new();
+        collect_spclient_playlists(root, &mut seen, &mut playlists, 20);
+    }
+
+    let mut profiles: Vec<ProfilePerson> = results
         .pointer("/profiles/hits")
         .or_else(|| results.pointer("/users/hits"))
         .and_then(|v| v.as_array())
@@ -4862,12 +4983,168 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
         })
         .unwrap_or_default();
 
+    if profiles.is_empty() {
+        let mut seen = std::collections::HashSet::new();
+        collect_spclient_profiles(root, &mut seen, &mut profiles, 12);
+    }
+
     SearchResults {
         tracks,
         playlists,
         artists,
         albums,
         profiles,
+    }
+}
+
+fn collect_spclient_profiles(
+    val: &serde_json::Value,
+    seen: &mut std::collections::HashSet<String>,
+    out: &mut Vec<ProfilePerson>,
+    max_items: usize,
+) {
+    if out.len() >= max_items {
+        return;
+    }
+    match val {
+        serde_json::Value::Object(map) => {
+            if let Some(uri) = map.get("uri").and_then(|v| v.as_str()) {
+                if uri.starts_with("spotify:user:") {
+                    if let Some(name) = map
+                        .get("name")
+                        .or_else(|| map.get("display_name"))
+                        .or_else(|| map.get("username"))
+                        .and_then(|v| v.as_str())
+                    {
+                        if seen.insert(uri.to_string()) {
+                            let image_url = map
+                                .get("image")
+                                .or_else(|| map.get("image_url"))
+                                .and_then(|v| v.as_str())
+                                .and_then(normalize_spotify_image_url);
+                            out.push(ProfilePerson {
+                                uri: uri.to_string(),
+                                name: name.to_string(),
+                                image_url,
+                                is_artist: false,
+                            });
+                            if out.len() >= max_items {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            for child in map.values() {
+                collect_spclient_profiles(child, seen, out, max_items);
+                if out.len() >= max_items {
+                    return;
+                }
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for child in arr {
+                collect_spclient_profiles(child, seen, out, max_items);
+                if out.len() >= max_items {
+                    return;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_spclient_playlist_item(item: &serde_json::Value) -> Option<PlaylistSummary> {
+    let uri = item.get("uri")?.as_str()?.to_string();
+    if !uri.starts_with("spotify:playlist:") {
+        return None;
+    }
+    let id = uri.rsplit(':').next().unwrap_or(&uri).to_string();
+    let name = item
+        .get("name")
+        .or_else(|| item.get("title"))
+        .and_then(|v| v.as_str())?
+        .to_string();
+    let owner_name = item
+        .get("author")
+        .or_else(|| item.pointer("/owner/display_name"))
+        .or_else(|| item.pointer("/owner/name"))
+        .or_else(|| item.pointer("/owner/id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Spotify")
+        .to_string();
+    let image_url = item
+        .get("image")
+        .and_then(|v| v.as_str())
+        .and_then(normalize_spotify_image_url)
+        .or_else(|| {
+            item.get("images")
+                .and_then(|v| v.as_array())
+                .and_then(|imgs| imgs.first())
+                .and_then(|img| img.get("url").or_else(|| img.get("uri")))
+                .and_then(|v| v.as_str())
+                .and_then(normalize_spotify_image_url)
+        });
+    let track_count = item
+        .get("trackCount")
+        .or_else(|| item.pointer("/tracks/total"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    Some(PlaylistSummary {
+        id,
+        uri,
+        name,
+        description: item
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        owner_name,
+        track_count,
+        image_url,
+        mosaic_urls: Vec::new(),
+        collaborative: item
+            .get("collaborative")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+    })
+}
+
+fn collect_spclient_playlists(
+    val: &serde_json::Value,
+    seen: &mut std::collections::HashSet<String>,
+    out: &mut Vec<PlaylistSummary>,
+    max_items: usize,
+) {
+    if out.len() >= max_items {
+        return;
+    }
+    match val {
+        serde_json::Value::Object(map) => {
+            if let Some(pl) = parse_spclient_playlist_item(val) {
+                if seen.insert(pl.uri.clone()) {
+                    out.push(pl);
+                    if out.len() >= max_items {
+                        return;
+                    }
+                }
+            }
+            for child in map.values() {
+                collect_spclient_playlists(child, seen, out, max_items);
+                if out.len() >= max_items {
+                    return;
+                }
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for child in arr {
+                collect_spclient_playlists(child, seen, out, max_items);
+                if out.len() >= max_items {
+                    return;
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -5257,6 +5534,26 @@ fn normalize_bitrate_kbps(kbps: u16) -> u16 {
         0..=128 => 96,
         129..=240 => 160,
         _ => 320,
+    }
+}
+
+pub(crate) fn clean_spotify_user_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let id = if let Some(rest) = trimmed.strip_prefix("spotify:user:") {
+        rest.trim()
+    } else if let Some(idx) = trimmed.find("open.spotify.com/user/") {
+        let after = &trimmed[idx + "open.spotify.com/user/".len()..];
+        after.split(&['?', '/', '#'][..]).next().unwrap_or("").trim()
+    } else {
+        trimmed
+    };
+    if id.is_empty() {
+        None
+    } else {
+        Some(id.to_string())
     }
 }
 

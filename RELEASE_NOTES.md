@@ -1,15 +1,15 @@
-## Spox v__VERSION__ — Çevrimdışı Mod, Son Çalınanlar ve Arayüz İyileştirmeleri
+## Spox v__VERSION__ — F11 Tam Ekran Optimizasyonu, Gelişmiş Eco Modu ve Arama İyileştirmeleri
 
 ### Yeni Özellikler
-- **Çevrimdışı (Offline) Mod ve İndirilen Çalma Listeleri:** İnternet yokken oturum düşmeden önbellekteki profil, çalma listeleri, indirilen parçalar ve indirilen çalma listeleri görüntülenebiliyor; çevrimdışı uyarı çubuğuna tek tıkla **İndirilenleri Aç** kısayolu eklendi.
-- **Otomatik İndirilen Liste Algılama ve İnik Rozetleri:** Önbelleğe indirilmiş çalma listeleri otomatik algılanıp **İndirilen Çalma Listeleri** bölümünde listeleniyor; sol kenar çubuğu, Kitaplığın ve Ana Sayfada inik listeler `✓` / `İnik` rozetiyle gösteriliyor.
-- **Açılışta Son Çalınan Şarkıyı Geri Yükleme:** Spox açıldığında en son dinlediğin parça kaldığın saniyede alt çubukta hazır geliyor; Oynat / Boşluk ile kaldığın yerden devam ediyor.
-- **Son Çalınanlar (Recently Played):** Ana Sayfa, Kitaplığın ve sağ paneldeki yeni **Son Çalınanlar** sekmesinde son 50 parça sıfır rate-limit ile listeleniyor.
+- **F11 Tam Ekran Oynatıcı & Ultra Optimizasyon:** F11 açıkken arka plan arayüzü tamamen askıya alınır (sıfır gereksiz çizim/GPU yükü), şarkı sözleri `content-visibility` + ikili arama ile çalışır, 3.2 sn hareketsizlikte üst bar gizlenir; boş alanlardan pencere serbestçe sürüklenebilir, `L` ile sözler açılıp kapatılabilir ve `←`/`→` ile ±5 sn sarılabilir.
+- **Otomatik Periyodik Bellek Temizliği:** İnaktif çalma listesi/arama JS önbellekleri, SQLite `PRAGMA shrink_memory` ve Windows `K32EmptyWorkingSet` temizliği varsayılan olarak 5 dakikada bir sessizce çalışır (Ayarlar > Canlı Kaynak & Güç Monitörü'nden `Kapalı / 3 / 5 / 10 / 15 dk` seçilebilir).
+- **Geliştirilmiş Eco Modu:** `<html>` düzeyinde GPU maskeleri, filtreler ve metin gölgeleri kapatılır, ortam renk katmanı anında boşaltılır ve yoklama aralığı 45 saniyeye düşürülür.
+- **Çevrimdışı Yerel Müzik Dosyaları & Ses Çıkış Seçici:** Ses çıkış cihazı seçimi, yumuşak crossfade, podcast ±15 sn sarma ve %100 çevrimdışı yerel müzik çalma desteği.
+- **Tek Tık Radyo, Günlük Mixler ve Kitaplık Yenilikleri:** Parça/Sanatçı radyosu, Ana Sayfa Günlük Mixler, Yeni Çıkanlar rafı, liste sabitleme/sıralama, sürükle-bırak parça sıralama ve Kayıtlı Albümler sekmesi.
 
-### Arayüz İyileştirmeleri
-- **Minimalist Sağ Panel Sekmeleri:** Arka kapsayıcı kutu kaldırıldı; tek satırda duran ince alt çizgili `Bilgi · Sıra · Son Çalınanlar` sekmelerine geçildi.
-- **Yenilenen Çalma Listesi Başlığı:** İki satıra taşan buton kalabalığı kaldırıldı; kompakt mat `Oynat` butonu, canlı tepki veren `Karıştır`, dengeli `İndirildi` simgesi ve `•••` menüsü eklendi.
-- **Kitaplığın Kart Düzeni:** Üst hızlı erişim kartlarındaki başlık kesilmesi düzeltildi.
+### Arama & Kararlılık İyileştirmeleri
+- **Sanatçı ve Çalma Listesi Öncelikli Arama:** Hem üst hızlı aramada hem tam arama sayfasında **Sanatçılar** ve **Çalma Listeleri** önceliklendirildi; **Profiller** yalnızca `open.spotify.com/user/...` veya `spotify:user:...` profil bağlantısı yapıştırıldığında görünür.
+- **Otomatik Yeniden Bağlanma:** Beklenmeyen bağlantı kopmalarında yerel ses motoru otomatik olarak yeniden bağlanır.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

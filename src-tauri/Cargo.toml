@@ -1,6 +1,6 @@
 [package]
 name = "spox"
-version = "0.1.13"
+version = "0.1.14"
 description = "Ultra-lightweight, low-power Spotify desktop client"
 authors = ["Melih Eroglu"]
 license = "MIT"

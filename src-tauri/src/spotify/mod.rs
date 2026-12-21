@@ -371,15 +371,70 @@ impl SpotifyClient {
             return Ok(SearchResults::default());
         }
 
-        let limit = limit.clamp(1, 30);
-        let cache_key = format!("search_v2:{trimmed}:{limit}");
+        let api_limit = limit.clamp(1, 10);
+        let cache_key = format!("search_v4:{trimmed}:{api_limit}");
         if let Ok(Some(cached)) = self.cache.get_cached_json::<SearchResults>(&cache_key) {
             return Ok(cached);
         }
 
         let encoded = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();
-        let path = format!("/search?q={encoded}&type=track,artist,album,playlist&limit={limit}");
+        let path = format!("/search?q={encoded}&type=track,artist,album,playlist&limit={api_limit}");
         let raw: RawSearchResponse = self.get_json(&path).await?;
+
+        let mut raw_playlists: Vec<RawPlaylist> = raw
+            .playlists
+            .map(|p| p.items.into_iter().flatten().collect())
+            .unwrap_or_default();
+
+        if raw_playlists.is_empty() {
+            let pl_path = format!("/search?q={encoded}&type=playlist&limit={api_limit}");
+            if let Ok(pl_raw) = self.get_json::<RawSearchResponse>(&pl_path).await {
+                raw_playlists = pl_raw
+                    .playlists
+                    .map(|p| p.items.into_iter().flatten().collect())
+                    .unwrap_or_default();
+            }
+        }
+
+        let mut profiles = Vec::new();
+        let mut seen_profiles = std::collections::HashSet::new();
+        let q_norm = normalize_search_text(trimmed);
+        let q_words: Vec<&str> = q_norm.split_whitespace().collect();
+        for pl in &raw_playlists {
+            if let Some(ref owner) = pl.owner {
+                let owner_id = owner.id.as_deref().unwrap_or("").trim();
+                if owner_id.is_empty() || owner_id.eq_ignore_ascii_case("spotify") {
+                    continue;
+                }
+                let display = owner
+                    .display_name
+                    .as_deref()
+                    .unwrap_or(owner_id)
+                    .trim();
+                let hay = format!("{} {}", normalize_search_text(display), normalize_search_text(owner_id));
+                let matches = hay.contains(&q_norm)
+                    || (!q_words.is_empty() && q_words.iter().all(|w| hay.contains(w)));
+                if matches {
+                    let uri = owner
+                        .uri
+                        .clone()
+                        .unwrap_or_else(|| format!("spotify:user:{owner_id}"));
+                    if seen_profiles.insert(uri.clone()) {
+                        profiles.push(ProfilePerson {
+                            uri,
+                            name: display.to_string(),
+                            image_url: None,
+                            is_artist: false,
+                        });
+                    }
+                }
+            }
+        }
+
+        let playlists: Vec<PlaylistSummary> = raw_playlists
+            .into_iter()
+            .map(RawPlaylist::into_summary)
+            .collect();
 
         let results = SearchResults {
             tracks: raw
@@ -392,16 +447,7 @@ impl SpotifyClient {
                         .collect()
                 })
                 .unwrap_or_default(),
-            playlists: raw
-                .playlists
-                .map(|p| {
-                    p.items
-                        .into_iter()
-                        .flatten()
-                        .map(RawPlaylist::into_summary)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            playlists,
             artists: raw
                 .artists
                 .map(|p| {
@@ -422,7 +468,7 @@ impl SpotifyClient {
                         .collect()
                 })
                 .unwrap_or_default(),
-            profiles: Vec::new(),
+            profiles,
         };
 
         let _ = self.cache.set_cached_json(&cache_key, &results, 180);
@@ -974,7 +1020,24 @@ struct RawPaging<T> {
 
 #[derive(Debug, Deserialize)]
 struct RawOwner {
+    id: Option<String>,
+    uri: Option<String>,
     display_name: Option<String>,
+}
+
+pub(crate) fn normalize_search_text(input: &str) -> String {
+    input
+        .chars()
+        .flat_map(|c| match c {
+            'İ' | 'I' | 'ı' => vec!['i'],
+            'Ö' | 'ö' => vec!['o'],
+            'Ü' | 'ü' => vec!['u'],
+            'Ş' | 'ş' => vec!['s'],
+            'Ğ' | 'ğ' => vec!['g'],
+            'Ç' | 'ç' => vec!['c'],
+            other => other.to_lowercase().collect::<Vec<_>>(),
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]

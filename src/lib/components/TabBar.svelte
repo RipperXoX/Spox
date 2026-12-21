@@ -7,25 +7,47 @@
   import {
     cachedCoverUrl,
     isTauriRuntime,
-    playSpotify,
     searchSpotify,
+    type ArtistSummary,
+    type PlaylistSummary,
+    type ProfilePerson,
     type TrackItem,
   } from "../ipc/commands";
   import Icon from "./Icon.svelte";
+  import PlaylistCover from "./PlaylistCover.svelte";
   import NotificationsPopover from "./NotificationsPopover.svelte";
 
-  type RecentSearchEntry =
-    | { kind: "query"; key: string; query: string }
+  type RecentSearchEntry = { kind: "track"; key: string; track: TrackItem };
+
+  type QuickNavItem =
+    | { kind: "profile"; key: string; profile: ProfilePerson }
+    | { kind: "artist"; key: string; artist: ArtistSummary }
+    | { kind: "playlist"; key: string; playlist: PlaylistSummary }
     | { kind: "track"; key: string; track: TrackItem };
 
+  function isProfileLink(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    return (
+      /^spotify:user:[^\s/?#]+/i.test(trimmed) ||
+      /(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z-]+\/)?user\/[^/?#\s]+/i.test(trimmed)
+    );
+  }
+
   const RECENT_SEARCH_KEY = "spox:recent-searches:v1";
+  const MAX_RECENT_SEARCHES = 20;
 
   function loadRecentSearches(): RecentSearchEntry[] {
     if (typeof localStorage === "undefined") return [];
     try {
       const raw = localStorage.getItem(RECENT_SEARCH_KEY);
-      const parsed = raw ? (JSON.parse(raw) as RecentSearchEntry[]) : [];
-      return Array.isArray(parsed) ? parsed.slice(0, 8) : [];
+      const parsed = raw ? (JSON.parse(raw) as Array<{ kind?: string; key?: string; track?: TrackItem }>) : [];
+      if (!Array.isArray(parsed)) return [];
+      const tracksOnly = parsed.filter(
+        (item): item is RecentSearchEntry =>
+          item?.kind === "track" && Boolean(item.key) && Boolean(item.track?.uri)
+      );
+      return tracksOnly.slice(0, MAX_RECENT_SEARCHES);
     } catch {
       return [];
     }
@@ -36,28 +58,37 @@
   let searchBoxEl = $state<HTMLDivElement | null>(null);
 
   let quickQuery = $state("");
+  let quickArtists = $state<ArtistSummary[]>([]);
+  let quickPlaylists = $state<PlaylistSummary[]>([]);
   let quickTracks = $state<TrackItem[]>([]);
+  let quickProfiles = $state<ProfilePerson[]>([]);
   let quickLoading = $state(false);
   let dropdownOpen = $state(false);
   let activeIdx = $state(-1);
   let recentSearches = $state<RecentSearchEntry[]>(loadRecentSearches());
 
+  const quickNavItems = $derived<QuickNavItem[]>([
+    ...quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile })),
+    ...quickArtists.map((artist) => ({ kind: "artist" as const, key: `a:${artist.id}`, artist })),
+    ...quickPlaylists.map((playlist) => ({ kind: "playlist" as const, key: `p:${playlist.id}`, playlist })),
+    ...quickTracks.map((track) => ({ kind: "track" as const, key: `t:${track.id}`, track })),
+  ]);
+
+  const hasQuickResults = $derived(
+    quickProfiles.length > 0 ||
+      quickArtists.length > 0 ||
+      quickPlaylists.length > 0 ||
+      quickTracks.length > 0
+  );
+
   function saveRecentSearches(next: RecentSearchEntry[]) {
-    recentSearches = next.slice(0, 8);
+    recentSearches = next.slice(0, MAX_RECENT_SEARCHES);
     if (typeof localStorage === "undefined") return;
     try {
       localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(recentSearches));
     } catch {
       // ignore storage errors
     }
-  }
-
-  function addRecentQuery(q: string) {
-    const clean = q.trim();
-    if (clean.length < 2) return;
-    const key = `q:${clean.toLowerCase()}`;
-    const filtered = recentSearches.filter((r) => r.key !== key);
-    saveRecentSearches([{ kind: "query", key, query: clean }, ...filtered]);
   }
 
   function addRecentTrack(track: TrackItem) {
@@ -144,7 +175,10 @@
       if (searchTimer) clearTimeout(searchTimer);
       requestSeq += 1;
       quickQuery = "";
+      quickArtists = [];
+      quickPlaylists = [];
       quickTracks = [];
+      quickProfiles = [];
       quickLoading = false;
       dropdownOpen = false;
       activeIdx = -1;
@@ -159,7 +193,10 @@
 
     const trimmed = val.trim();
     if (!trimmed) {
+      quickArtists = [];
+      quickPlaylists = [];
       quickTracks = [];
+      quickProfiles = [];
       quickLoading = false;
       dropdownOpen = recentSearches.length > 0;
       return;
@@ -167,21 +204,31 @@
 
     dropdownOpen = true;
     if (trimmed.length < 2) {
+      quickArtists = [];
+      quickPlaylists = [];
       quickTracks = [];
+      quickProfiles = [];
       quickLoading = false;
       return;
     }
 
+    const profileLink = isProfileLink(trimmed);
     quickLoading = true;
     searchTimer = setTimeout(() => {
-      void searchSpotify(trimmed, 6)
+      void searchSpotify(trimmed, 10)
         .then((res) => {
           if (seq !== requestSeq) return;
-          quickTracks = res.tracks.slice(0, 6);
+          quickArtists = res.artists.slice(0, 4);
+          quickPlaylists = res.playlists.slice(0, 4);
+          quickTracks = res.tracks.slice(0, 5);
+          quickProfiles = profileLink ? (res.profiles ?? []).slice(0, 4) : [];
         })
         .catch(() => {
           if (seq !== requestSeq) return;
+          quickArtists = [];
+          quickPlaylists = [];
           quickTracks = [];
+          quickProfiles = [];
         })
         .finally(() => {
           if (seq === requestSeq) quickLoading = false;
@@ -199,7 +246,6 @@
     searchInputEl?.blur();
     tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
     if (trimmed) {
-      addRecentQuery(trimmed);
       void spotifyStore.search(trimmed);
     }
   }
@@ -208,7 +254,10 @@
     if (searchTimer) clearTimeout(searchTimer);
     requestSeq += 1;
     quickQuery = "";
+    quickArtists = [];
+    quickPlaylists = [];
     quickTracks = [];
+    quickProfiles = [];
     quickLoading = false;
     dropdownOpen = false;
     activeIdx = -1;
@@ -223,22 +272,50 @@
     await spotifyStore.playTrack(track);
   }
 
+  function openQuickArtist(artist: ArtistSummary) {
+    dropdownOpen = false;
+    activeIdx = -1;
+    searchInputEl?.blur();
+    tabsStore.openArtistTab(artist);
+  }
+
+  function openQuickPlaylist(playlist: PlaylistSummary) {
+    dropdownOpen = false;
+    activeIdx = -1;
+    searchInputEl?.blur();
+    tabsStore.openPlaylistTab(playlist);
+  }
+
+  function openQuickProfile(profile: ProfilePerson) {
+    dropdownOpen = false;
+    activeIdx = -1;
+    searchInputEl?.blur();
+    tabsStore.openUserProfileTab({ id: profile.uri, name: profile.name });
+  }
+
   function handleSearchKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
       dropdownOpen = false;
       activeIdx = -1;
       searchInputEl?.blur();
-    } else if (e.key === "ArrowDown" && dropdownOpen && quickTracks.length > 0) {
+    } else if (e.key === "ArrowDown" && dropdownOpen && quickNavItems.length > 0) {
       e.preventDefault();
-      activeIdx = (activeIdx + 1) % quickTracks.length;
-    } else if (e.key === "ArrowUp" && dropdownOpen && quickTracks.length > 0) {
+      activeIdx = (activeIdx + 1) % quickNavItems.length;
+    } else if (e.key === "ArrowUp" && dropdownOpen && quickNavItems.length > 0) {
       e.preventDefault();
-      activeIdx = activeIdx <= 0 ? quickTracks.length - 1 : activeIdx - 1;
+      activeIdx = activeIdx <= 0 ? quickNavItems.length - 1 : activeIdx - 1;
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (dropdownOpen && activeIdx >= 0 && quickTracks[activeIdx]) {
-        void playQuickTrack(quickTracks[activeIdx]);
+      const selected = dropdownOpen && activeIdx >= 0 ? quickNavItems[activeIdx] : null;
+      if (selected?.kind === "profile") {
+        openQuickProfile(selected.profile);
+      } else if (selected?.kind === "artist") {
+        openQuickArtist(selected.artist);
+      } else if (selected?.kind === "playlist") {
+        openQuickPlaylist(selected.playlist);
+      } else if (selected?.kind === "track") {
+        void playQuickTrack(selected.track);
       } else {
         openFullSearch();
       }
@@ -368,52 +445,34 @@
             </button>
           </div>
 
-          <div class="no-scrollbar max-h-80 overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
+          <div class="no-scrollbar max-h-[min(520px,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
             {#each recentSearches as item (item.key)}
               <div class="group flex items-center gap-1 rounded-xl px-1 transition-colors hover:bg-white/[0.06]">
-                {#if item.kind === "track"}
-                  <button
-                    type="button"
-                    onclick={() => void playQuickTrack(item.track)}
-                    class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
-                  >
-                    <div class="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
-                      {#if item.track.albumImageUrl}
-                        <img
-                          src={cachedCoverUrl(item.track.albumImageUrl)}
-                          alt={item.track.albumName}
-                          class="h-full w-full object-cover"
-                        />
-                      {:else}
-                        <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
-                          <Icon name="music" size={13} />
-                        </div>
-                      {/if}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{item.track.name}</div>
-                      <div class="truncate text-[11px] text-[#838894]">
-                        {item.track.artists.join(", ")}
+                <button
+                  type="button"
+                  onclick={() => void playQuickTrack(item.track)}
+                  class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
+                >
+                  <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
+                    {#if item.track.albumImageUrl}
+                      <img
+                        src={cachedCoverUrl(item.track.albumImageUrl)}
+                        alt={item.track.albumName}
+                        class="h-full w-full object-cover"
+                      />
+                    {:else}
+                      <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                        <Icon name="music" size={14} />
                       </div>
+                    {/if}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-[13px] font-medium text-[#eceef2]">{item.track.name}</div>
+                    <div class="truncate text-[11px] text-[#838894]">
+                      Şarkı • {item.track.artists.join(", ")}
                     </div>
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    onclick={() => {
-                      quickQuery = item.query;
-                      openFullSearch();
-                    }}
-                    class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
-                  >
-                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#838894]">
-                      <Icon name="search" size={13} />
-                    </div>
-                    <div class="min-w-0 flex-1 truncate text-[13px] text-[#eceef2]">
-                      {item.query}
-                    </div>
-                  </button>
-                {/if}
+                  </div>
+                </button>
 
                 <button
                   type="button"
@@ -432,57 +491,158 @@
         <div
           class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
-          {#if quickLoading && quickTracks.length === 0}
+          {#if quickLoading && !hasQuickResults}
             <div class="px-4 py-5 text-center text-xs text-[#7c818d]">Aranıyor...</div>
-          {:else if quickTracks.length === 0 && quickQuery.trim().length >= 2}
+          {:else if !hasQuickResults && quickQuery.trim().length >= 2}
             <div class="px-4 py-5 text-center text-xs text-[#7c818d]">
               Hızlı eşleşme bulunamadı.
             </div>
-          {:else if quickTracks.length > 0}
-            <div class="px-3 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
-              Şarkılar
-            </div>
-            <div class="max-h-80 overflow-y-auto px-1.5 pb-1.5">
-              {#each quickTracks as track, idx (track.id)}
-                <button
-                  type="button"
-                  onmouseenter={() => (activeIdx = idx)}
-                  onclick={() => void playQuickTrack(track)}
-                  class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === idx
-                    ? 'bg-white/[0.08]'
-                    : 'hover:bg-white/[0.06]'}"
-                >
-                  <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
-                    {#if track.albumImageUrl}
+          {:else if hasQuickResults}
+            <div class="no-scrollbar max-h-[min(520px,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
+              {#if quickProfiles.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Profiller
+                </div>
+                {#each quickProfiles as person, uIdx (person.uri)}
+                  {@const navIdx = uIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickProfile(person)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    {#if person.imageUrl}
                       <img
-                        src={cachedCoverUrl(track.albumImageUrl)}
-                        alt={track.albumName}
-                        class="h-full w-full object-cover"
+                        src={cachedCoverUrl(person.imageUrl)}
+                        alt={person.name}
+                        class="h-9 w-9 shrink-0 rounded-full object-cover"
                       />
                     {:else}
-                      <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
+                        {person.name.slice(0, 1).toUpperCase()}
+                      </div>
+                    {/if}
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">Profil</div>
+                    </div>
+                  </button>
+                {/each}
+              {/if}
+
+              {#if quickArtists.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Sanatçılar
+                </div>
+                {#each quickArtists as artist, aIdx (artist.id)}
+                  {@const navIdx = quickProfiles.length + aIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickArtist(artist)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    {#if artist.imageUrl}
+                      <img
+                        src={cachedCoverUrl(artist.imageUrl)}
+                        alt={artist.name}
+                        class="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    {:else}
+                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-[#6d727e]">
                         <Icon name="music" size={14} />
                       </div>
                     {/if}
-                    <div
-                      class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
-                    >
-                      <Icon name="play" size={13} class="text-white" />
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">Sanatçı</div>
                     </div>
-                  </div>
+                  </button>
+                {/each}
+              {/if}
 
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-[13px] font-medium text-[#eceef2]">{track.name}</div>
-                    <div class="truncate text-[11.5px] text-[#838894]">
-                      {track.artists.join(", ")}
+              {#if quickPlaylists.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Çalma Listeleri
+                </div>
+                {#each quickPlaylists as pl, pIdx (pl.id)}
+                  {@const navIdx = quickProfiles.length + quickArtists.length + pIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickPlaylist(pl)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    <PlaylistCover
+                      imageUrl={pl.imageUrl}
+                      mosaicUrls={pl.mosaicUrls}
+                      alt={pl.name}
+                      sizeClass="h-9 w-9"
+                      roundedClass="rounded-lg"
+                      iconSize={14}
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">
+                        Çalma Listesi • {pl.ownerName}
+                      </div>
                     </div>
-                  </div>
+                  </button>
+                {/each}
+              {/if}
 
-                  <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
-                    {formatDuration(track.durationMs)}
-                  </span>
-                </button>
-              {/each}
+              {#if quickTracks.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Şarkılar
+                </div>
+                {#each quickTracks as track, idx (track.id)}
+                  {@const navIdx = quickProfiles.length + quickArtists.length + quickPlaylists.length + idx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => void playQuickTrack(track)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
+                      {#if track.albumImageUrl}
+                        <img
+                          src={cachedCoverUrl(track.albumImageUrl)}
+                          alt={track.albumName}
+                          class="h-full w-full object-cover"
+                        />
+                      {:else}
+                        <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                          <Icon name="music" size={14} />
+                        </div>
+                      {/if}
+                      <div
+                        class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
+                      >
+                        <Icon name="play" size={13} class="text-white" />
+                      </div>
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{track.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">
+                        {track.artists.join(", ")}
+                      </div>
+                    </div>
+
+                    <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
+                      {formatDuration(track.durationMs)}
+                    </span>
+                  </button>
+                {/each}
+              {/if}
             </div>
           {/if}
 

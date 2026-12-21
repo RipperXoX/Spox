@@ -1224,6 +1224,34 @@ pub async fn get_playlist_tracks(
         .map_err(|e| e.to_string())
 }
 
+fn extract_profile_link_user_id(trimmed: &str) -> Option<&str> {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("spotify:user:") {
+        let rest = &trimmed["spotify:user:".len()..];
+        let uid = rest
+            .split(&['?', '/', '#', ' '][..])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !uid.is_empty() {
+            return Some(uid);
+        }
+    } else if lower.contains("open.spotify.com/") {
+        if let Some(idx) = lower.find("/user/") {
+            let after = &trimmed[idx + "/user/".len()..];
+            let uid = after
+                .split(&['?', '/', '#', ' '][..])
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !uid.is_empty() {
+                return Some(uid);
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub async fn search_spotify(
     state: State<'_, AppState>,
@@ -1235,8 +1263,33 @@ pub async fn search_spotify(
         return Ok(SearchResults::default());
     }
 
+    // Only resolve user profiles when an explicit Spotify profile link / URI is pasted.
+    if let Some(uid) = extract_profile_link_user_id(trimmed) {
+        let profile_uri = format!("spotify:user:{uid}");
+        let mut person = crate::spotify::ProfilePerson {
+            uri: profile_uri.clone(),
+            name: uid.to_string(),
+            image_url: None,
+            is_artist: false,
+        };
+        if state.audio.is_running().await {
+            if let Ok(pv) = state.audio.fetch_spclient_profile_for(Some(uid)).await {
+                if !pv.name.is_empty() {
+                    person.name = pv.name;
+                }
+                if pv.image_url.is_some() {
+                    person.image_url = pv.image_url;
+                }
+            }
+        }
+        return Ok(SearchResults {
+            profiles: vec![person],
+            ..Default::default()
+        });
+    }
+
     let lim = limit.unwrap_or(20).clamp(1, 30);
-    let cache_key = format!("search_v5:{trimmed}:{lim}");
+    let cache_key = format!("search_v11:{trimmed}:{lim}");
     if let Ok(Some(cached)) = state.cache.get_cached_json::<SearchResults>(&cache_key) {
         return Ok(cached);
     }
@@ -1257,10 +1310,26 @@ pub async fn search_spotify(
         }
     }
 
-    // 2. Fallback to internal SpClient search when no personal token or Web API returned nothing.
-    if result.is_none() && state.audio.is_running().await {
-        if let Ok(sp_res) = state.audio.search_spclient(trimmed, lim as usize).await {
-            result = Some(sp_res);
+    // 2. Fallback to internal SpClient search when no personal token, Web API returned nothing,
+    //    or artists/playlists came back empty.
+    if state.audio.is_running().await {
+        let needs_spclient = match &result {
+            None => true,
+            Some(r) => r.playlists.is_empty() || r.artists.is_empty(),
+        };
+        if needs_spclient {
+            if let Ok(sp_res) = state.audio.search_spclient(trimmed, lim as usize).await {
+                if let Some(ref mut base) = result {
+                    if base.playlists.is_empty() && !sp_res.playlists.is_empty() {
+                        base.playlists = sp_res.playlists;
+                    }
+                    if base.artists.is_empty() && !sp_res.artists.is_empty() {
+                        base.artists = sp_res.artists;
+                    }
+                } else {
+                    result = Some(sp_res);
+                }
+            }
         }
     }
 
@@ -1273,41 +1342,26 @@ pub async fn search_spotify(
             .map_err(|e| e.to_string())?,
     };
 
-    // 3. Enrich user profiles: match known friends/followers + direct Spotify username lookup (zero 429!).
-    if final_res.profiles.is_empty() && state.audio.is_running().await {
+    // Profiles are only returned for explicit profile links, never for regular searches.
+    final_res.profiles.clear();
+
+    // 2.5 Last-resort playlist fallback: match against user's own cached library playlists
+    //     so personal playlists matching the query still appear if remote search returned none.
+    if final_res.playlists.is_empty() {
         let q_lower = trimmed.to_lowercase();
-        let mut seen_profiles = std::collections::HashSet::new();
-        if let Ok(Some(own_profile)) = state
-            .cache
-            .get_cached_json::<UserProfileView>("user_profile_view_v1")
-        {
-            for person in own_profile
-                .following
-                .into_iter()
-                .chain(own_profile.followers)
-                .filter(|p| !p.is_artist)
-            {
-                if person.name.to_lowercase().contains(&q_lower)
-                    && seen_profiles.insert(person.uri.clone())
-                {
-                    final_res.profiles.push(person);
+        let words: Vec<&str> = q_lower.split_whitespace().collect();
+        for key in ["playlists_v2:40:0", "playlists_v2:50:0"] {
+            if let Ok(Some(user_playlists)) = state.cache.get_cached_json::<Vec<PlaylistSummary>>(key) {
+                for pl in user_playlists {
+                    let hay = format!("{} {}", pl.name, pl.description).to_lowercase();
+                    if hay.contains(&q_lower)
+                        || (!words.is_empty() && words.iter().all(|w| hay.contains(w)))
+                    {
+                        final_res.playlists.push(pl);
+                    }
                 }
-            }
-        }
-        // If query looks like a username (single word, >= 3 chars), try direct SpClient profile lookup.
-        if !trimmed.contains(' ') && trimmed.len() >= 3 {
-            if let Ok(pv) = state.audio.fetch_spclient_profile_for(Some(trimmed)).await {
-                let profile_uri = format!("spotify:user:{trimmed}");
-                if !pv.name.is_empty() && seen_profiles.insert(profile_uri.clone()) {
-                    final_res.profiles.insert(
-                        0,
-                        crate::spotify::ProfilePerson {
-                            uri: profile_uri,
-                            name: pv.name,
-                            image_url: pv.image_url,
-                            is_artist: false,
-                        },
-                    );
+                if !final_res.playlists.is_empty() {
+                    break;
                 }
             }
         }
@@ -1316,8 +1370,7 @@ pub async fn search_spotify(
     let is_empty = final_res.tracks.is_empty()
         && final_res.artists.is_empty()
         && final_res.albums.is_empty()
-        && final_res.playlists.is_empty()
-        && final_res.profiles.is_empty();
+        && final_res.playlists.is_empty();
     let ttl = if is_empty { 60 } else { 180 };
     let _ = state.cache.set_cached_json(&cache_key, &final_res, ttl);
     Ok(final_res)
@@ -2118,12 +2171,10 @@ pub async fn get_user_profile_view(
     force_refresh: Option<bool>,
     user_id: Option<String>,
 ) -> Result<UserProfileView, String> {
-    let target = user_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let cleaned = user_id.as_deref().and_then(crate::audio::clean_spotify_user_id);
+    let target = cleaned.as_deref();
     let cache_key = match target {
-        Some(uid) => format!("user_profile_view_v1:{uid}"),
+        Some(uid) => format!("user_profile_view_v2:{uid}"),
         None => "user_profile_view_v1".to_string(),
     };
     if !force_refresh.unwrap_or(false) {
@@ -2439,7 +2490,8 @@ pub async fn set_audio_cache_limit_mb(
 }
 
 #[tauri::command]
-pub fn trim_memory() -> u32 {
+pub fn trim_memory(state: State<'_, AppState>) -> u32 {
+    state.cache.shrink_memory();
     crate::system::trim_process_memory()
 }
 

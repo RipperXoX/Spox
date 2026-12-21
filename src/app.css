@@ -22,9 +22,19 @@
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  filter: none !important;
   box-shadow: none !important;
+  text-shadow: none !important;
+  will-change: auto !important;
+}
+
+.eco-mode .spox-lyrics-mask,
+.eco-mode .spox-scroll-x-mask {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
 }
 
 body {
@@ -482,4 +492,18 @@ html.light *::-webkit-scrollbar-thumb {
 .spox-cv-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 220px;
+}
+
+/* F11 Fullscreen Player strict layout/paint containment & virtualized lyric lines */
+.spox-f11-root {
+  contain: strict;
+}
+
+.spox-f11-lyrics {
+  contain: content;
+}
+
+.spox-cv-lyric {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
 }

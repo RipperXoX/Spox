@@ -40,6 +40,7 @@
   const isOtherUser = $derived(Boolean(userId && userId !== spotifyStore.user?.id));
 
   let loading = $state(false);
+  let profileError = $state<string | null>(null);
   let profileView = $state<UserProfileView | null>(null);
   let topArtists = $state<ArtistSummary[]>([]);
   let topTracks = $state<TrackItem[]>([]);
@@ -184,7 +185,7 @@
   );
   const displayName = $derived(
     isOtherUser
-      ? (profileView?.name ?? "Spotify Kullanıcısı")
+      ? (profileView?.name ?? (profileError ? cleanTargetUserId : "Spotify Kullanıcısı"))
       : (profileView?.name ?? user?.displayName ?? "Spotify Kullanıcısı")
   );
 
@@ -232,13 +233,17 @@
 
   async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
-    if (isOtherUser && userId) {
+    if (isOtherUser && cleanTargetUserId) {
       loading = true;
-      void getUserProfileView(force, userId)
+      profileError = null;
+      profileView = null;
+      void getUserProfileView(force, cleanTargetUserId)
         .then((pv) => {
           if (pv) profileView = pv;
         })
-        .catch(() => {})
+        .catch((err) => {
+          profileError = String(err || "Kullanıcı profili bulunamadı");
+        })
         .finally(() => {
           loading = false;
         });
@@ -440,7 +445,7 @@
           {displayName}
         </h1>
 
-        <div class="mt-3 flex flex-wrap items-center gap-2">
+        <div class="mt-3 flex flex-wrap items-center gap-2" class:hidden={isOtherUser && !profileView}>
           <button
             type="button"
             onclick={() => scrollToSection(playlistsSectionEl)}
@@ -499,11 +504,11 @@
           </button>
         {/if}
 
-        {#if (isOtherUser && userId) || user?.id}
+        {#if (isOtherUser && cleanTargetUserId) || user?.id}
           <button
             type="button"
             onclick={() => {
-              const pid = (isOtherUser ? userId : user?.id) ?? "";
+              const pid = (isOtherUser ? cleanTargetUserId : user?.id) ?? "";
               if (!pid) return;
               void navigator.clipboard
                 .writeText(`https://open.spotify.com/user/${pid}`)
@@ -534,6 +539,13 @@
       {#each [1, 2, 3, 4] as s (s)}
         <div class="h-44 animate-pulse rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.05]"></div>
       {/each}
+    </div>
+  {:else if isOtherUser && profileError && !profileView}
+    <div class="rounded-2xl bg-white/[0.03] px-5 py-8 text-center ring-1 ring-white/[0.06]">
+      <p class="text-xs font-medium text-[#d8dce3]">Kullanıcı profili bulunamadı</p>
+      <p class="mt-1 text-[11px] text-[#7c818d]">
+        “{cleanTargetUserId}” için Spotify profili açılamadı. Görünen ad yerine Spotify kullanıcı ID'sini veya profil linkini (<span class="text-[#989da8]">open.spotify.com/user/...</span>) kullanmayı dene.
+      </p>
     </div>
   {:else}
     <!-- 1. Top Artists of the Month (Own profile) -->

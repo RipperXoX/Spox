@@ -120,7 +120,9 @@
     trimmingMemory = true;
     const beforeMb = usage?.totalRamMb ?? null;
     try {
+      spotifyStore.pruneInactiveMemory(new Set(), false);
       await trimMemory();
+      appState.markMemoryCleaned();
       await new Promise((r) => setTimeout(r, 180));
       const next = await getResourceUsage();
       usage = next;
@@ -133,6 +135,14 @@
     } finally {
       trimmingMemory = false;
     }
+  }
+
+  function formatLastCleanTime(ts: number | null): string {
+    if (!ts) return "Henüz çalışmadı";
+    return new Date(ts).toLocaleTimeString("tr-TR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
 
   async function refreshDiagLogs() {
@@ -409,6 +419,30 @@
             style="width: {spoxVsSpotifyPct}%;"
             class="h-full rounded-full bg-gradient-to-r from-[#38d9e8] to-[#5eead4] transition-all duration-500"
           ></div>
+        </div>
+      </div>
+
+      <!-- Periodic automatic memory cleanup selector -->
+      <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+        <div>
+          <div class="text-[12px] font-medium text-[#e0e3ea]">Otomatik Bellek Temizliği</div>
+          <div class="text-[10.5px] text-[#727783]">
+            Arka planda inaktif önbellekleri ve kullanılmayan RAM'i temizler • Son: {formatLastCleanTime(appState.lastMemoryCleanAt)}
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          {#each [0, 3, 5, 10, 15] as mins (mins)}
+            {@const active = appState.autoMemoryCleanMinutes === mins}
+            <button
+              type="button"
+              onclick={() => appState.setAutoMemoryCleanMinutes(mins)}
+              class="rounded-lg px-2 py-1 text-[11px] font-medium tabular-nums transition-colors {active
+                ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/35'
+                : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-white'}"
+            >
+              {mins === 0 ? "Kapalı" : `${mins} dk`}
+            </button>
+          {/each}
         </div>
       </div>
     </div>

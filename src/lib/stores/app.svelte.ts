@@ -43,6 +43,7 @@ interface PersistedSettings {
   ecoHideRowCovers?: boolean;
   ecoAutoZen?: boolean;
   ecoTrimMemory?: boolean;
+  autoMemoryCleanMinutes?: number;
   downloadIncludeLyrics?: boolean;
   downloadIncludeCovers?: boolean;
   ambientTintEnabled: boolean;
@@ -118,6 +119,8 @@ class AppSettingsStore {
   ecoHideRowCovers = $state(true);
   ecoAutoZen = $state(false);
   ecoTrimMemory = $state(true);
+  autoMemoryCleanMinutes = $state<number>(5);
+  lastMemoryCleanAt = $state<number | null>(null);
   downloadIncludeLyrics = $state(true);
   downloadIncludeCovers = $state(true);
   ambientTintEnabled = $state(true);
@@ -180,6 +183,9 @@ class AppSettingsStore {
     if (typeof saved.ecoTrimMemory === "boolean") {
       this.ecoTrimMemory = saved.ecoTrimMemory;
     }
+    if (typeof saved.autoMemoryCleanMinutes === "number" && Number.isFinite(saved.autoMemoryCleanMinutes)) {
+      this.autoMemoryCleanMinutes = Math.max(0, Math.min(60, Math.round(saved.autoMemoryCleanMinutes)));
+    }
     if (typeof saved.downloadIncludeLyrics === "boolean") {
       this.downloadIncludeLyrics = saved.downloadIncludeLyrics;
     }
@@ -235,6 +241,7 @@ class AppSettingsStore {
         ecoHideRowCovers: this.ecoHideRowCovers,
         ecoAutoZen: this.ecoAutoZen,
         ecoTrimMemory: this.ecoTrimMemory,
+        autoMemoryCleanMinutes: this.autoMemoryCleanMinutes,
         downloadIncludeLyrics: this.downloadIncludeLyrics,
         downloadIncludeCovers: this.downloadIncludeCovers,
         ambientTintEnabled: this.ambientTintEnabled,
@@ -414,6 +421,15 @@ class AppSettingsStore {
   toggleEcoTrimMemory() {
     this.ecoTrimMemory = !this.ecoTrimMemory;
     this.persist();
+  }
+
+  setAutoMemoryCleanMinutes(mins: number) {
+    this.autoMemoryCleanMinutes = Math.max(0, Math.min(60, Math.round(mins)));
+    this.persist();
+  }
+
+  markMemoryCleaned() {
+    this.lastMemoryCleanAt = Date.now();
   }
 
   toggleDownloadIncludeLyrics() {
