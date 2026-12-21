@@ -30,7 +30,17 @@
   let { health, onCreatePlaylist }: Props = $props();
 
   let topRowEl = $state<HTMLDivElement | null>(null);
+  let mixesRowEl = $state<HTMLDivElement | null>(null);
   let recentRowEl = $state<HTMLDivElement | null>(null);
+
+  const MIX_ACCENTS = [
+    "#38d9e8",
+    "#2ec26b",
+    "#a78bfa",
+    "#fb7185",
+    "#fbbf24",
+    "#60a5fa",
+  ];
   let artistRowEl = $state<HTMLDivElement | null>(null);
   let releasesRowEl = $state<HTMLDivElement | null>(null);
   let newReleases = $state<AlbumSummary[]>(memNewReleases);
@@ -320,6 +330,85 @@
               {/if}
             </div>
           </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <!-- 1.2. Senin İçin Mixler (Kişiselleştirilmiş Günlük Mixler) -->
+  {#if topArtists.length > 0}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">Senin İçin Mixler</h2>
+          <p class="text-[11px] text-[#787d89]">En çok dinlediğin sanatçılara göre hazırlanan anlık mixler</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            onclick={() => scrollRow(mixesRowEl, -1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sola kaydır"
+          >
+            <Icon name="chevron-left" size={14} />
+          </button>
+          <button
+            type="button"
+            onclick={() => scrollRow(mixesRowEl, 1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sağa kaydır"
+          >
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        bind:this={mixesRowEl}
+        onwheel={(e) => handleRowWheel(e, mixesRowEl)}
+        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+      >
+        {#each topArtists.slice(0, 6) as artist, i (artist.id)}
+          {@const accent = MIX_ACCENTS[i % MIX_ACCENTS.length]}
+          <button
+            type="button"
+            onclick={() => void spotifyStore.startRadioForSeed(artist.uri, `${artist.name} Mix`)}
+            class="group flex w-40 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.035] p-3 text-left ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11] sm:w-44"
+          >
+            <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-[#111317]">
+              {#if artist.imageUrl}
+                <img
+                  src={cachedCoverUrl(artist.imageUrl)}
+                  alt={artist.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+                />
+              {:else}
+                <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <Icon name="music" size={26} />
+                </div>
+              {/if}
+              <div
+                class="absolute inset-x-0 bottom-0 h-1.5"
+                style="background-color: {accent};"
+              ></div>
+              <span
+                class="absolute top-2 left-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white"
+              >
+                Mix {i + 1}
+              </span>
+              <span class="absolute right-2 bottom-3 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
+                <Icon name="play" size={14} />
+              </span>
+            </div>
+            <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">
+              {artist.name} Mix
+            </div>
+            <div class="mt-0.5 w-full min-w-0 truncate text-[11px] text-[#7d828e]">
+              {artist.name} ve benzerleri
+            </div>
+          </button>
         {/each}
       </div>
     </section>

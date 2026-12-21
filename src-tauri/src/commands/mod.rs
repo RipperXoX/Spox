@@ -1236,30 +1236,91 @@ pub async fn search_spotify(
     }
 
     let lim = limit.unwrap_or(20).clamp(1, 30);
-    let cache_key = format!("search_v4:{trimmed}:{lim}");
+    let cache_key = format!("search_v5:{trimmed}:{lim}");
     if let Ok(Some(cached)) = state.cache.get_cached_json::<SearchResults>(&cache_key) {
         return Ok(cached);
     }
 
-    // Prefer internal SpClient search (zero Web API 429 rate limits!).
-    // Trust legitimate empty results from SpClient instead of falling through to 429-prone Web API.
-    if state.audio.is_running().await {
-        if let Ok(res) = state.audio.search_spclient(trimmed, lim as usize).await {
-            let is_empty = res.tracks.is_empty()
-                && res.artists.is_empty()
-                && res.albums.is_empty()
-                && res.playlists.is_empty();
-            let ttl = if is_empty { 60 } else { 180 };
-            let _ = state.cache.set_cached_json(&cache_key, &res, ttl);
-            return Ok(res);
+    let mut result: Option<SearchResults> = None;
+
+    // 1. If user connected a personal Web SDK Client ID, Web API `/v1/search` has zero 429
+    //    and returns full tracks, artists with photos, albums, AND public playlists!
+    if state.auth.get_personal_websdk_access_token().await.is_some() {
+        if let Ok(web_res) = state.spotify.search(trimmed, lim).await {
+            if !web_res.tracks.is_empty()
+                || !web_res.playlists.is_empty()
+                || !web_res.artists.is_empty()
+                || !web_res.albums.is_empty()
+            {
+                result = Some(web_res);
+            }
         }
     }
 
-    state
-        .spotify
-        .search(trimmed, lim)
-        .await
-        .map_err(|e| e.to_string())
+    // 2. Fallback to internal SpClient search when no personal token or Web API returned nothing.
+    if result.is_none() && state.audio.is_running().await {
+        if let Ok(sp_res) = state.audio.search_spclient(trimmed, lim as usize).await {
+            result = Some(sp_res);
+        }
+    }
+
+    let mut final_res = match result {
+        Some(r) => r,
+        None => state
+            .spotify
+            .search(trimmed, lim)
+            .await
+            .map_err(|e| e.to_string())?,
+    };
+
+    // 3. Enrich user profiles: match known friends/followers + direct Spotify username lookup (zero 429!).
+    if final_res.profiles.is_empty() && state.audio.is_running().await {
+        let q_lower = trimmed.to_lowercase();
+        let mut seen_profiles = std::collections::HashSet::new();
+        if let Ok(Some(own_profile)) = state
+            .cache
+            .get_cached_json::<UserProfileView>("user_profile_view_v1")
+        {
+            for person in own_profile
+                .following
+                .into_iter()
+                .chain(own_profile.followers)
+                .filter(|p| !p.is_artist)
+            {
+                if person.name.to_lowercase().contains(&q_lower)
+                    && seen_profiles.insert(person.uri.clone())
+                {
+                    final_res.profiles.push(person);
+                }
+            }
+        }
+        // If query looks like a username (single word, >= 3 chars), try direct SpClient profile lookup.
+        if !trimmed.contains(' ') && trimmed.len() >= 3 {
+            if let Ok(pv) = state.audio.fetch_spclient_profile_for(Some(trimmed)).await {
+                let profile_uri = format!("spotify:user:{trimmed}");
+                if !pv.name.is_empty() && seen_profiles.insert(profile_uri.clone()) {
+                    final_res.profiles.insert(
+                        0,
+                        crate::spotify::ProfilePerson {
+                            uri: profile_uri,
+                            name: pv.name,
+                            image_url: pv.image_url,
+                            is_artist: false,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    let is_empty = final_res.tracks.is_empty()
+        && final_res.artists.is_empty()
+        && final_res.albums.is_empty()
+        && final_res.playlists.is_empty()
+        && final_res.profiles.is_empty();
+    let ttl = if is_empty { 60 } else { 180 };
+    let _ = state.cache.set_cached_json(&cache_key, &final_res, ttl);
+    Ok(final_res)
 }
 
 #[tauri::command]
