@@ -377,6 +377,46 @@
     void setWebSdkActive(spotifyStore.audioEngineMode === "web-sdk");
   });
 
+  // Smooth Crossfade monitor: ramps volume down during the final N seconds and restores on next track.
+  let crossfadeActiveForUri: string | null = null;
+  let crossfadeRestoreVol: number | null = null;
+  $effect(() => {
+    const cfSec = appState.crossfadeSeconds;
+    const pb = spotifyStore.playback;
+    const tr = pb?.track;
+    if (cfSec <= 0 || !pb?.isPlaying || !tr || tr.durationMs < cfSec * 1000 + 8000) {
+      if (crossfadeRestoreVol !== null && crossfadeActiveForUri && tr?.uri !== crossfadeActiveForUri) {
+        const restore = crossfadeRestoreVol;
+        crossfadeRestoreVol = null;
+        crossfadeActiveForUri = null;
+        void spotifyStore.changeVolume(restore);
+      }
+      return;
+    }
+    const remainingMs = tr.durationMs - pb.progressMs;
+    const cfMs = cfSec * 1000;
+    if (remainingMs > 0 && remainingMs <= cfMs) {
+      if (crossfadeActiveForUri !== tr.uri) {
+        crossfadeActiveForUri = tr.uri;
+        crossfadeRestoreVol = spotifyStore.muted ? 0 : spotifyStore.lastVolume;
+      }
+      const baseVol = crossfadeRestoreVol ?? spotifyStore.lastVolume;
+      const ratio = Math.max(0.08, remainingMs / cfMs);
+      const nextVol = Math.round(baseVol * ratio);
+      if (baseVol > 0) {
+        void spotifyStore.changeVolume(nextVol);
+      }
+      if (remainingMs <= 800) {
+        void spotifyStore.next();
+      }
+    } else if (crossfadeRestoreVol !== null && crossfadeActiveForUri === tr.uri && remainingMs > cfMs + 1500) {
+      const restore = crossfadeRestoreVol;
+      crossfadeRestoreVol = null;
+      crossfadeActiveForUri = null;
+      void spotifyStore.changeVolume(restore);
+    }
+  });
+
   // Automatically trim idle WebView2 working-set RAM whenever window is minimized / hidden.
   $effect(() => {
     if (typeof document === "undefined") return;
@@ -2105,6 +2145,19 @@
           {/if}
         </button>
 
+        {#if currentTrack?.uri?.startsWith("spotify:episode:")}
+          <button
+            type="button"
+            disabled={!spotifyStore.isAuthenticated}
+            onclick={() =>
+              void spotifyStore.seekTo(Math.max(0, (spotifyStore.playback?.progressMs ?? 0) - 15000))}
+            class="flex h-7 items-center justify-center rounded-lg px-1.5 text-[10.5px] font-medium text-[#989da8] transition-colors hover:bg-white/[0.07] hover:text-white"
+            title="15 saniye geri sar"
+          >
+            -15s
+          </button>
+        {/if}
+
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
@@ -2137,6 +2190,24 @@
         >
           <Icon name="next" size={15} />
         </button>
+
+        {#if currentTrack?.uri?.startsWith("spotify:episode:")}
+          <button
+            type="button"
+            disabled={!spotifyStore.isAuthenticated}
+            onclick={() =>
+              void spotifyStore.seekTo(
+                Math.min(
+                  currentTrack.durationMs || 0,
+                  (spotifyStore.playback?.progressMs ?? 0) + 15000
+                )
+              )}
+            class="flex h-7 items-center justify-center rounded-lg px-1.5 text-[10.5px] font-medium text-[#989da8] transition-colors hover:bg-white/[0.07] hover:text-white"
+            title="15 saniye ileri sar"
+          >
+            +15s
+          </button>
+        {/if}
 
         <button
           type="button"

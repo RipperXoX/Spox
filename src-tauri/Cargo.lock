@@ -4843,6 +4843,7 @@ version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "cpal",
  "dirs 5.0.1",
  "discord-rich-presence",
  "futures-util",

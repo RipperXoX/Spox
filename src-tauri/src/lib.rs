@@ -229,6 +229,9 @@ pub fn run() {
             commands::get_autostart_enabled,
             commands::set_autostart_enabled,
             commands::set_web_sdk_active,
+            commands::list_audio_output_devices,
+            commands::get_audio_output_device,
+            commands::set_audio_output_device,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

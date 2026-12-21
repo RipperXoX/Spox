@@ -3,12 +3,15 @@
   import {
     clearDiagnosticLogs,
     clearWebsdkClient,
+    getAudioOutputDevice,
     getAutostartEnabled,
     getDiagnosticLogs,
     getObsOverlayStatus,
     getResourceUsage,
+    listAudioOutputDevices,
     loginWebsdkClient,
     openExternalUrl,
+    setAudioOutputDevice,
     setAutostartEnabled,
     setObsOverlayEnabled,
     trimMemory,
@@ -72,6 +75,26 @@
   let trimmingMemory = $state(false);
   let autostartEnabled = $state(false);
   let autostartBusy = $state(false);
+  let audioOutputDevices = $state<string[]>([]);
+  let selectedAudioOutput = $state<string>("");
+  let audioOutputBusy = $state(false);
+
+  async function handleSelectAudioOutput(nextVal: string) {
+    if (audioOutputBusy) return;
+    audioOutputBusy = true;
+    selectedAudioOutput = nextVal;
+    try {
+      const applied = await setAudioOutputDevice(nextVal || null);
+      selectedAudioOutput = applied ?? "";
+      spotifyStore.showToast(
+        applied ? `Ses çıkışı: ${applied}` : "Ses çıkışı: Sistem Varsayılanı"
+      );
+    } catch (err) {
+      spotifyStore.showToast(`Ses çıkışı değiştirilemedi: ${String(err)}`);
+    } finally {
+      audioOutputBusy = false;
+    }
+  }
 
   async function handleToggleAutostart() {
     if (autostartBusy) return;
@@ -232,6 +255,12 @@
     });
     void getAutostartEnabled().then((enabled) => {
       if (!disposed) autostartEnabled = enabled;
+    });
+    void Promise.all([listAudioOutputDevices(), getAudioOutputDevice()]).then(([devs, cur]) => {
+      if (!disposed) {
+        audioOutputDevices = devs;
+        selectedAudioOutput = cur ?? "";
+      }
     });
     const poll = () => {
       if (document.hidden || disposed) return;
@@ -857,6 +886,49 @@
           Ses Motoru & Hesap
         </div>
         <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.06]">
+          <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+            <div>
+              <div class="text-[13px] font-medium text-[#eceef2]">Ses Çıkış Cihazı (Yerel Motor)</div>
+              <div class="text-[11.5px] text-[#787d89]">
+                Windows varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
+              </div>
+            </div>
+            <select
+              value={selectedAudioOutput}
+              disabled={audioOutputBusy}
+              onchange={(e) => void handleSelectAudioOutput((e.currentTarget as HTMLSelectElement).value)}
+              class="max-w-60 rounded-xl bg-[#111214] px-3 py-1.5 text-xs text-[#eceef2] outline-none ring-1 ring-white/[0.08] focus:ring-[#38d9e8]/50 disabled:opacity-50"
+            >
+              <option value="">Sistem Varsayılanı</option>
+              {#each audioOutputDevices as dev (dev)}
+                <option value={dev}>{dev}</option>
+              {/each}
+            </select>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+            <div>
+              <div class="text-[13px] font-medium text-[#eceef2]">Parçalar Arası Yumuşak Geçiş (Crossfade)</div>
+              <div class="text-[11.5px] text-[#787d89]">
+                Parça bitmeden önce sesi yumuşakça düşürerek sonraki parçaya geçer (Gapless her zaman açık).
+              </div>
+            </div>
+            <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
+              {#each [0, 3, 5, 8, 12] as sec (sec)}
+                {@const active = appState.crossfadeSeconds === sec}
+                <button
+                  type="button"
+                  onclick={() => appState.setCrossfadeSeconds(sec)}
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums transition-colors {active
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                    : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                >
+                  {sec === 0 ? "Kapalı" : `${sec} sn`}
+                </button>
+              {/each}
+            </div>
+          </div>
+
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
               <div class="flex items-center gap-2">

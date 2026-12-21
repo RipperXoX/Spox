@@ -52,6 +52,7 @@ interface PersistedSettings {
   splitWidth: number;
   pinnedPlaylistIds?: string[];
   playlistSort?: PlaylistSortMode;
+  crossfadeSeconds?: number;
 }
 
 function loadSettings(): Partial<PersistedSettings> {
@@ -127,6 +128,7 @@ class AppSettingsStore {
   rightPaneMode = $state<RightPaneMode>("info");
   pinnedPlaylistIds = $state<string[]>([]);
   playlistSort = $state<PlaylistSortMode>("default");
+  crossfadeSeconds = $state<number>(0);
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
   isPlaying = $state(false);
@@ -209,6 +211,9 @@ class AppSettingsStore {
     ) {
       this.playlistSort = saved.playlistSort;
     }
+    if (typeof saved.crossfadeSeconds === "number" && Number.isFinite(saved.crossfadeSeconds)) {
+      this.crossfadeSeconds = Math.max(0, Math.min(12, Math.round(saved.crossfadeSeconds)));
+    }
     applyThemeClass(this.theme);
     applyAccentColor(this.accentColor);
   }
@@ -239,6 +244,7 @@ class AppSettingsStore {
         splitWidth: this.splitWidth,
         pinnedPlaylistIds: this.pinnedPlaylistIds,
         playlistSort: this.playlistSort,
+        crossfadeSeconds: this.crossfadeSeconds,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
     } catch {
@@ -455,6 +461,11 @@ class AppSettingsStore {
 
   setPlaylistSort(mode: PlaylistSortMode) {
     this.playlistSort = mode;
+    this.persist();
+  }
+
+  setCrossfadeSeconds(sec: number) {
+    this.crossfadeSeconds = Math.max(0, Math.min(12, Math.round(sec)));
     this.persist();
   }
 }

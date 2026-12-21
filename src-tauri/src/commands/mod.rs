@@ -2396,3 +2396,69 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
 pub fn set_web_sdk_active(state: State<'_, AppState>, active: bool) {
     state.system.set_web_sdk_active(active);
 }
+
+#[tauri::command]
+pub fn list_audio_output_devices() -> Vec<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = cpal::default_host();
+    let Ok(devices) = host.output_devices() else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = Vec::new();
+    for dev in devices {
+        if let Ok(name) = dev.name() {
+            let trimmed = name.trim().to_string();
+            if !trimmed.is_empty() && !names.contains(&trimmed) {
+                names.push(trimmed);
+            }
+        }
+    }
+    names
+}
+
+#[tauri::command]
+pub fn get_audio_output_device(state: State<'_, AppState>) -> Option<String> {
+    state
+        .cache
+        .get_setting(crate::cache::SETTING_AUDIO_OUTPUT_DEVICE)
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[tauri::command]
+pub async fn set_audio_output_device(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device: Option<String>,
+) -> Result<Option<String>, String> {
+    let normalized = device
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    state
+        .cache
+        .set_setting(
+            crate::cache::SETTING_AUDIO_OUTPUT_DEVICE,
+            normalized.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| e.to_string())?;
+
+    if state.audio.is_running().await {
+        let prev = state.audio.status().await;
+        state.audio.shutdown().await;
+        if let Ok(token) = state.auth.get_valid_access_token().await {
+            let _ = state.audio.start(&token, Some(app)).await;
+            if prev.is_playing {
+                if let Some(track_uri) = prev.current_track_uri {
+                    let _ = state.audio.load_and_play(None, Some(&track_uri), None).await;
+                    if prev.position_ms > 1500 {
+                        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                        let _ = state.audio.seek(prev.position_ms).await;
+                    }
+                }
+            }
+        }
+    }
+    Ok(normalized)
+}

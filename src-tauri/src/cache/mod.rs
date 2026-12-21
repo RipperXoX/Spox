@@ -14,6 +14,7 @@ use thiserror::Error;
 
 pub const SETTING_SPOTIFY_CLIENT_ID: &str = "spotify_client_id";
 pub const SETTING_AUDIO_CACHE_LIMIT_MB: &str = "audio_cache_limit_mb";
+pub const SETTING_AUDIO_OUTPUT_DEVICE: &str = "audio_output_device";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

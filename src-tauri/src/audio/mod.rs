@@ -360,6 +360,13 @@ impl LocalAudioEngine {
         let mixer = mixer_builder(mixer_config)
             .map_err(|e| AudioError::MixerInit(e.to_string()))?;
 
+        let selected_output_device: Option<String> = self
+            .cache
+            .as_ref()
+            .and_then(|c| c.get_setting(crate::cache::SETTING_AUDIO_OUTPUT_DEVICE).ok().flatten())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         let selected_kbps = self.bitrate.load(Ordering::Acquire);
         let player_config = PlayerConfig {
             bitrate: match selected_kbps {
@@ -367,6 +374,7 @@ impl LocalAudioEngine {
                 160 => Bitrate::Bitrate160,
                 _ => Bitrate::Bitrate320,
             },
+            gapless: true,
             normalisation: true,
             normalisation_pregain_db: 4.0,
             position_update_interval: Some(Duration::from_millis(1000)),
@@ -382,13 +390,14 @@ impl LocalAudioEngine {
 
         let eq_for_sink = Arc::clone(&self.eq_state);
         let meter_for_sink = Arc::clone(&self.meter);
+        let device_for_sink = selected_output_device;
         let player = Player::new(
             player_config,
             session.clone(),
             mixer.get_soft_volume(),
             move || {
                 Box::new(EqSink::new(
-                    sink_builder(None, audio_format),
+                    sink_builder(device_for_sink.clone(), audio_format),
                     Arc::clone(&eq_for_sink),
                     Arc::clone(&meter_for_sink),
                 ))

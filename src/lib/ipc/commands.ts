@@ -534,6 +534,29 @@ export async function setWebSdkActive(active: boolean): Promise<void> {
   }
 }
 
+export async function listAudioOutputDevices(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<string[]>("list_audio_output_devices");
+  } catch {
+    return [];
+  }
+}
+
+export async function getAudioOutputDevice(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>("get_audio_output_device");
+  } catch {
+    return null;
+  }
+}
+
+export async function setAudioOutputDevice(device: string | null): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>("set_audio_output_device", { device });
+}
+
 export async function toggleMiniPlayer(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_mini_player");
