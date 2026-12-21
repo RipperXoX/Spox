@@ -140,6 +140,8 @@ pub struct SearchResults {
     pub artists: Vec<ArtistSummary>,
     #[serde(default)]
     pub albums: Vec<AlbumSummary>,
+    #[serde(default)]
+    pub profiles: Vec<ProfilePerson>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,6 +422,7 @@ impl SpotifyClient {
                         .collect()
                 })
                 .unwrap_or_default(),
+            profiles: Vec::new(),
         };
 
         let _ = self.cache.set_cached_json(&cache_key, &results, 180);

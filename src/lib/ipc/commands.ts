@@ -191,6 +191,7 @@ export interface SearchResults {
   playlists: PlaylistSummary[];
   artists: ArtistSummary[];
   albums: AlbumSummary[];
+  profiles?: ProfilePerson[];
 }
 
 export interface SpotifyDevice {

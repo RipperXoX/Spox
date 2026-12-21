@@ -1350,7 +1350,30 @@ impl LocalAudioEngine {
 
         let limit = limit.clamp(1, 30);
 
-        // Primary: official librespot-supported `context-resolve/v1/spotify:search:<query+words>` (zero 429!)
+        // Primary: SpClient searchview endpoint — returns tracks, artists, albums, playlists AND user profiles (zero 429!).
+        let encoded = encode_path_segment(trimmed);
+        let endpoint = format!(
+            "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
+        );
+        if let Ok(bytes) = session
+            .spclient()
+            .request_as_json(&http::Method::GET, &endpoint, None, None)
+            .await
+        {
+            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                let parsed = parse_spclient_search(&json);
+                if !parsed.tracks.is_empty()
+                    || !parsed.artists.is_empty()
+                    || !parsed.albums.is_empty()
+                    || !parsed.playlists.is_empty()
+                    || !parsed.profiles.is_empty()
+                {
+                    return Ok(parsed);
+                }
+            }
+        }
+
+        // Fallback: official librespot-supported `context-resolve/v1/spotify:search:<query+words>` (tracks/artists/albums).
         let encoded_words: String = trimmed
             .split_whitespace()
             .map(|word| {
@@ -1376,22 +1399,7 @@ impl LocalAudioEngine {
             }
         }
 
-        // Secondary fallback: SpClient searchview endpoint with RFC 3986 path encoding (`%20` for spaces).
-        let encoded = encode_path_segment(trimmed);
-        let endpoint = format!(
-            "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
-        );
-
-        let bytes = session
-            .spclient()
-            .request_as_json(&http::Method::GET, &endpoint, None, None)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let json: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-
-        Ok(parse_spclient_search(&json))
+        Ok(SearchResults::default())
     }
 
     /// Fetches a full Artist page (top tracks, albums, singles, related artists) with zero 429!
@@ -4382,6 +4390,7 @@ fn build_search_results_from_meta_tracks(raw_tracks: Vec<MetaTrack>) -> SearchRe
         playlists: Vec::new(),
         artists,
         albums,
+        profiles: Vec::new(),
     }
 }
 
@@ -4573,11 +4582,40 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
         })
         .unwrap_or_default();
 
+    let profiles = results
+        .pointer("/profiles/hits")
+        .or_else(|| results.pointer("/users/hits"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let uri = item.get("uri")?.as_str()?.to_string();
+                    let name = item
+                        .get("name")
+                        .or_else(|| item.get("username"))
+                        .and_then(|v| v.as_str())?
+                        .to_string();
+                    let image_url = item
+                        .get("image")
+                        .and_then(|v| v.as_str())
+                        .and_then(normalize_spotify_image_url);
+                    Some(ProfilePerson {
+                        uri,
+                        name,
+                        image_url,
+                        is_artist: false,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     SearchResults {
         tracks,
         playlists,
         artists,
         albums,
+        profiles,
     }
 }
 

@@ -153,7 +153,7 @@ class SpotifyStore {
   playlistLoadedWithEngine = $state<Record<string, boolean>>({});
 
   searchQuery = $state("");
-  searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [] });
+  searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [], profiles: [] });
   devices = $state<SpotifyDevice[]>([]);
   playback = $state<PlaybackState | null>(null);
   cacheStats = $state<CacheStats | null>(null);

@@ -1236,7 +1236,7 @@ pub async fn search_spotify(
     }
 
     let lim = limit.unwrap_or(20).clamp(1, 30);
-    let cache_key = format!("search_v2:{trimmed}:{lim}");
+    let cache_key = format!("search_v3:{trimmed}:{lim}");
     if let Ok(Some(cached)) = state.cache.get_cached_json::<SearchResults>(&cache_key) {
         return Ok(cached);
     }

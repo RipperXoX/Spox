@@ -26,10 +26,10 @@
 
   const bgStyle = $derived.by(() => {
     if (appState.ecoMode || !appState.coverTint) {
-      return "background: #0d0e11;";
+      return "";
     }
     const { r, g, b } = appState.coverTint;
-    return `background: radial-gradient(circle at 24% 38%, rgba(${r}, ${g}, ${b}, 0.28) 0%, #0d0e11 68%);`;
+    return `background-image: radial-gradient(circle at 24% 38%, rgba(${r}, ${g}, ${b}, 0.24) 0%, rgba(13, 14, 17, 0) 64%);`;
   });
 
   const activeLineIndex = $derived.by(() => {
@@ -94,7 +94,7 @@
 
 {#if open}
   <div
-    class="fixed inset-0 z-[70] flex flex-col justify-between p-8 text-[#eceef2] sm:p-12"
+    class="fixed inset-0 z-[70] flex flex-col justify-between bg-[#0d0e11] p-8 text-[#eceef2] sm:p-12"
     style={bgStyle}
     role="dialog"
     aria-modal="true"

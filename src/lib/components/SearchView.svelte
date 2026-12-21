@@ -7,7 +7,7 @@
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
-  type SearchFilter = "all" | "tracks" | "artists" | "albums" | "playlists";
+  type SearchFilter = "all" | "tracks" | "artists" | "albums" | "playlists" | "profiles";
   const HISTORY_KEY = "spox:search-history:v1";
 
   let query = $state(spotifyStore.searchQuery);
@@ -34,6 +34,7 @@
     { id: "artists", label: "Sanatçılar" },
     { id: "albums", label: "Albümler" },
     { id: "playlists", label: "Listeler" },
+    { id: "profiles", label: "Profiller" },
   ];
 
   function loadHistory(): string[] {
@@ -96,11 +97,13 @@
   }
 
   const results = $derived(spotifyStore.searchResults);
+  const profiles = $derived(results.profiles ?? []);
   const hasResults = $derived(
     results.tracks.length > 0 ||
       results.artists.length > 0 ||
       results.albums.length > 0 ||
-      results.playlists.length > 0
+      results.playlists.length > 0 ||
+      profiles.length > 0
   );
 </script>
 
@@ -282,6 +285,39 @@
                 <div class="min-w-0">
                   <div class="truncate text-xs font-medium text-[#eceef2]">{pl.name}</div>
                   <div class="truncate text-[11px] text-[#7d828e]">{pl.ownerName}</div>
+                </div>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if (filter === "all" || filter === "profiles") && profiles.length > 0}
+        <div>
+          <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Profiller</h2>
+          <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {#each (filter === "all" ? profiles.slice(0, 6) : profiles) as person (person.uri)}
+              <button
+                type="button"
+                onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
+                class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
+              >
+                {#if person.imageUrl}
+                  <img
+                    src={cachedCoverUrl(person.imageUrl)}
+                    alt={person.name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-10 w-10 shrink-0 rounded-full object-cover"
+                  />
+                {:else}
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs font-semibold text-[#5eead4]">
+                    {person.name.slice(0, 1).toUpperCase()}
+                  </div>
+                {/if}
+                <div class="min-w-0">
+                  <div class="truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
+                  <div class="text-[11px] text-[#7d828e]">Profil</div>
                 </div>
               </button>
             {/each}
