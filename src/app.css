@@ -510,9 +510,9 @@ html.light *::-webkit-scrollbar-thumb {
 
 /* Lightweight compositor-only (transform + opacity) F11 lyric animation */
 .spox-f11-line {
-  opacity: 0.36;
+  opacity: 0.30;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.9);
+  color: #cfd5df;
   transform: translate3d(0, 2px, 0) scale(0.92);
   transition:
     transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -521,23 +521,23 @@ html.light *::-webkit-scrollbar-thumb {
 }
 
 .spox-f11-line:hover {
-  opacity: 0.78;
+  opacity: 0.72;
 }
 
 .spox-f11-line.is-past {
-  opacity: 0.24;
+  opacity: 0.20;
   transform: translate3d(0, -2px, 0) scale(0.92);
 }
 
 .spox-f11-line.is-near {
-  opacity: 0.56;
+  opacity: 0.48;
   transform: translate3d(0, 0, 0) scale(0.96);
 }
 
 .spox-f11-line.is-active {
-  opacity: 1;
+  opacity: 0.92;
   font-weight: 800;
-  color: #ffffff;
+  color: #d6dce6;
   transform: translate3d(0, 0, 0) scale(1.12);
 }
 
