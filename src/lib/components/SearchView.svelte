@@ -325,6 +325,18 @@
         </div>
       {/if}
 
+      {#if filter === "profiles" && profiles.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu arama için eşleşen kullanıcı profili bulunamadı.
+        </div>
+      {/if}
+
+      {#if filter === "playlists" && results.playlists.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          Bu arama için eşleşen çalma listesi bulunamadı.
+        </div>
+      {/if}
+
       {#if filter === "all" && results.tracks.length > 0}
         <div class="flex h-96 flex-col">
           <h2 class="mb-2 text-xs font-medium text-[#7d828e]">Parçalar</h2>

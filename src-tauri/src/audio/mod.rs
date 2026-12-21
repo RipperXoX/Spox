@@ -1350,7 +1350,39 @@ impl LocalAudioEngine {
 
         let limit = limit.clamp(1, 30);
 
-        // Primary: SpClient searchview endpoint — returns tracks, artists, albums, playlists AND user profiles (zero 429!).
+        // 1. Primary: Login5-authenticated Spotify catalog search (`track,artist,album,playlist`)
+        //    Returns real Spotify tracks, artists with photos, albums, and public playlists (e.g. "ets oynarken").
+        let mut combined: Option<SearchResults> = None;
+        if let Ok(token) = session.login5().auth_token().await {
+            let encoded_q: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+            let api_lim = limit.min(20);
+            let url = format!(
+                "https://api.spotify.com/v1/search?q={encoded_q}&type=track,artist,album,playlist&limit={api_lim}"
+            );
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/json")
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                        let parsed = parse_web_api_search(&json);
+                        if !parsed.tracks.is_empty()
+                            || !parsed.playlists.is_empty()
+                            || !parsed.artists.is_empty()
+                            || !parsed.albums.is_empty()
+                        {
+                            combined = Some(parsed);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Also query SpClient searchview for user profiles (and as fallback if Web API was rate-limited).
         let encoded = encode_path_segment(trimmed);
         let endpoint = format!(
             "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
@@ -1361,19 +1393,30 @@ impl LocalAudioEngine {
             .await
         {
             if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                let parsed = parse_spclient_search(&json);
-                if !parsed.tracks.is_empty()
-                    || !parsed.artists.is_empty()
-                    || !parsed.albums.is_empty()
-                    || !parsed.playlists.is_empty()
-                    || !parsed.profiles.is_empty()
+                let sv = parse_spclient_search(&json);
+                if let Some(ref mut base) = combined {
+                    if base.profiles.is_empty() && !sv.profiles.is_empty() {
+                        base.profiles = sv.profiles;
+                    }
+                    if base.playlists.is_empty() && !sv.playlists.is_empty() {
+                        base.playlists = sv.playlists;
+                    }
+                } else if !sv.tracks.is_empty()
+                    || !sv.artists.is_empty()
+                    || !sv.albums.is_empty()
+                    || !sv.playlists.is_empty()
+                    || !sv.profiles.is_empty()
                 {
-                    return Ok(parsed);
+                    combined = Some(sv);
                 }
             }
         }
 
-        // Fallback: official librespot-supported `context-resolve/v1/spotify:search:<query+words>` (tracks/artists/albums).
+        if let Some(res) = combined {
+            return Ok(res);
+        }
+
+        // 3. Final fallback: official librespot-supported `context-resolve/v1/spotify:search:<query+words>`.
         let encoded_words: String = trimmed
             .split_whitespace()
             .map(|word| {
@@ -4409,6 +4452,215 @@ fn normalize_spotify_image_url(raw: &str) -> Option<String> {
         return Some(format!("https://mosaic.scdn.co/300/{id}"));
     }
     None
+}
+
+fn parse_web_api_search(root: &serde_json::Value) -> SearchResults {
+    let tracks = root
+        .pointer("/tracks/items")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| {
+                    let id = t.get("id")?.as_str()?.to_string();
+                    let uri = t
+                        .get("uri")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("spotify:track:{id}"));
+                    let name = t.get("name")?.as_str()?.to_string();
+                    let mut artists = Vec::new();
+                    let mut artist_uris = Vec::new();
+                    if let Some(a_arr) = t.get("artists").and_then(|v| v.as_array()) {
+                        for a in a_arr {
+                            if let Some(an) = a.get("name").and_then(|v| v.as_str()) {
+                                artists.push(an.to_string());
+                                artist_uris.push(
+                                    a.get("uri")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                );
+                            }
+                        }
+                    }
+                    let album = t.get("album");
+                    let album_name = album
+                        .and_then(|a| a.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let album_uri = album
+                        .and_then(|a| a.get("uri"))
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let album_image_url = album
+                        .and_then(|a| a.get("images"))
+                        .and_then(|v| v.as_array())
+                        .and_then(|imgs| imgs.first())
+                        .and_then(|img| img.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let duration_ms = t.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(0);
+                    let explicit = t.get("explicit").and_then(|v| v.as_bool()).unwrap_or(false);
+                    Some(TrackItem {
+                        id,
+                        uri,
+                        name,
+                        artists,
+                        artist_uris,
+                        album_name,
+                        album_uri,
+                        album_image_url,
+                        duration_ms,
+                        explicit,
+                        added_by: None,
+                        added_by_id: None,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let artists = root
+        .pointer("/artists/items")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| {
+                    let id = a.get("id")?.as_str()?.to_string();
+                    let uri = a
+                        .get("uri")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("spotify:artist:{id}"));
+                    let name = a.get("name")?.as_str()?.to_string();
+                    let image_url = a
+                        .get("images")
+                        .and_then(|v| v.as_array())
+                        .and_then(|imgs| imgs.first())
+                        .and_then(|img| img.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    Some(ArtistSummary {
+                        id,
+                        uri,
+                        name,
+                        image_url,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let albums = root
+        .pointer("/albums/items")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| {
+                    let id = a.get("id")?.as_str()?.to_string();
+                    let uri = a
+                        .get("uri")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("spotify:album:{id}"));
+                    let name = a.get("name")?.as_str()?.to_string();
+                    let artists = a
+                        .get("artists")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.get("name").and_then(|v| v.as_str()).map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let release_date = a
+                        .get("release_date")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let image_url = a
+                        .get("images")
+                        .and_then(|v| v.as_array())
+                        .and_then(|imgs| imgs.first())
+                        .and_then(|img| img.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    Some(AlbumSummary {
+                        id,
+                        uri,
+                        name,
+                        artists,
+                        release_date,
+                        image_url,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let playlists = root
+        .pointer("/playlists/items")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    let id = p.get("id")?.as_str()?.to_string();
+                    let uri = p
+                        .get("uri")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("spotify:playlist:{id}"));
+                    let name = p.get("name")?.as_str()?.to_string();
+                    let description = p
+                        .get("description")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let owner_name = p
+                        .pointer("/owner/display_name")
+                        .or_else(|| p.pointer("/owner/id"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Spotify")
+                        .to_string();
+                    let track_count = p
+                        .pointer("/tracks/total")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as u32;
+                    let image_url = p
+                        .get("images")
+                        .and_then(|v| v.as_array())
+                        .and_then(|imgs| imgs.first())
+                        .and_then(|img| img.get("url"))
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    let collaborative = p
+                        .get("collaborative")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    Some(PlaylistSummary {
+                        id,
+                        uri,
+                        name,
+                        description,
+                        owner_name,
+                        track_count,
+                        image_url,
+                        mosaic_urls: Vec::new(),
+                        collaborative,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    SearchResults {
+        tracks,
+        playlists,
+        artists,
+        albums,
+        profiles: Vec::new(),
+    }
 }
 
 fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
