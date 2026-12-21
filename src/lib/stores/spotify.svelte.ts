@@ -144,6 +144,8 @@ class SpotifyStore {
   private restoredFromDisk = false;
   private lastRecordedTrackUri: string | null = null;
   private lastSavedPlaybackAt = 0;
+  private autoReconnectInFlight = false;
+  private autoReconnectAttempts = 0;
 
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
@@ -639,6 +641,57 @@ class SpotifyStore {
         return;
       }
 
+      // Seamless auto-reconnect when Spotify drops the Access Point / dealer socket unexpectedly.
+      if (
+        payload.eventType === "engine_disconnected" &&
+        this.isAuthenticated &&
+        !this.autoReconnectInFlight &&
+        (typeof navigator === "undefined" || navigator.onLine)
+      ) {
+        if (this.autoReconnectAttempts >= 3) {
+          this.autoReconnectAttempts = 0;
+          return;
+        }
+        this.autoReconnectInFlight = true;
+        this.autoReconnectAttempts += 1;
+        const delayMs = 1500 * this.autoReconnectAttempts;
+        const wasPlaying = Boolean(this.playback?.isPlaying);
+        const resumeTrack = this.playback?.track ?? payload.status.currentTrack ?? null;
+        const resumePos = this.playback?.progressMs ?? payload.status.positionMs ?? 0;
+        const resumeCtx = this.lastContextUri ?? undefined;
+        const isNative = this.audioEngineMode === "native";
+        const epoch = this.sessionEpoch;
+
+        setTimeout(() => {
+          void (async () => {
+            try {
+              if (epoch !== this.sessionEpoch || !this.isAuthenticated) return;
+              if (typeof navigator !== "undefined" && !navigator.onLine) return;
+              await this.startLocalAudio();
+              if (epoch !== this.sessionEpoch || !this.localEngine?.running) return;
+              const savedVol = this.muted ? 0 : this.lastVolume;
+              void setVolume(savedVol).catch(() => {});
+              if (isNative && wasPlaying && resumeTrack) {
+                await this.playTrack(resumeTrack, resumeCtx);
+                if (resumePos > 2000 && resumePos < Math.max(0, resumeTrack.durationMs - 2000)) {
+                  setTimeout(() => {
+                    if (this.playback?.track?.uri === resumeTrack.uri) {
+                      void this.seekTo(resumePos);
+                    }
+                  }, 600);
+                }
+              }
+              this.autoReconnectAttempts = 0;
+            } catch {
+              // next drop or manual play will retry cleanly
+            } finally {
+              this.autoReconnectInFlight = false;
+            }
+          })();
+        }, delayMs);
+        return;
+      }
+
       if (this.audioEngineMode === "web-sdk") {
         return;
       }
@@ -654,6 +707,9 @@ class SpotifyStore {
 
       if (localTrack) {
         this.restoredFromDisk = false;
+        if (payload.status.isPlaying) {
+          this.autoReconnectAttempts = 0;
+        }
         this.playback = {
           isPlaying: payload.status.isPlaying,
           progressMs: resolvedPos,

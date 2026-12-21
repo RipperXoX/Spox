@@ -528,16 +528,20 @@ impl LocalAudioEngine {
                 let mut st = status_for_spirc.write().await;
                 st.running = false;
                 st.is_playing = false;
+                st.clone()
+            };
+            {
+                let mut st = status_for_spirc.write().await;
                 st.current_track = None;
                 st.current_track_uri = None;
                 st.position_ms = 0;
-                st.clone()
-            };
+            }
             if let Some(handle) = app_for_spirc {
                 let _ = handle.emit(
                     LOCAL_PLAYER_EVENT_NAME,
                     LocalPlayerPayload {
-                        event_type: "engine_stopped".to_string(),
+                        // Generation still matches -> unexpected server/socket drop (not manual shutdown).
+                        event_type: "engine_disconnected".to_string(),
                         status: snapshot,
                     },
                 );
@@ -644,7 +648,14 @@ impl LocalAudioEngine {
             }
         };
 
-        let _ = rt.spirc.activate();
+        // Avoid redundant `Activate` when Spirc is already active (prevents log spam).
+        let already_active = {
+            let st = self.status.read().await;
+            st.is_playing || st.current_track_uri.is_some()
+        };
+        if !already_active {
+            let _ = rt.spirc.activate();
+        }
         if let Some(sh) = shuffle {
             let _ = rt.spirc.shuffle(sh);
             self.status.write().await.shuffle = sh;
@@ -717,11 +728,17 @@ impl LocalAudioEngine {
         let raw_vol = percent_to_u16(clamped);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
-        // Apply immediately to local SoftMixer (0ms latency, guaranteed audible change)
-        // and also notify Spirc so Spotify Connect stays synced.
+        // Apply immediately to local SoftMixer (0ms latency, guaranteed audible change).
         rt.mixer.set_volume(raw_vol);
-        let _ = rt.spirc.set_volume(raw_vol);
-        self.status.write().await.volume_percent = clamped;
+        let is_active = {
+            let mut st = self.status.write().await;
+            st.volume_percent = clamped;
+            st.is_playing || st.current_track_uri.is_some()
+        };
+        // Only send Spirc volume update when active so idle `Not Active` warnings don't fire.
+        if is_active {
+            let _ = rt.spirc.set_volume(raw_vol);
+        }
         Ok(())
     }
 
