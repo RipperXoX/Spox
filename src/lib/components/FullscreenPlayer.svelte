@@ -295,7 +295,7 @@
         </div>
 
         <!-- Centered animated lyrics -->
-        <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar flex h-full max-h-full min-h-0 w-full flex-col overflow-y-auto px-4">
+        <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar flex h-full max-h-full min-h-0 w-full flex-col overflow-y-auto px-6 sm:px-10">
           {#if lyrics && lyrics.synced.length > 0}
             <div class="space-y-4 py-[20vh]">
               {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
@@ -306,7 +306,7 @@
                   bind:this={lineEls[i]}
                   type="button"
                   onclick={() => void spotifyStore.seekTo(line.timeMs)}
-                  class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-2xl leading-snug font-bold tracking-tight sm:text-3xl {isActive
+                  class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-xl leading-snug tracking-tight sm:text-2xl {isActive
                     ? 'is-active'
                     : isNear
                       ? 'is-near'
@@ -377,7 +377,7 @@
 
         <!-- Right: Synced Lyrics (completely unmounted when hidden or paused in Eco Mode) -->
         {#if lyricsEnabled}
-          <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto px-3 md:flex">
+          <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto px-6 md:flex">
             {#if lyrics && lyrics.synced.length > 0}
               <div class="space-y-3.5 py-[18vh]">
                 {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
@@ -388,7 +388,7 @@
                     bind:this={lineEls[i]}
                     type="button"
                     onclick={() => void spotifyStore.seekTo(line.timeMs)}
-                    class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-xl leading-snug font-bold tracking-tight sm:text-2xl {isActive
+                    class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-lg leading-snug tracking-tight sm:text-xl {isActive
                       ? 'is-active'
                       : isNear
                         ? 'is-near'
