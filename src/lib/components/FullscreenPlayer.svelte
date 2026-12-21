@@ -277,92 +277,62 @@
     </div>
 
     <!-- Center Stage -->
-    <div
-      class="mx-auto grid w-full max-w-5xl min-h-0 flex-1 items-center gap-6 overflow-hidden py-1 sm:gap-10 {lyricsEnabled
-        ? 'grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]'
-        : 'grid-cols-1 justify-items-center'}"
-    >
-      <!-- Left (or Centered when lyrics hidden): Big Cover + Track Info -->
-      <div
-        class="flex min-h-0 flex-col items-center text-center {lyricsEnabled
-          ? 'md:items-start md:text-left'
-          : ''}"
-      >
-        {#if showCover}
-          {#if track?.albumImageUrl}
-            <img
-              src={cachedCoverUrl(track.albumImageUrl)}
-              alt={track.albumName}
-              decoding="async"
-              style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
-              class="shrink-0 rounded-3xl object-cover ring-1 ring-white/[0.1] {appState.ecoMode
-                ? ''
-                : 'shadow-2xl'}"
-            />
-          {:else}
-            <div
-              style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
-              class="flex shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
-            >
-              <Icon name="music" size={44} />
-            </div>
-          {/if}
-        {/if}
-
-        <div
-          class="flex w-full max-w-md items-start gap-3 {showCover ? 'mt-4 sm:mt-5' : ''} {lyricsEnabled
-            ? 'justify-between'
-            : 'justify-center'}"
-        >
+    {#if !showCover && lyricsEnabled}
+      <!-- Centered Cinema Lyrics Layout (when Cover is hidden) -->
+      <div class="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col items-center overflow-hidden">
+        <!-- Compact centered track header -->
+        <div class="mb-3 flex max-w-full shrink-0 items-center justify-center gap-3 text-center">
           <div class="min-w-0">
-            <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
+            <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
               {track?.name ?? "Çalan parça yok"}
             </h1>
-            <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
-              {track ? track.artists.join(", ") : "Bir parça seçin"}
+            <p class="truncate text-xs text-[#989da8] sm:text-[13px]">
+              {track ? track.artists.join(", ") : "Bir parça seçin"}{track?.albumName
+                ? ` • ${track.albumName}`
+                : ""}
             </p>
-            {#if track?.albumName}
-              <p class="mt-0.5 truncate text-xs text-[#757a86]">{track.albumName}</p>
-            {/if}
           </div>
           {#if track}
             <button
               type="button"
               onclick={() => void spotifyStore.toggleLikeTrack(track)}
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] transition-colors hover:bg-white/[0.12] {liked
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.06] transition-colors hover:bg-white/[0.12] {liked
                 ? 'text-[#2ec26b]'
                 : 'text-[#989da8] hover:text-white'}"
               title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
               aria-label="Beğen"
             >
-              <Icon name={liked ? "heart-filled" : "heart"} size={18} />
+              <Icon name={liked ? "heart-filled" : "heart"} size={15} />
             </button>
           {/if}
         </div>
-      </div>
 
-      <!-- Right: Synced Lyrics (completely unmounted when hidden or paused in Eco Mode) -->
-      {#if lyricsEnabled}
-        <div class="spox-f11-lyrics no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto pr-2 md:flex">
+        <!-- Centered animated lyrics -->
+        <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar flex h-full max-h-full min-h-0 w-full flex-col overflow-y-auto px-4">
           {#if lyrics && lyrics.synced.length > 0}
-            <div class="space-y-3 py-8">
+            <div class="space-y-4 py-[20vh]">
               {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
+                {@const isActive = i === activeLineIndex}
+                {@const isPast = activeLineIndex >= 0 && i < activeLineIndex}
+                {@const isNear = activeLineIndex >= 0 && Math.abs(i - activeLineIndex) === 1}
                 <button
                   bind:this={lineEls[i]}
                   type="button"
                   onclick={() => void spotifyStore.seekTo(line.timeMs)}
-                  class="spox-cv-lyric block w-full text-left text-xl leading-snug font-semibold transition-colors duration-150 {i === activeLineIndex
-                    ? 'text-white'
-                    : i < activeLineIndex
-                      ? 'text-white/35 hover:text-white/65'
-                      : 'text-white/50 hover:text-white/80'}"
+                  class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-2xl leading-snug font-bold tracking-tight sm:text-3xl {isActive
+                    ? 'is-active'
+                    : isNear
+                      ? 'is-near'
+                      : isPast
+                        ? 'is-past'
+                        : ''}"
                 >
                   {line.text || "♪"}
                 </button>
               {/each}
             </div>
           {:else if lyrics?.plain}
-            <div class="whitespace-pre-line text-base leading-relaxed text-white/75">
+            <div class="mx-auto max-w-2xl py-10 text-center whitespace-pre-line text-lg leading-relaxed text-white/80">
               {lyrics.plain}
             </div>
           {:else}
@@ -371,8 +341,110 @@
             </div>
           {/if}
         </div>
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <div
+        class="mx-auto grid w-full max-w-5xl min-h-0 flex-1 items-center gap-6 overflow-hidden py-1 sm:gap-10 {lyricsEnabled
+          ? 'grid-cols-1 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.25fr)]'
+          : 'grid-cols-1 justify-items-center'}"
+      >
+        <!-- Left (or Centered when lyrics hidden): Big Cover + Track Info -->
+        <div
+          class="flex min-h-0 flex-col items-center text-center {lyricsEnabled
+            ? 'md:items-start md:text-left'
+            : ''}"
+        >
+          {#if showCover}
+            {#if track?.albumImageUrl}
+              <img
+                src={cachedCoverUrl(track.albumImageUrl)}
+                alt={track.albumName}
+                decoding="async"
+                style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
+                class="shrink-0 rounded-3xl object-cover ring-1 ring-white/[0.1] {appState.ecoMode
+                  ? ''
+                  : 'shadow-2xl'}"
+              />
+            {:else}
+              <div
+                style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
+                class="flex shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
+              >
+                <Icon name="music" size={44} />
+              </div>
+            {/if}
+          {/if}
+
+          <div
+            class="flex w-full max-w-md items-start gap-3 {showCover ? 'mt-4 sm:mt-5' : ''} {lyricsEnabled
+              ? 'justify-between'
+              : 'justify-center'}"
+          >
+            <div class="min-w-0">
+              <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
+                {track?.name ?? "Çalan parça yok"}
+              </h1>
+              <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
+                {track ? track.artists.join(", ") : "Bir parça seçin"}
+              </p>
+              {#if track?.albumName}
+                <p class="mt-0.5 truncate text-xs text-[#757a86]">{track.albumName}</p>
+              {/if}
+            </div>
+            {#if track}
+              <button
+                type="button"
+                onclick={() => void spotifyStore.toggleLikeTrack(track)}
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] transition-colors hover:bg-white/[0.12] {liked
+                  ? 'text-[#2ec26b]'
+                  : 'text-[#989da8] hover:text-white'}"
+                title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                aria-label="Beğen"
+              >
+                <Icon name={liked ? "heart-filled" : "heart"} size={18} />
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        <!-- Right: Synced Lyrics (completely unmounted when hidden or paused in Eco Mode) -->
+        {#if lyricsEnabled}
+          <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto px-3 md:flex">
+            {#if lyrics && lyrics.synced.length > 0}
+              <div class="space-y-3.5 py-[18vh]">
+                {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
+                  {@const isActive = i === activeLineIndex}
+                  {@const isPast = activeLineIndex >= 0 && i < activeLineIndex}
+                  {@const isNear = activeLineIndex >= 0 && Math.abs(i - activeLineIndex) === 1}
+                  <button
+                    bind:this={lineEls[i]}
+                    type="button"
+                    onclick={() => void spotifyStore.seekTo(line.timeMs)}
+                    class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-xl leading-snug font-bold tracking-tight sm:text-2xl {isActive
+                      ? 'is-active'
+                      : isNear
+                        ? 'is-near'
+                        : isPast
+                          ? 'is-past'
+                          : ''}"
+                  >
+                    {line.text || "♪"}
+                  </button>
+                {/each}
+              </div>
+            {:else if lyrics?.plain}
+              <div class="py-8 text-center whitespace-pre-line text-base leading-relaxed text-white/75">
+                {lyrics.plain}
+              </div>
+            {:else}
+              <div class="my-auto text-center text-sm text-[#787d89]">
+                Bu parça için senkronize şarkı sözü bulunamadı.
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {/if}
 
     <!-- Bottom Controls -->
     <div class="relative z-10 mx-auto w-full max-w-3xl shrink-0 space-y-2.5">
