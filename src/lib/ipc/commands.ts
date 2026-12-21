@@ -1006,6 +1006,19 @@ export async function setAlbumSaved(albumId: string, saved: boolean): Promise<vo
   return invoke("set_album_saved", { albumId, saved });
 }
 
+export async function getSavedAlbums(
+  limit = 40,
+  offset = 0,
+  forceRefresh = false
+): Promise<AlbumSummary[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<AlbumSummary[]>("get_saved_albums", { limit, offset, forceRefresh });
+  } catch {
+    return [];
+  }
+}
+
 export interface UpdateProgressPayload {
   downloaded: number;
   total: number | null;

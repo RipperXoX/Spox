@@ -4,6 +4,7 @@ export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
 export type ThemeMode = "dark" | "amoled" | "ocean" | "forest" | "light";
 export type RightPaneMode = "info" | "queue" | "recent";
+export type PlaylistSortMode = "default" | "alpha" | "tracks";
 
 export const THEME_OPTIONS: { id: ThemeMode; label: string; swatch: string }[] = [
   { id: "dark", label: "Koyu", swatch: "#191b1f" },
@@ -49,6 +50,8 @@ interface PersistedSettings {
   uiScale: number;
   sidebarWidth: number;
   splitWidth: number;
+  pinnedPlaylistIds?: string[];
+  playlistSort?: PlaylistSortMode;
 }
 
 function loadSettings(): Partial<PersistedSettings> {
@@ -122,6 +125,8 @@ class AppSettingsStore {
   sidebarWidth = $state(228);
   splitWidth = $state(336);
   rightPaneMode = $state<RightPaneMode>("info");
+  pinnedPlaylistIds = $state<string[]>([]);
+  playlistSort = $state<PlaylistSortMode>("default");
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
   isPlaying = $state(false);
@@ -194,6 +199,16 @@ class AppSettingsStore {
     if (typeof saved.splitWidth === "number") {
       this.splitWidth = Math.max(260, Math.min(520, saved.splitWidth));
     }
+    if (Array.isArray(saved.pinnedPlaylistIds)) {
+      this.pinnedPlaylistIds = saved.pinnedPlaylistIds.filter((x): x is string => typeof x === "string");
+    }
+    if (
+      saved.playlistSort === "default" ||
+      saved.playlistSort === "alpha" ||
+      saved.playlistSort === "tracks"
+    ) {
+      this.playlistSort = saved.playlistSort;
+    }
     applyThemeClass(this.theme);
     applyAccentColor(this.accentColor);
   }
@@ -222,6 +237,8 @@ class AppSettingsStore {
         uiScale: this.uiScale,
         sidebarWidth: this.sidebarWidth,
         splitWidth: this.splitWidth,
+        pinnedPlaylistIds: this.pinnedPlaylistIds,
+        playlistSort: this.playlistSort,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
     } catch {
@@ -419,6 +436,26 @@ class AppSettingsStore {
 
   togglePlayback() {
     this.isPlaying = !this.isPlaying;
+  }
+
+  isPlaylistPinned(playlistId: string): boolean {
+    return this.pinnedPlaylistIds.includes(playlistId);
+  }
+
+  togglePinPlaylist(playlistId: string): boolean {
+    if (this.pinnedPlaylistIds.includes(playlistId)) {
+      this.pinnedPlaylistIds = this.pinnedPlaylistIds.filter((id) => id !== playlistId);
+      this.persist();
+      return false;
+    }
+    this.pinnedPlaylistIds = [playlistId, ...this.pinnedPlaylistIds];
+    this.persist();
+    return true;
+  }
+
+  setPlaylistSort(mode: PlaylistSortMode) {
+    this.playlistSort = mode;
+    this.persist();
   }
 }
 

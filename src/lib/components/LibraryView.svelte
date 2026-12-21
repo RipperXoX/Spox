@@ -4,6 +4,8 @@
     cachedCoverUrl,
     getDownloadsState,
     getFollowedArtists,
+    getSavedAlbums,
+    type AlbumSummary,
     type ArtistSummary,
     type DownloadsState,
   } from "../ipc/commands";
@@ -19,12 +21,14 @@
 
   let { onCreatePlaylist }: Props = $props();
 
-  type FilterTab = "all" | "playlists" | "downloads" | "recent" | "artists";
+  type FilterTab = "all" | "playlists" | "albums" | "downloads" | "recent" | "artists";
   let activeFilter = $state<FilterTab>("all");
   let searchQuery = $state("");
   let downloadsState = $state<DownloadsState | null>(null);
   let followedArtists = $state<ArtistSummary[]>([]);
+  let savedAlbums = $state<AlbumSummary[]>([]);
   let loadingArtists = $state(false);
+  let loadingAlbums = $state(false);
 
   const likedContextUri = $derived(
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
@@ -34,12 +38,33 @@
 
   const filteredPlaylists = $derived.by(() => {
     const q = normalizedQuery;
-    if (!q) return spotifyStore.playlists;
-    return spotifyStore.playlists.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.ownerName.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
+    const pinnedSet = new Set(appState.pinnedPlaylistIds);
+    const list = q
+      ? spotifyStore.playlists.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.ownerName.toLowerCase().includes(q) ||
+            p.description.toLowerCase().includes(q)
+        )
+      : [...spotifyStore.playlists];
+    list.sort((a, b) => {
+      const aPin = pinnedSet.has(a.id) ? 1 : 0;
+      const bPin = pinnedSet.has(b.id) ? 1 : 0;
+      if (aPin !== bPin) return bPin - aPin;
+      if (appState.playlistSort === "alpha") return a.name.localeCompare(b.name, "tr");
+      if (appState.playlistSort === "tracks") return (b.trackCount ?? 0) - (a.trackCount ?? 0);
+      return 0;
+    });
+    return list;
+  });
+
+  const filteredAlbums = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return savedAlbums;
+    return savedAlbums.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        a.artists.some((ar) => ar.toLowerCase().includes(q))
     );
   });
 
@@ -151,6 +176,16 @@
       .catch(() => {})
       .finally(() => {
         loadingArtists = false;
+      });
+
+    loadingAlbums = true;
+    void getSavedAlbums(40, 0)
+      .then((list) => {
+        savedAlbums = list;
+      })
+      .catch(() => {})
+      .finally(() => {
+        loadingAlbums = false;
       });
   }
 
@@ -296,6 +331,7 @@
     {#each [
       { id: "all", label: "Tümü" },
       { id: "playlists", label: `Çalma Listeleri (${spotifyStore.playlists.length})` },
+      { id: "albums", label: `Albümler (${savedAlbums.length})` },
       { id: "downloads", label: `İndirilenler (${downloadsState?.items.length ?? 0})` },
       { id: "recent", label: `Son Çalınanlar (${spotifyStore.recentTracks.length})` },
       { id: "artists", label: `Sanatçılar (${followedArtists.length})` },
@@ -316,10 +352,27 @@
   <!-- Playlists Section -->
   {#if activeFilter === "all" || activeFilter === "playlists"}
     <section class="mb-7">
-      <div class="mb-3 flex items-center justify-between">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
           Çalma Listeleri ({filteredPlaylists.length})
         </h2>
+        <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5 text-[11px]">
+          {#each [
+            { id: "default", label: "Varsayılan" },
+            { id: "alpha", label: "A-Z" },
+            { id: "tracks", label: "Parça" },
+          ] as s (s.id)}
+            <button
+              type="button"
+              onclick={() => appState.setPlaylistSort(s.id as "default" | "alpha" | "tracks")}
+              class="rounded-lg px-2 py-0.5 font-medium transition-colors {appState.playlistSort === s.id
+                ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+                : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+            >
+              {s.label}
+            </button>
+          {/each}
+        </div>
       </div>
 
       {#if filteredPlaylists.length === 0}
@@ -377,6 +430,78 @@
                     <span>İnik</span>
                   </span>
                 {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <!-- Saved Albums Section -->
+  {#if activeFilter === "albums" || (activeFilter === "all" && filteredAlbums.length > 0)}
+    <section class="mb-7">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          Kayıtlı Albümler ({filteredAlbums.length})
+        </h2>
+      </div>
+
+      {#if loadingAlbums && filteredAlbums.length === 0}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+          {#each [1, 2, 3, 4, 5] as s (s)}
+            <div class="h-44 animate-pulse rounded-2xl bg-white/[0.03]"></div>
+          {/each}
+        </div>
+      {:else if filteredAlbums.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+          {normalizedQuery ? "Aramanla eşleşen albüm bulunamadı." : "Henüz kaydedilmiş albümün yok."}
+        </div>
+      {:else}
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {#each filteredAlbums as alb (alb.id)}
+            <div
+              role="button"
+              tabindex="0"
+              onclick={() => tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name })}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name });
+                }
+              }}
+              class="group flex cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            >
+              <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
+                {#if alb.imageUrl}
+                  <img
+                    src={cachedCoverUrl(alb.imageUrl)}
+                    alt={alb.name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                  />
+                {:else}
+                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                    <Icon name="disc" size={24} />
+                  </div>
+                {/if}
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void spotifyStore.playContext(alb.uri, false);
+                  }}
+                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  title="Albümü çal"
+                  aria-label="{alb.name} albümünü çal"
+                >
+                  <Icon name="play" size={15} />
+                </button>
+              </div>
+              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{alb.name}</div>
+              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
+                {alb.artists.join(", ")}{alb.releaseDate ? ` • ${alb.releaseDate.slice(0, 4)}` : ""}
               </div>
             </div>
           {/each}

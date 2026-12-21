@@ -125,6 +125,33 @@
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
   );
 
+  const sidebarPlaylists = $derived.by(() => {
+    const pinnedSet = new Set(appState.pinnedPlaylistIds);
+    const list = [...spotifyStore.playlists];
+    list.sort((a, b) => {
+      const aPin = pinnedSet.has(a.id) ? 1 : 0;
+      const bPin = pinnedSet.has(b.id) ? 1 : 0;
+      if (aPin !== bPin) return bPin - aPin;
+      if (appState.playlistSort === "alpha") return a.name.localeCompare(b.name, "tr");
+      if (appState.playlistSort === "tracks") return (b.trackCount ?? 0) - (a.trackCount ?? 0);
+      return 0;
+    });
+    return list;
+  });
+
+  function cyclePlaylistSort() {
+    const next =
+      appState.playlistSort === "default"
+        ? "alpha"
+        : appState.playlistSort === "alpha"
+          ? "tracks"
+          : "default";
+    appState.setPlaylistSort(next);
+    const label =
+      next === "alpha" ? "Alfabetik (A-Z)" : next === "tracks" ? "Parça Sayısı" : "Varsayılan";
+    spotifyStore.showToast(`Liste sıralaması: ${label}`);
+  }
+
   function isOwnedPlaylist(ownerName?: string): boolean {
     if (!ownerName || !spotifyStore.user) return false;
     return ownerName === spotifyStore.user.id || ownerName === spotifyStore.user.displayName;
@@ -889,21 +916,32 @@
         {:else if spotifyStore.isAuthenticated && appState.layout !== "compact"}
           <div class="mt-5 mb-2 flex items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
             <span>Çalma Listeleri ({spotifyStore.playlists.length})</span>
-            <button
-              type="button"
-              onclick={openCreatePlaylistModal}
-              class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
-              title="Yeni çalma listesi oluştur"
-              aria-label="Yeni çalma listesi oluştur"
-            >
-              <Icon name="plus" size={12} />
-            </button>
+            <div class="flex items-center gap-0.5">
+              <button
+                type="button"
+                onclick={cyclePlaylistSort}
+                class="flex h-5 items-center justify-center rounded-md px-1 text-[10px] text-[#878c98] hover:bg-white/[0.08] hover:text-white"
+                title="Sıralamayı değiştir (Varsayılan / A-Z / Parça)"
+              >
+                {appState.playlistSort === "alpha" ? "A-Z" : appState.playlistSort === "tracks" ? "#" : "↕"}
+              </button>
+              <button
+                type="button"
+                onclick={openCreatePlaylistModal}
+                class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
+                title="Yeni çalma listesi oluştur"
+                aria-label="Yeni çalma listesi oluştur"
+              >
+                <Icon name="plus" size={12} />
+              </button>
+            </div>
           </div>
 
           <div class="no-scrollbar flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
-            {#each spotifyStore.playlists as pl (pl.id)}
+            {#each sidebarPlaylists as pl (pl.id)}
               {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
               {@const isDropTarget = dragOverPlaylistId === pl.id}
+              {@const isPinned = appState.isPlaylistPinned(pl.id)}
               <button
                 type="button"
                 onclick={(e) =>
@@ -913,6 +951,13 @@
                     e.preventDefault();
                     tabsStore.openPlaylistTab(pl, { background: true });
                   }
+                }}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  const pinnedNow = appState.togglePinPlaylist(pl.id);
+                  spotifyStore.showToast(
+                    pinnedNow ? `"${pl.name}" sabitlendi` : `"${pl.name}" sabitlemesi kaldırıldı`
+                  );
                 }}
                 ondragover={(e) => {
                   if (e.dataTransfer?.types.includes("application/x-spox-track")) {
@@ -929,7 +974,7 @@
                   : active
                     ? 'bg-white/[0.08] text-[#eceef2]'
                     : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
-                title={`${pl.name} (${pl.trackCount} parça) • Parça sürükleyip bırakabilirsiniz`}
+                title={`${pl.name} (${pl.trackCount} parça) • Sabitlemek için sağ tıkla`}
               >
                 <PlaylistCover
                   imageUrl={pl.imageUrl}
@@ -940,6 +985,12 @@
                   iconSize={11}
                 />
                 <span class="min-w-0 flex-1 truncate">{pl.name}</span>
+                {#if isPinned}
+                  <span
+                    class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38d9e8]"
+                    title="Sabitlenmiş liste"
+                  ></span>
+                {/if}
                 {#if spotifyStore.isPlaylistDownloaded(pl.id)}
                   <span
                     class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
@@ -1301,6 +1352,21 @@
                           </button>
                         {/if}
                       {/if}
+
+                      <button
+                        type="button"
+                        onclick={() => {
+                          playlistMenuOpen = false;
+                          const pinnedNow = appState.togglePinPlaylist(pid);
+                          spotifyStore.showToast(
+                            pinnedNow ? "Liste üstte sabitlendi" : "Sabitleme kaldırıldı"
+                          );
+                        }}
+                        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <Icon name="check" size={13} class={appState.isPlaylistPinned(pid) ? "text-[#5eead4]" : ""} />
+                        <span>{appState.isPlaylistPinned(pid) ? "Sabitlemeyi Kaldır" : "Listeyi Sabitle"}</span>
+                      </button>
 
                       <button
                         type="button"

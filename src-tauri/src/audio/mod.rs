@@ -1766,6 +1766,153 @@ impl LocalAudioEngine {
         Ok(fetch_shows_batch(&session, show_uris).await)
     }
 
+    /// Fetches the user's saved albums via zero-429 SpClient `/collection/v2/paging`
+    /// (`collection` set filtered to `spotify:album:` URIs) + `ALBUM_V4` batching,
+    /// with a Login5 `/v1/me/albums` fallback.
+    pub async fn fetch_spclient_saved_albums(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<AlbumSummary>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let username = session.username();
+        let lim = limit.clamp(1, 50);
+        let target_end = offset.saturating_add(lim);
+
+        let mut seen = std::collections::HashSet::new();
+        let mut collected: Vec<SpotifyUri> = Vec::with_capacity(target_end);
+
+        // 1. Try Login5 `/v1/me/albums` first (fast, exact saved-album order, 1 call).
+        if let Ok(token) = session.login5().auth_token().await {
+            let url = format!("https://api.spotify.com/v1/me/albums?limit={lim}&offset={offset}");
+            if let Ok(resp) = self
+                .http
+                .get(&url)
+                .bearer_auth(&token.access_token)
+                .header("Accept", "application/json")
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<serde_json::Value>().await {
+                        let items = json
+                            .get("items")
+                            .and_then(|v| v.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        let albums = items
+                            .into_iter()
+                            .filter_map(|item| {
+                                let alb = item.get("album")?;
+                                let id = alb.get("id")?.as_str()?.to_string();
+                                let uri = alb
+                                    .get("uri")
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from)
+                                    .unwrap_or_else(|| format!("spotify:album:{id}"));
+                                let name = alb.get("name")?.as_str()?.to_string();
+                                let artists = alb
+                                    .get("artists")
+                                    .and_then(|v| v.as_array())
+                                    .map(|arr| {
+                                        arr.iter()
+                                            .filter_map(|a| {
+                                                a.get("name").and_then(|n| n.as_str()).map(String::from)
+                                            })
+                                            .collect::<Vec<_>>()
+                                    })
+                                    .unwrap_or_default();
+                                let release_date = alb
+                                    .get("release_date")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let image_url = alb
+                                    .get("images")
+                                    .and_then(|v| v.as_array())
+                                    .and_then(|arr| arr.first())
+                                    .and_then(|img| img.get("url"))
+                                    .and_then(|v| v.as_str())
+                                    .map(String::from);
+                                Some(AlbumSummary {
+                                    id,
+                                    uri,
+                                    name,
+                                    artists,
+                                    release_date,
+                                    image_url,
+                                })
+                            })
+                            .collect::<Vec<_>>();
+                        return Ok(albums);
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: scan SpClient `"collection"` set for `spotify:album:` URIs (zero 429).
+        let mut next_token = String::new();
+        for _ in 0..8 {
+            let mut req_bytes = Vec::with_capacity(96);
+            encode_proto_string(&mut req_bytes, 1, &username);
+            encode_proto_string(&mut req_bytes, 2, "collection");
+            encode_proto_string(&mut req_bytes, 3, &next_token);
+            encode_proto_int32(&mut req_bytes, 4, 200);
+
+            let mut headers = http::HeaderMap::new();
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::header::HeaderValue::from_static("application/x-protobuf"),
+            );
+            headers.insert(
+                http::header::ACCEPT,
+                http::header::HeaderValue::from_static("application/x-protobuf"),
+            );
+
+            let Ok(bytes) = session
+                .spclient()
+                .request(
+                    &http::Method::POST,
+                    "/collection/v2/paging",
+                    Some(headers),
+                    Some(&req_bytes),
+                )
+                .await
+            else {
+                break;
+            };
+
+            let (raw_uris, token_opt) = decode_collection_page(&bytes);
+            for uri_str in raw_uris {
+                if !uri_str.starts_with("spotify:album:") {
+                    continue;
+                }
+                if !seen.insert(uri_str.clone()) {
+                    continue;
+                }
+                if let Ok(parsed) = SpotifyUri::from_uri(&uri_str) {
+                    collected.push(parsed);
+                }
+            }
+            if collected.len() >= target_end {
+                break;
+            }
+            match token_opt {
+                Some(t) if !t.is_empty() && t != next_token => next_token = t,
+                _ => break,
+            }
+        }
+
+        let album_uris: Vec<SpotifyUri> = collected.into_iter().skip(offset).take(lim).collect();
+        if album_uris.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(fetch_album_summaries_batch(&session, album_uris).await)
+    }
+
     /// Fetches a podcast show's episodes via internal SpClient `Show::get` + batched `EPISODE_V4` (zero 429!).
     pub async fn fetch_spclient_show_episodes(
         &self,

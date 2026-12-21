@@ -42,6 +42,10 @@
   let filterText = $state("");
   let sortKey = $state<SortKey>("index");
   let sortAsc = $state(true);
+  let dragFromIdx = $state<number | null>(null);
+  let dragOverIdx = $state<number | null>(null);
+
+  const canDragReorder = $derived(Boolean(playlistId) && sortKey === "index" && !filterText.trim());
 
   // Right-click / ••• context menu state
   let menuTrack = $state<TrackItem | null>(null);
@@ -256,7 +260,34 @@
               draggable="true"
               ondragstart={(e) => {
                 e.dataTransfer?.setData("application/x-spox-track", JSON.stringify(track));
-                if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+                if (canDragReorder) {
+                  dragFromIdx = absoluteIndex;
+                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "copyMove";
+                } else if (e.dataTransfer) {
+                  e.dataTransfer.effectAllowed = "copy";
+                }
+              }}
+              ondragover={(e) => {
+                if (canDragReorder && dragFromIdx !== null && dragFromIdx !== absoluteIndex) {
+                  e.preventDefault();
+                  dragOverIdx = absoluteIndex;
+                }
+              }}
+              ondragleave={() => {
+                if (dragOverIdx === absoluteIndex) dragOverIdx = null;
+              }}
+              ondrop={(e) => {
+                if (canDragReorder && playlistId && dragFromIdx !== null && dragFromIdx !== absoluteIndex) {
+                  e.preventDefault();
+                  const from = dragFromIdx;
+                  dragFromIdx = null;
+                  dragOverIdx = null;
+                  void spotifyStore.reorderPlaylistTrack(playlistId, from, absoluteIndex);
+                }
+              }}
+              ondragend={() => {
+                dragFromIdx = null;
+                dragOverIdx = null;
               }}
               onclick={() => spotifyStore.playTrack(track, contextUri)}
               onkeydown={(e) => {
@@ -271,7 +302,7 @@
               style="height: {rowHeight}px;"
               class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
-                : ''}"
+                : ''} {dragOverIdx === absoluteIndex ? 'border-t-2 border-[#38d9e8]' : ''}"
             >
               <span class="flex items-center justify-center text-[11px] tabular-nums text-[#6d727e]">
                 {#if isCurrent}

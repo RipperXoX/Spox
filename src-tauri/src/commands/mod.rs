@@ -2116,7 +2116,43 @@ pub async fn set_album_saved(
     state
         .audio
         .spclient_set_collection_item("collection", &uri, saved)
-        .await
+        .await?;
+    let _ = state.cache.delete_by_prefix("saved_albums_v1:");
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_saved_albums(
+    state: State<'_, AppState>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<crate::spotify::AlbumSummary>, String> {
+    let lim = limit.unwrap_or(40).clamp(1, 50);
+    let off = offset.unwrap_or(0);
+    let force = force_refresh.unwrap_or(false);
+    let cache_key = format!("saved_albums_v1:{lim}:{off}");
+
+    if !force {
+        if let Ok(Some(cached)) = state
+            .cache
+            .get_cached_json::<Vec<crate::spotify::AlbumSummary>>(&cache_key)
+        {
+            return Ok(cached);
+        }
+    }
+
+    if state.audio.is_running().await {
+        if let Ok(albums) = state
+            .audio
+            .fetch_spclient_saved_albums(lim as usize, off as usize)
+            .await
+        {
+            let _ = state.cache.set_cached_json(&cache_key, &albums, 600);
+            return Ok(albums);
+        }
+    }
+    Ok(Vec::new())
 }
 
 #[tauri::command]
