@@ -29,6 +29,7 @@
   const progressMs = $derived(isSeeking ? seekDraftMs : (spotifyStore.playback?.progressMs ?? 0));
   const durationMs = $derived(track?.durationMs ?? 0);
   const liked = $derived(track ? spotifyStore.isTrackLiked(track.id) : false);
+  const volumePercent = $derived(spotifyStore.muted ? 0 : spotifyStore.lastVolume);
   const lyricsEnabled = $derived(
     showLyrics && (!(appState.ecoMode && appState.ecoMinimalPanels) || ecoLyricsOverride)
   );
@@ -113,24 +114,34 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Idle top-chrome auto-hide after 3.2s without pointer activity (zero rAF loop).
+  // Show top & bottom controls only when pointer is over the app; hide on mouseleave or 2.6s idle.
   $effect(() => {
     if (!open) return;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleIdle = () => {
+    const wakeChrome = () => {
       if (chromeIdle) chromeIdle = false;
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
-        chromeIdle = true;
-      }, 3200);
+        if (!isSeeking) chromeIdle = true;
+      }, 2600);
     };
-    scheduleIdle();
-    window.addEventListener("pointermove", scheduleIdle, { passive: true });
-    window.addEventListener("pointerdown", scheduleIdle, { passive: true });
+    const hideChrome = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      if (!isSeeking) chromeIdle = true;
+    };
+    wakeChrome();
+    window.addEventListener("pointermove", wakeChrome, { passive: true });
+    window.addEventListener("pointerdown", wakeChrome, { passive: true });
+    document.documentElement.addEventListener("pointerenter", wakeChrome, { passive: true });
+    document.documentElement.addEventListener("mouseleave", hideChrome, { passive: true });
+    window.addEventListener("blur", hideChrome);
     return () => {
       if (idleTimer) clearTimeout(idleTimer);
-      window.removeEventListener("pointermove", scheduleIdle);
-      window.removeEventListener("pointerdown", scheduleIdle);
+      window.removeEventListener("pointermove", wakeChrome);
+      window.removeEventListener("pointerdown", wakeChrome);
+      document.documentElement.removeEventListener("pointerenter", wakeChrome);
+      document.documentElement.removeEventListener("mouseleave", hideChrome);
+      window.removeEventListener("blur", hideChrome);
     };
   });
 
@@ -210,8 +221,8 @@
       data-tauri-drag-region
       role="presentation"
       ondblclick={handleToggleMaximize}
-      class="relative z-10 flex shrink-0 cursor-grab items-center justify-between select-none transition-opacity duration-300 active:cursor-grabbing {chromeIdle
-        ? 'opacity-0'
+      class="relative z-10 flex shrink-0 cursor-grab items-center justify-between select-none transition-opacity duration-200 active:cursor-grabbing {chromeIdle
+        ? 'pointer-events-none opacity-0'
         : 'opacity-100'}"
     >
       <div
@@ -403,8 +414,12 @@
       </div>
     {/if}
 
-    <!-- Bottom Controls -->
-    <div class="relative z-10 mx-auto w-full max-w-3xl shrink-0 space-y-2.5">
+    <!-- Bottom Controls (shown on hover over app, hidden when pointer leaves or idle) -->
+    <div
+      class="relative z-10 mx-auto w-full max-w-3xl shrink-0 space-y-2.5 transition-opacity duration-200 {chromeIdle
+        ? 'pointer-events-none opacity-0'
+        : 'opacity-100'}"
+    >
       <div class="flex items-center gap-3 text-xs tabular-nums text-[#989da8]">
         <span class="w-10 text-right">{formatTime(progressMs)}</span>
         <input
@@ -428,71 +443,101 @@
         <span class="w-10">{formatTime(durationMs)}</span>
       </div>
 
-      <div class="flex items-center justify-center gap-4">
-        <button
-          type="button"
-          onclick={() => spotifyStore.toggleShuffle()}
-          class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.shuffle
-            ? 'text-[#38d9e8]'
-            : 'text-[#989da8] hover:text-white'}"
-          title="Karıştır"
-          aria-label="Karıştır"
-        >
-          <Icon name="shuffle" size={16} />
-        </button>
-        <button
-          type="button"
-          onclick={() => spotifyStore.previous()}
-          class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
-          title="Önceki"
-          aria-label="Önceki"
-        >
-          <Icon name="prev" size={18} />
-        </button>
-        <button
-          type="button"
-          onclick={() => spotifyStore.togglePlayPause()}
-          class="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
-            ? ''
-            : 'shadow-lg'}"
-          title="Oynat / Duraklat"
-          aria-label="Oynat / Duraklat"
-        >
-          <Icon name={playing ? "pause" : "play"} size={18} />
-        </button>
-        <button
-          type="button"
-          onclick={() => spotifyStore.next()}
-          class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
-          title="Sonraki"
-          aria-label="Sonraki"
-        >
-          <Icon name="next" size={18} />
-        </button>
-        <button
-          type="button"
-          onclick={() => spotifyStore.cycleRepeat()}
-          class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.repeatMode !== 'off'
-            ? 'text-[#38d9e8]'
-            : 'text-[#989da8] hover:text-white'}"
-          title="Tekrar"
-          aria-label="Tekrar"
-        >
-          <Icon name="repeat" size={16} />
-        </button>
-        {#if track}
+      <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div></div>
+
+        <div class="flex items-center justify-center gap-3 sm:gap-4">
           <button
             type="button"
-            onclick={() => void spotifyStore.toggleLikeTrack(track)}
-            class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {liked
-              ? 'text-[#2ec26b]'
+            onclick={() => spotifyStore.toggleShuffle()}
+            class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.shuffle
+              ? 'text-[#38d9e8]'
               : 'text-[#989da8] hover:text-white'}"
-            title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-            aria-label="Beğen"
+            title="Karıştır"
+            aria-label="Karıştır"
           >
-            <Icon name={liked ? "heart-filled" : "heart"} size={17} />
+            <Icon name="shuffle" size={16} />
           </button>
-        {/if}
+          <button
+            type="button"
+            onclick={() => spotifyStore.previous()}
+            class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
+            title="Önceki"
+            aria-label="Önceki"
+          >
+            <Icon name="prev" size={18} />
+          </button>
+          <button
+            type="button"
+            onclick={() => spotifyStore.togglePlayPause()}
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
+              ? ''
+              : 'shadow-lg'}"
+            title="Oynat / Duraklat"
+            aria-label="Oynat / Duraklat"
+          >
+            <Icon name={playing ? "pause" : "play"} size={18} />
+          </button>
+          <button
+            type="button"
+            onclick={() => spotifyStore.next()}
+            class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
+            title="Sonraki"
+            aria-label="Sonraki"
+          >
+            <Icon name="next" size={18} />
+          </button>
+          <button
+            type="button"
+            onclick={() => spotifyStore.cycleRepeat()}
+            class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.repeatMode !== 'off'
+              ? 'text-[#38d9e8]'
+              : 'text-[#989da8] hover:text-white'}"
+            title="Tekrar"
+            aria-label="Tekrar"
+          >
+            <Icon name="repeat" size={16} />
+          </button>
+          {#if track}
+            <button
+              type="button"
+              onclick={() => void spotifyStore.toggleLikeTrack(track)}
+              class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {liked
+                ? 'text-[#2ec26b]'
+                : 'text-[#989da8] hover:text-white'}"
+              title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+              aria-label="Beğen"
+            >
+              <Icon name={liked ? "heart-filled" : "heart"} size={17} />
+            </button>
+          {/if}
+        </div>
+
+        <!-- Compact volume control -->
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onclick={() => void spotifyStore.toggleMute()}
+            class="flex h-8 w-8 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
+            title={spotifyStore.muted ? "Sesi aç" : "Sesi kapat"}
+            aria-label="Ses"
+          >
+            <Icon name={spotifyStore.muted || volumePercent === 0 ? "volume-mute" : "volume"} size={15} />
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={volumePercent}
+            oninput={(e) => {
+              const v = Number((e.currentTarget as HTMLInputElement).value);
+              void spotifyStore.changeVolume(v);
+            }}
+            style="--progress: {volumePercent}%;"
+            class="spox-slider w-20 sm:w-24"
+            aria-label="Ses seviyesi"
+          />
+        </div>
       </div>
     </div>
   </div>
