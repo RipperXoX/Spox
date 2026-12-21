@@ -45,14 +45,6 @@
     }
   }
 
-  const bgStyle = $derived.by(() => {
-    if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
-      return "";
-    }
-    const { r, g, b } = appState.coverTint;
-    return `background-image: radial-gradient(circle at 24% 38%, rgba(${r}, ${g}, ${b}, 0.22) 0%, rgba(13, 14, 17, 0) 62%);`;
-  });
-
   // O(log N) binary search over synced lyrics timestamps (zero allocation per tick).
   const activeLineIndex = $derived.by(() => {
     const synced = lyrics?.synced;
@@ -208,7 +200,6 @@
     data-tauri-drag-region
     onmousedown={handleWindowDragMouseDown}
     class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between gap-4 overflow-hidden bg-[#0d0e11] p-5 text-[#eceef2] outline-none sm:p-8 lg:p-10"
-    style={bgStyle}
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -281,30 +272,15 @@
       <!-- Centered Cinema Lyrics Layout (when Cover is hidden) -->
       <div class="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col items-center overflow-hidden">
         <!-- Compact centered track header -->
-        <div class="mb-3 flex max-w-full shrink-0 items-center justify-center gap-3 text-center">
-          <div class="min-w-0">
-            <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-              {track?.name ?? "Çalan parça yok"}
-            </h1>
-            <p class="truncate text-xs text-[#989da8] sm:text-[13px]">
-              {track ? track.artists.join(", ") : "Bir parça seçin"}{track?.albumName
-                ? ` • ${track.albumName}`
-                : ""}
-            </p>
-          </div>
-          {#if track}
-            <button
-              type="button"
-              onclick={() => void spotifyStore.toggleLikeTrack(track)}
-              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.06] transition-colors hover:bg-white/[0.12] {liked
-                ? 'text-[#2ec26b]'
-                : 'text-[#989da8] hover:text-white'}"
-              title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-              aria-label="Beğen"
-            >
-              <Icon name={liked ? "heart-filled" : "heart"} size={15} />
-            </button>
-          {/if}
+        <div class="mb-3 max-w-full shrink-0 text-center">
+          <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
+            {track?.name ?? "Çalan parça yok"}
+          </h1>
+          <p class="truncate text-xs text-[#989da8] sm:text-[13px]">
+            {track ? track.artists.join(", ") : "Bir parça seçin"}{track?.albumName
+              ? ` • ${track.albumName}`
+              : ""}
+          </p>
         </div>
 
         <!-- Centered animated lyrics -->
@@ -375,34 +351,15 @@
             {/if}
           {/if}
 
-          <div
-            class="flex w-full max-w-md items-start gap-3 {showCover ? 'mt-4 sm:mt-5' : ''} {lyricsEnabled
-              ? 'justify-between'
-              : 'justify-center'}"
-          >
-            <div class="min-w-0">
-              <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
-                {track?.name ?? "Çalan parça yok"}
-              </h1>
-              <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
-                {track ? track.artists.join(", ") : "Bir parça seçin"}
-              </p>
-              {#if track?.albumName}
-                <p class="mt-0.5 truncate text-xs text-[#757a86]">{track.albumName}</p>
-              {/if}
-            </div>
-            {#if track}
-              <button
-                type="button"
-                onclick={() => void spotifyStore.toggleLikeTrack(track)}
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] transition-colors hover:bg-white/[0.12] {liked
-                  ? 'text-[#2ec26b]'
-                  : 'text-[#989da8] hover:text-white'}"
-                title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-                aria-label="Beğen"
-              >
-                <Icon name={liked ? "heart-filled" : "heart"} size={18} />
-              </button>
+          <div class="w-full max-w-md {showCover ? 'mt-4 sm:mt-5' : ''}">
+            <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
+              {track?.name ?? "Çalan parça yok"}
+            </h1>
+            <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
+              {track ? track.artists.join(", ") : "Bir parça seçin"}
+            </p>
+            {#if track?.albumName}
+              <p class="mt-0.5 truncate text-xs text-[#757a86]">{track.albumName}</p>
             {/if}
           </div>
         </div>
@@ -523,6 +480,19 @@
         >
           <Icon name="repeat" size={16} />
         </button>
+        {#if track}
+          <button
+            type="button"
+            onclick={() => void spotifyStore.toggleLikeTrack(track)}
+            class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {liked
+              ? 'text-[#2ec26b]'
+              : 'text-[#989da8] hover:text-white'}"
+            title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+            aria-label="Beğen"
+          >
+            <Icon name={liked ? "heart-filled" : "heart"} size={17} />
+          </button>
+        {/if}
       </div>
     </div>
   </div>

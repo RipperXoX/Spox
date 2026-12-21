@@ -537,7 +537,6 @@ html.light *::-webkit-scrollbar-thumb {
   opacity: 1;
   color: #ffffff;
   transform: translate3d(0, 0, 0) scale(1.035);
-  text-shadow: 0 0 24px rgba(var(--spox-accent-rgb, 56, 217, 232), 0.28);
 }
 
 .eco-mode .spox-f11-line,
