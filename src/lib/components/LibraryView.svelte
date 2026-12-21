@@ -4,10 +4,14 @@
     cachedCoverUrl,
     getDownloadsState,
     getFollowedArtists,
+    getLocalMusicFolders,
     getSavedAlbums,
+    scanLocalMusicFiles,
+    setLocalMusicFolders,
     type AlbumSummary,
     type ArtistSummary,
     type DownloadsState,
+    type LocalMusicFile,
   } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -21,14 +25,20 @@
 
   let { onCreatePlaylist }: Props = $props();
 
-  type FilterTab = "all" | "playlists" | "albums" | "downloads" | "recent" | "artists";
+  type FilterTab = "all" | "playlists" | "albums" | "downloads" | "local" | "recent" | "artists";
   let activeFilter = $state<FilterTab>("all");
   let searchQuery = $state("");
   let downloadsState = $state<DownloadsState | null>(null);
   let followedArtists = $state<ArtistSummary[]>([]);
   let savedAlbums = $state<AlbumSummary[]>([]);
+  let localFolders = $state<string[]>([]);
+  let localFiles = $state<LocalMusicFile[]>([]);
+  let newFolderInput = $state("");
+  let localAudioEl = $state<HTMLAudioElement | null>(null);
+  let activeLocalFile = $state<LocalMusicFile | null>(null);
   let loadingArtists = $state(false);
   let loadingAlbums = $state(false);
+  let loadingLocal = $state(false);
 
   const likedContextUri = $derived(
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
@@ -146,6 +156,54 @@
     );
   });
 
+  const filteredLocalFiles = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return localFiles;
+    return localFiles.filter(
+      (f) => f.title.toLowerCase().includes(q) || f.artist.toLowerCase().includes(q)
+    );
+  });
+
+  async function refreshLocalFiles() {
+    loadingLocal = true;
+    try {
+      const [folders, files] = await Promise.all([getLocalMusicFolders(), scanLocalMusicFiles()]);
+      localFolders = folders;
+      localFiles = files;
+    } finally {
+      loadingLocal = false;
+    }
+  }
+
+  async function addLocalFolder() {
+    const trimmed = newFolderInput.trim();
+    if (!trimmed) return;
+    if (!localFolders.includes(trimmed)) {
+      localFolders = await setLocalMusicFolders([...localFolders, trimmed]);
+    }
+    newFolderInput = "";
+    await refreshLocalFiles();
+    spotifyStore.showToast("Yerel müzik klasörü eklendi");
+  }
+
+  async function removeLocalFolder(folder: string) {
+    localFolders = await setLocalMusicFolders(localFolders.filter((f) => f !== folder));
+    await refreshLocalFiles();
+  }
+
+  function playLocalFile(file: LocalMusicFile) {
+    if (spotifyStore.playback?.isPlaying) {
+      void spotifyStore.pauseExplicit();
+    }
+    activeLocalFile = file;
+    setTimeout(() => {
+      if (localAudioEl) {
+        localAudioEl.src = file.url;
+        void localAudioEl.play().catch(() => {});
+      }
+    }, 30);
+  }
+
   function formatAgo(ts: number): string {
     const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
     if (diffMin < 1) return "Az önce";
@@ -187,6 +245,8 @@
       .finally(() => {
         loadingAlbums = false;
       });
+
+    void refreshLocalFiles();
   }
 
   onMount(() => {
@@ -333,6 +393,7 @@
       { id: "playlists", label: `Çalma Listeleri (${spotifyStore.playlists.length})` },
       { id: "albums", label: `Albümler (${savedAlbums.length})` },
       { id: "downloads", label: `İndirilenler (${downloadsState?.items.length ?? 0})` },
+      { id: "local", label: `Yerel Dosyalar (${localFiles.length})` },
       { id: "recent", label: `Son Çalınanlar (${spotifyStore.recentTracks.length})` },
       { id: "artists", label: `Sanatçılar (${followedArtists.length})` },
     ] as tab (tab.id)}
@@ -611,6 +672,109 @@
               </div>
               <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
                 {formatMb(item.fileSizeBytes)}
+              </span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
+  <!-- Local Files Section (100% Offline MP3/FLAC/WAV/OGG) -->
+  {#if activeFilter === "local"}
+    <section class="mb-7 space-y-4">
+      <div class="rounded-2xl bg-[#15171c] p-3.5 ring-1 ring-white/[0.06]">
+        <div class="mb-2 flex items-center justify-between gap-2">
+          <div class="text-xs font-semibold text-[#eceef2]">Taranan Müzik Klasörleri (%100 Çevrimdışı)</div>
+          <button
+            type="button"
+            disabled={loadingLocal}
+            onclick={() => void refreshLocalFiles()}
+            class="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-[#c5c9d2] hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
+          >
+            <Icon name="refresh" size={11} />
+            <span>Tara</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          {#each localFolders as folder (folder)}
+            <span class="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#b7bcc6]">
+              <span class="max-w-72 truncate">{folder}</span>
+              <button
+                type="button"
+                onclick={() => void removeLocalFolder(folder)}
+                class="text-[#787d89] hover:text-red-300"
+                title="Klasörü kaldır"
+              >
+                <Icon name="close" size={10} />
+              </button>
+            </span>
+          {/each}
+        </div>
+
+        <div class="mt-2.5 flex gap-2">
+          <input
+            type="text"
+            bind:value={newFolderInput}
+            placeholder="Klasör yolu ekle (örn. C:\Users\...\Music)"
+            onkeydown={(e) => e.key === "Enter" && void addLocalFolder()}
+            class="flex-1 rounded-xl bg-[#111214] px-3 py-1.5 text-xs text-[#eceef2] placeholder-[#656a75] outline-none ring-1 ring-white/[0.06] focus:ring-[#38d9e8]/45"
+          />
+          <button
+            type="button"
+            onclick={() => void addLocalFolder()}
+            class="rounded-xl bg-[#38d9e8]/18 px-3 py-1.5 text-xs font-medium text-[#5eead4] hover:bg-[#38d9e8]/28"
+          >
+            Ekle
+          </button>
+        </div>
+      </div>
+
+      {#if activeLocalFile}
+        <div class="rounded-2xl bg-[#16181d] p-3 ring-1 ring-[#38d9e8]/30">
+          <div class="mb-2 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <span class="font-medium text-[#5eead4]">{activeLocalFile.title}</span>
+              <span class="ml-1.5 text-[#7d828e]">• {activeLocalFile.artist}</span>
+            </div>
+            <span class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#989da8]">
+              {activeLocalFile.ext}
+            </span>
+          </div>
+          <audio bind:this={localAudioEl} controls class="h-8 w-full"></audio>
+        </div>
+      {/if}
+
+      {#if filteredLocalFiles.length === 0}
+        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+          {loadingLocal
+            ? "Yerel müzik dosyaları taranıyor..."
+            : "Bu klasörlerde MP3, FLAC, WAV, OGG veya M4A dosyası bulunamadı."}
+        </div>
+      {:else}
+        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+          {#each filteredLocalFiles as file (file.id)}
+            {@const isPlayingLocal = activeLocalFile?.id === file.id}
+            <button
+              type="button"
+              onclick={() => playLocalFile(file)}
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+            >
+              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] {isPlayingLocal ? 'text-[#5eead4]' : 'text-[#6d727e]'}">
+                <Icon name="music" size={14} />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-[13px] font-medium {isPlayingLocal ? 'text-[#5eead4]' : 'text-[#eceef2]'}">
+                  {file.title}
+                </div>
+                <div class="truncate text-[11.5px] text-[#7d828e]">{file.artist}</div>
+              </div>
+              <span class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-[#8a8f9b]">
+                {file.ext}
+              </span>
+              <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
+                {formatMb(file.sizeBytes)}
               </span>
             </button>
           {/each}

@@ -557,6 +557,39 @@ export async function setAudioOutputDevice(device: string | null): Promise<strin
   return invoke<string | null>("set_audio_output_device", { device });
 }
 
+export interface LocalMusicFile {
+  id: string;
+  path: string;
+  title: string;
+  artist: string;
+  ext: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export async function getLocalMusicFolders(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<string[]>("get_local_music_folders");
+  } catch {
+    return [];
+  }
+}
+
+export async function setLocalMusicFolders(folders: string[]): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<string[]>("set_local_music_folders", { folders });
+}
+
+export async function scanLocalMusicFiles(): Promise<LocalMusicFile[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<LocalMusicFile[]>("scan_local_music_files");
+  } catch {
+    return [];
+  }
+}
+
 export async function toggleMiniPlayer(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_mini_player");

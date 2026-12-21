@@ -28,6 +28,87 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_asynchronous_uri_scheme_protocol("spox-local", |ctx, request, responder| {
+            let app_handle = ctx.app_handle().clone();
+            let encoded = request.uri().path().trim_start_matches('/').to_string();
+
+            tauri::async_runtime::spawn(async move {
+                let decoded_path = URL_SAFE_NO_PAD
+                    .decode(encoded.as_bytes())
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+
+                let Some(path_str) = decoded_path else {
+                    let resp = tauri::http::Response::builder()
+                        .status(400)
+                        .body(Vec::new())
+                        .unwrap();
+                    responder.respond(resp);
+                    return;
+                };
+
+                let state = app_handle.state::<AppState>();
+                let allowed_roots = commands::resolve_local_music_folders(&state);
+                let target = std::path::PathBuf::from(&path_str);
+                let canon_target = match std::fs::canonicalize(&target) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(404)
+                            .body(Vec::new())
+                            .unwrap();
+                        responder.respond(resp);
+                        return;
+                    }
+                };
+                let is_allowed = allowed_roots.iter().any(|root| {
+                    std::fs::canonicalize(root)
+                        .map(|cr| canon_target.starts_with(cr))
+                        .unwrap_or(false)
+                });
+                let ext = canon_target
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                let mime = match ext.as_str() {
+                    "mp3" => "audio/mpeg",
+                    "flac" => "audio/flac",
+                    "wav" => "audio/wav",
+                    "ogg" => "audio/ogg",
+                    "m4a" => "audio/mp4",
+                    _ => "",
+                };
+
+                if !is_allowed || mime.is_empty() {
+                    let resp = tauri::http::Response::builder()
+                        .status(403)
+                        .body(Vec::new())
+                        .unwrap();
+                    responder.respond(resp);
+                    return;
+                }
+
+                match tokio::fs::read(&canon_target).await {
+                    Ok(bytes) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(200)
+                            .header("Content-Type", mime)
+                            .header("Accept-Ranges", "bytes")
+                            .body(bytes)
+                            .unwrap();
+                        responder.respond(resp);
+                    }
+                    Err(_) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(404)
+                            .body(Vec::new())
+                            .unwrap();
+                        responder.respond(resp);
+                    }
+                }
+            });
+        })
         .register_asynchronous_uri_scheme_protocol("spox-cover", |ctx, request, responder| {
             let app_handle = ctx.app_handle().clone();
             let path = request.uri().path().trim_start_matches('/').to_string();
@@ -232,6 +313,9 @@ pub fn run() {
             commands::list_audio_output_devices,
             commands::get_audio_output_device,
             commands::set_audio_output_device,
+            commands::get_local_music_folders,
+            commands::set_local_music_folders,
+            commands::scan_local_music_files,
         ])
         .build(tauri::generate_context!())
         .expect("Spox uygulaması oluşturulamadı");

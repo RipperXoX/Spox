@@ -19,6 +19,7 @@
   import AlbumView from "./lib/components/AlbumView.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
+  import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
@@ -120,6 +121,7 @@
   let updateDismissed = $state(false);
   let updateModalOpen = $state(false);
   let updateErrorText = $state<string | null>(null);
+  let fullscreenPlayerOpen = $state(false);
 
   const likedContextUri = $derived(
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
@@ -562,6 +564,12 @@
     window.addEventListener("offline", onOffline);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F11") {
+        e.preventDefault();
+        fullscreenPlayerOpen = !fullscreenPlayerOpen;
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
@@ -1716,6 +1724,11 @@
   }}
 />
 
+<FullscreenPlayer
+  open={fullscreenPlayerOpen}
+  onClose={() => (fullscreenPlayerOpen = false)}
+/>
+
 {#if sleepPanelOpen}
   <div
     class="fixed inset-0 z-40"
@@ -2406,6 +2419,16 @@
           />
         </div>
       {/if}
+
+      <button
+        type="button"
+        onclick={() => (fullscreenPlayerOpen = true)}
+        class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
+        title="Tam Ekran Oynatıcı (F11)"
+        aria-label="Tam Ekran Oynatıcı"
+      >
+        <Icon name="maximize" size={14} />
+      </button>
 
       <button
         type="button"
