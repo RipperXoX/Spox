@@ -1019,6 +1019,20 @@ export async function getSavedAlbums(
   }
 }
 
+export async function startRadio(seedUri: string, playLocally = true): Promise<TrackItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TrackItem[]>("start_radio", { seedUri, playLocally });
+}
+
+export async function getNewReleases(forceRefresh = false): Promise<AlbumSummary[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<AlbumSummary[]>("get_new_releases", { forceRefresh });
+  } catch {
+    return [];
+  }
+}
+
 export interface UpdateProgressPayload {
   downloaded: number;
   total: number | null;

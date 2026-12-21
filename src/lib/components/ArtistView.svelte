@@ -160,6 +160,15 @@
           </button>
           <button
             type="button"
+            onclick={() => artist && void spotifyStore.startRadioForSeed(artist.uri, artist.name)}
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+            title="Bu sanatçıya benzer parçalardan oluşan radyo başlat"
+          >
+            <Icon name="podcast" size={13} />
+            <span>Radyo</span>
+          </button>
+          <button
+            type="button"
             disabled={followBusy}
             onclick={() => void toggleFollow()}
             class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {following

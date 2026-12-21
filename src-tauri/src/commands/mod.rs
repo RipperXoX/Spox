@@ -2156,6 +2156,41 @@ pub async fn get_saved_albums(
 }
 
 #[tauri::command]
+pub async fn start_radio(
+    state: State<'_, AppState>,
+    seed_uri: String,
+    play_locally: Option<bool>,
+) -> Result<Vec<TrackItem>, String> {
+    state
+        .audio
+        .start_or_fetch_radio(&seed_uri, play_locally.unwrap_or(true))
+        .await
+}
+
+#[tauri::command]
+pub async fn get_new_releases(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<Vec<crate::spotify::AlbumSummary>, String> {
+    let cache_key = "new_releases_v1";
+    if !force_refresh.unwrap_or(false) {
+        if let Ok(Some(cached)) = state
+            .cache
+            .get_cached_json::<Vec<crate::spotify::AlbumSummary>>(cache_key)
+        {
+            return Ok(cached);
+        }
+    }
+    if state.audio.is_running().await {
+        if let Ok(albums) = state.audio.fetch_new_releases().await {
+            let _ = state.cache.set_cached_json(cache_key, &albums, 1800);
+            return Ok(albums);
+        }
+    }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
 pub async fn set_playlist_followed(
     state: State<'_, AppState>,
     playlist_id: String,

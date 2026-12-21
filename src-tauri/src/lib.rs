@@ -217,6 +217,8 @@ pub fn run() {
             commands::set_user_followed,
             commands::set_album_saved,
             commands::get_saved_albums,
+            commands::start_radio,
+            commands::get_new_releases,
             commands::set_playlist_followed,
             commands::get_downloads_state,
             commands::download_tracks,

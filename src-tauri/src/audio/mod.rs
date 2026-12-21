@@ -1913,6 +1913,127 @@ impl LocalAudioEngine {
         Ok(fetch_album_summaries_batch(&session, album_uris).await)
     }
 
+    /// Generates a zero-429 20-track radio queue from either a `spotify:track:` or `spotify:artist:` seed.
+    /// When `play_locally` is true and the local engine is running, loads and starts playback immediately.
+    pub async fn start_or_fetch_radio(
+        &self,
+        seed_uri: &str,
+        play_locally: bool,
+    ) -> Result<Vec<TrackItem>, String> {
+        let session = self
+            .session()
+            .await
+            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+
+        let mut tracks: Vec<TrackItem> = if seed_uri.starts_with("spotify:artist:") {
+            let artist_id = seed_uri.rsplit(':').next().unwrap_or(seed_uri);
+            let detail = self.fetch_spclient_artist(artist_id).await?;
+            let mut seen = std::collections::HashSet::new();
+            let mut pool = Vec::new();
+            for t in detail.top_tracks.into_iter().take(8) {
+                if seen.insert(t.uri.clone()) {
+                    pool.push(t);
+                }
+            }
+            for rel in detail.related_artists.into_iter().take(4) {
+                if let Ok(rel_d) = self.fetch_spclient_artist(&rel.id).await {
+                    for t in rel_d.top_tracks.into_iter().take(4) {
+                        if seen.insert(t.uri.clone()) {
+                            pool.push(t);
+                            if pool.len() >= 24 {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if pool.len() >= 24 {
+                    break;
+                }
+            }
+            use rand::seq::SliceRandom;
+            pool.shuffle(&mut rand::thread_rng());
+            pool.truncate(20);
+            pool
+        } else {
+            let mut list = self.fetch_track_radio(seed_uri).await;
+            if let Ok(parsed) = SpotifyUri::from_uri(seed_uri) {
+                if let Ok(meta) = MetaTrack::get(&session, &parsed).await {
+                    let seed_item = meta_track_to_item(meta);
+                    list.retain(|t| t.uri != seed_item.uri);
+                    list.insert(0, seed_item);
+                }
+            }
+            list.truncate(20);
+            list
+        };
+
+        if tracks.is_empty() {
+            return Err("Bu içerik için benzer parça bulunamadı.".to_string());
+        }
+
+        if play_locally {
+            let guard = self.runtime.read().await;
+            if let Some(rt) = guard.as_ref() {
+                let uris: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
+                *self.local_queue.write().await = tracks.clone();
+                let already_active = {
+                    let st = self.status.read().await;
+                    st.is_playing || st.current_track_uri.is_some()
+                };
+                if !already_active {
+                    let _ = rt.spirc.activate();
+                }
+                let req = LoadRequest::from_tracks(
+                    uris,
+                    LoadRequestOptions {
+                        start_playing: true,
+                        ..LoadRequestOptions::default()
+                    },
+                );
+                rt.spirc
+                    .load(req)
+                    .map_err(|e| format!("Radyo başlatılamadı: {e}"))?;
+            }
+        }
+
+        // Keep returned list clean
+        tracks.truncate(20);
+        Ok(tracks)
+    }
+
+    /// Fetches newest album/single releases from the user's followed artists (zero 429).
+    pub async fn fetch_new_releases(&self) -> Result<Vec<AlbumSummary>, String> {
+        let profile = self.fetch_spclient_profile_for(None).await?;
+        let artist_ids: Vec<String> = profile
+            .following
+            .into_iter()
+            .filter(|p| p.is_artist)
+            .take(8)
+            .map(|p| p.uri.rsplit(':').next().unwrap_or(&p.uri).to_string())
+            .filter(|id| !id.is_empty())
+            .collect();
+        if artist_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let futures = artist_ids
+            .into_iter()
+            .map(|id| async move { self.fetch_spclient_artist(&id).await.ok() });
+        let details = futures_util::future::join_all(futures).await;
+
+        let mut seen = std::collections::HashSet::new();
+        let mut albums: Vec<AlbumSummary> = Vec::new();
+        for detail in details.into_iter().flatten() {
+            for alb in detail.albums.into_iter().take(4) {
+                if seen.insert(alb.id.clone()) {
+                    albums.push(alb);
+                }
+            }
+        }
+        albums.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+        albums.truncate(14);
+        Ok(albums)
+    }
+
     /// Fetches a podcast show's episodes via internal SpClient `Show::get` + batched `EPISODE_V4` (zero 429!).
     pub async fn fetch_spclient_show_episodes(
         &self,

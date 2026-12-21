@@ -543,6 +543,18 @@
       <button
         type="button"
         onclick={() => {
+          void spotifyStore.startRadioForSeed(activeMenuTrack.uri, activeMenuTrack.name);
+          closeMenu();
+        }}
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
+      >
+        <Icon name="podcast" size={13} />
+        <span>Şarkı Radyosuna Git</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => {
           void spotifyStore.toggleLikeTrack(activeMenuTrack);
           closeMenu();
         }}

@@ -1951,6 +1951,19 @@
           <span>Sıraya Ekle</span>
         </button>
 
+        <button
+          type="button"
+          onclick={() => {
+            void spotifyStore.startRadioForSeed(mTrack.uri, mTrack.name);
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
+        >
+          <Icon name="podcast" size={13} />
+          <span>Şarkı Radyosuna Git</span>
+        </button>
+
         <div class="my-1 h-px bg-white/[0.06]"></div>
 
         <button

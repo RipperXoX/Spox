@@ -33,6 +33,7 @@ import {
   setShuffle,
   setVolume,
   startLocalEngine,
+  startRadio,
   stopLocalEngine,
   transferPlayback,
   movePlaylistTrack,
@@ -1577,6 +1578,34 @@ class SpotifyStore {
       this.showToast(`Sıraya eklendi: ${track.name}`);
     } catch (err) {
       this.errorMessage = String(err);
+    }
+  }
+
+  async startRadioForSeed(seedUri: string, label: string) {
+    this.errorMessage = null;
+    this.showToast(`"${label}" radyosu hazırlanıyor...`);
+    try {
+      const isWeb = this.audioEngineMode === "web-sdk";
+      const tracks = await startRadio(seedUri, !isWeb);
+      if (tracks.length === 0) {
+        this.showToast("Benzer parça bulunamadı");
+        return;
+      }
+      if (isWeb) {
+        const devId = await this.ensureWebSdkReady();
+        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+        await playOnDevice({
+          deviceId: devId,
+          uris: tracks.map((t) => t.uri),
+        });
+      } else {
+        await this.refreshPlayback();
+      }
+      this.lastContextUri = null;
+      this.queueVersion += 1;
+      this.showToast(`"${label}" radyosu başladı (${tracks.length} parça)`);
+    } catch (err) {
+      this.showToast(`Radyo başlatılamadı: ${String(err)}`);
     }
   }
 

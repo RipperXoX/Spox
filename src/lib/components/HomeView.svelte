@@ -1,14 +1,17 @@
 <script module lang="ts">
-  import type { ArtistSummary } from "../ipc/commands";
+  import type { AlbumSummary, ArtistSummary } from "../ipc/commands";
 
   let memHomeTopArtists: ArtistSummary[] = [];
   let memHomeArtistsLoadedAt = 0;
+  let memNewReleases: AlbumSummary[] = [];
+  let memNewReleasesLoadedAt = 0;
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
+    getNewReleases,
     getTopArtistsMonth,
     type PlaylistSummary,
     type SystemHealth,
@@ -29,6 +32,10 @@
   let topRowEl = $state<HTMLDivElement | null>(null);
   let recentRowEl = $state<HTMLDivElement | null>(null);
   let artistRowEl = $state<HTMLDivElement | null>(null);
+  let releasesRowEl = $state<HTMLDivElement | null>(null);
+  let newReleases = $state<AlbumSummary[]>(memNewReleases);
+  let releasesLoaded = $state(memNewReleases.length > 0);
+  let releasesLoading = $state(false);
 
   function formatAgo(ts: number): string {
     const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
@@ -96,6 +103,26 @@
         .finally(() => {
           artistsLoading = false;
         });
+
+      if (!appState.ecoMode) {
+        const relFresh = memNewReleasesLoadedAt > 0 && Date.now() - memNewReleasesLoadedAt < 600_000;
+        if (!(releasesLoaded && relFresh) && !releasesLoading) {
+          releasesLoading = true;
+          void getNewReleases(false)
+            .then((res) => {
+              newReleases = res;
+              memNewReleases = res;
+              memNewReleasesLoadedAt = Date.now();
+              releasesLoaded = true;
+            })
+            .catch(() => {
+              releasesLoaded = true;
+            })
+            .finally(() => {
+              releasesLoading = false;
+            });
+        }
+      }
     });
   });
 
@@ -499,6 +526,85 @@
               <div class="truncate text-[11.5px] text-[#7d828e]">{pl.trackCount} parça</div>
             </div>
           </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
+  <!-- Takip Ettiğin Sanatçılardan Yeni Çıkanlar -->
+  {#if !appState.ecoMode && newReleases.length > 0}
+    <section class="mt-7">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">Yeni Çıkanlar</h2>
+          <p class="text-[11px] text-[#787d89]">Takip ettiğin sanatçılardan en güncel albüm ve tekliler</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            onclick={() => scrollRow(releasesRowEl, -1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sola kaydır"
+          >
+            <Icon name="chevron-left" size={14} />
+          </button>
+          <button
+            type="button"
+            onclick={() => scrollRow(releasesRowEl, 1)}
+            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-[#c5c9d2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.15] hover:text-white"
+            aria-label="Sağa kaydır"
+          >
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        bind:this={releasesRowEl}
+        onwheel={(e) => handleRowWheel(e, releasesRowEl)}
+        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+      >
+        {#each newReleases as alb (alb.id)}
+          <div
+            role="button"
+            tabindex="0"
+            onclick={() => tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name })}
+            onkeydown={(e) =>
+              e.key === "Enter" && tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name })}
+            class="group flex w-40 shrink-0 cursor-pointer flex-col overflow-hidden rounded-2xl bg-white/[0.035] p-3 text-left ring-1 ring-white/[0.05] transition-all duration-150 hover:bg-white/[0.075] hover:ring-white/[0.11] sm:w-44"
+          >
+            <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
+              {#if alb.imageUrl}
+                <img
+                  src={cachedCoverUrl(alb.imageUrl)}
+                  alt={alb.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+              {:else}
+                <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <Icon name="disc" size={24} />
+                </div>
+              {/if}
+              <button
+                type="button"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  void spotifyStore.playContext(alb.uri, false);
+                }}
+                class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-[#5eead4]"
+                title="Albümü Oynat"
+                aria-label={`${alb.name} oynat`}
+              >
+                <Icon name="play" size={14} />
+              </button>
+            </div>
+            <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">{alb.name}</div>
+            <div class="mt-0.5 w-full min-w-0 truncate text-[11.5px] text-[#7d828e]">
+              {alb.artists.join(", ")}{alb.releaseDate ? ` • ${alb.releaseDate.slice(0, 4)}` : ""}
+            </div>
+          </div>
         {/each}
       </div>
     </section>
