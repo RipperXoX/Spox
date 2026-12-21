@@ -114,33 +114,39 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Show top & bottom controls only when pointer is over the app; hide on mouseleave or 2.6s idle.
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function wakeChrome() {
+    chromeIdle = false;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!isSeeking) chromeIdle = true;
+    }, 2400);
+  }
+
+  function hideChrome() {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (!isSeeking) chromeIdle = true;
+  }
+
+  // Show top & bottom controls only when pointer is over the app; hide immediately on mouse leave or 2.4s idle.
   $effect(() => {
     if (!open) return;
-    let idleTimer: ReturnType<typeof setTimeout> | null = null;
-    const wakeChrome = () => {
-      if (chromeIdle) chromeIdle = false;
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (!isSeeking) chromeIdle = true;
-      }, 2600);
+    untrack(() => wakeChrome());
+    const onDocMouseOut = (e: MouseEvent) => {
+      if (!e.relatedTarget) hideChrome();
     };
-    const hideChrome = () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      if (!isSeeking) chromeIdle = true;
-    };
-    wakeChrome();
-    window.addEventListener("pointermove", wakeChrome, { passive: true });
-    window.addEventListener("pointerdown", wakeChrome, { passive: true });
-    document.documentElement.addEventListener("pointerenter", wakeChrome, { passive: true });
-    document.documentElement.addEventListener("mouseleave", hideChrome, { passive: true });
+    document.addEventListener("mouseout", onDocMouseOut);
     window.addEventListener("blur", hideChrome);
     return () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      window.removeEventListener("pointermove", wakeChrome);
-      window.removeEventListener("pointerdown", wakeChrome);
-      document.documentElement.removeEventListener("pointerenter", wakeChrome);
-      document.documentElement.removeEventListener("mouseleave", hideChrome);
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      document.removeEventListener("mouseout", onDocMouseOut);
       window.removeEventListener("blur", hideChrome);
     };
   });
@@ -210,6 +216,10 @@
   <div
     data-tauri-drag-region
     onmousedown={handleWindowDragMouseDown}
+    onpointerenter={wakeChrome}
+    onpointermove={wakeChrome}
+    onpointerleave={hideChrome}
+    onmouseleave={hideChrome}
     class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between gap-4 overflow-hidden bg-[#0d0e11] p-5 text-[#eceef2] outline-none sm:p-8 lg:p-10"
     role="dialog"
     tabindex="-1"
