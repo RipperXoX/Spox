@@ -100,16 +100,22 @@
     aria-modal="true"
     aria-label="Tam Ekran Oynatıcı"
   >
-    <!-- Top bar -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-[#989da8] uppercase">
+    <!-- Top bar (draggable window region so user can move Spox freely in F11 mode) -->
+    <div
+      data-tauri-drag-region
+      class="flex cursor-grab items-center justify-between select-none active:cursor-grabbing"
+    >
+      <div
+        data-tauri-drag-region
+        class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-[#989da8] uppercase"
+      >
         <span class="h-2 w-2 rounded-full bg-[#38d9e8]"></span>
-        <span>Spox • Şimdi Çalıyor</span>
+        <span data-tauri-drag-region>Spox • Şimdi Çalıyor</span>
       </div>
       <button
         type="button"
         onclick={onClose}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
+        class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
         title="Tam ekrandan çık (Esc)"
       >
         <Icon name="close" size={14} />

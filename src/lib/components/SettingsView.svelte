@@ -78,6 +78,7 @@
   let audioOutputDevices = $state<string[]>([]);
   let selectedAudioOutput = $state<string>("");
   let audioOutputBusy = $state(false);
+  let audioOutputMenuOpen = $state(false);
 
   async function handleSelectAudioOutput(nextVal: string) {
     if (audioOutputBusy) return;
@@ -893,17 +894,64 @@
                 Windows varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
               </div>
             </div>
-            <select
-              value={selectedAudioOutput}
-              disabled={audioOutputBusy}
-              onchange={(e) => void handleSelectAudioOutput((e.currentTarget as HTMLSelectElement).value)}
-              class="max-w-60 rounded-xl bg-[#111214] px-3 py-1.5 text-xs text-[#eceef2] outline-none ring-1 ring-white/[0.08] focus:ring-[#38d9e8]/50 disabled:opacity-50"
-            >
-              <option value="">Sistem Varsayılanı</option>
-              {#each audioOutputDevices as dev (dev)}
-                <option value={dev}>{dev}</option>
-              {/each}
-            </select>
+            <div class="relative">
+              <button
+                type="button"
+                disabled={audioOutputBusy}
+                onclick={() => (audioOutputMenuOpen = !audioOutputMenuOpen)}
+                class="inline-flex max-w-64 items-center gap-2 rounded-xl bg-[#111214] px-3 py-1.5 text-xs text-[#eceef2] ring-1 ring-white/[0.08] transition-colors hover:bg-white/[0.06] hover:ring-white/[0.15] disabled:opacity-50"
+              >
+                <Icon name="volume" size={13} class="shrink-0 text-[#5eead4]" />
+                <span class="truncate">{selectedAudioOutput || "Sistem Varsayılanı"}</span>
+                <Icon name="chevron-down" size={12} class="shrink-0 text-[#7c818d]" />
+              </button>
+
+              {#if audioOutputMenuOpen}
+                <div
+                  class="fixed inset-0 z-40"
+                  role="presentation"
+                  onclick={() => (audioOutputMenuOpen = false)}
+                ></div>
+                <div
+                  class="no-scrollbar absolute top-10 right-0 z-50 max-h-60 w-72 overflow-y-auto rounded-2xl bg-[#1e2026] p-1.5 text-xs shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
+                  role="menu"
+                >
+                  <button
+                    type="button"
+                    onclick={() => {
+                      audioOutputMenuOpen = false;
+                      void handleSelectAudioOutput("");
+                    }}
+                    class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07] {!selectedAudioOutput
+                      ? 'bg-[#38d9e8]/12 font-medium text-[#5eead4]'
+                      : 'text-[#d8dce3]'}"
+                  >
+                    <span class="truncate">Sistem Varsayılanı</span>
+                    {#if !selectedAudioOutput}
+                      <Icon name="check" size={13} class="shrink-0 text-[#5eead4]" />
+                    {/if}
+                  </button>
+                  {#each audioOutputDevices as dev (dev)}
+                    {@const active = selectedAudioOutput === dev}
+                    <button
+                      type="button"
+                      onclick={() => {
+                        audioOutputMenuOpen = false;
+                        void handleSelectAudioOutput(dev);
+                      }}
+                      class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07] {active
+                        ? 'bg-[#38d9e8]/12 font-medium text-[#5eead4]'
+                        : 'text-[#d8dce3]'}"
+                    >
+                      <span class="truncate">{dev}</span>
+                      {#if active}
+                        <Icon name="check" size={13} class="shrink-0 text-[#5eead4]" />
+                      {/if}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
