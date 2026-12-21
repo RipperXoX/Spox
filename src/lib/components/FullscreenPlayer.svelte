@@ -19,6 +19,8 @@
   let isSeeking = $state(false);
   let seekDraftMs = $state(0);
   let showLyrics = $state(true);
+  let ecoLyricsOverride = $state(false);
+  let showCover = $state(true);
   let chromeIdle = $state(false);
   let lastScrolledIdx = -1;
 
@@ -27,7 +29,21 @@
   const progressMs = $derived(isSeeking ? seekDraftMs : (spotifyStore.playback?.progressMs ?? 0));
   const durationMs = $derived(track?.durationMs ?? 0);
   const liked = $derived(track ? spotifyStore.isTrackLiked(track.id) : false);
-  const lyricsEnabled = $derived(showLyrics && !(appState.ecoMode && appState.ecoMinimalPanels));
+  const lyricsEnabled = $derived(
+    showLyrics && (!(appState.ecoMode && appState.ecoMinimalPanels) || ecoLyricsOverride)
+  );
+
+  function toggleLyrics() {
+    if (lyricsEnabled) {
+      showLyrics = false;
+      ecoLyricsOverride = false;
+    } else {
+      showLyrics = true;
+      if (appState.ecoMode && appState.ecoMinimalPanels) {
+        ecoLyricsOverride = true;
+      }
+    }
+  }
 
   const bgStyle = $derived.by(() => {
     if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
@@ -64,13 +80,20 @@
         lyrics = null;
         lastTrackUri = null;
         lineEls = [];
+        ecoLyricsOverride = false;
         chromeIdle = false;
         lastScrolledIdx = -1;
       });
     }
   });
 
-  // Keyboard shortcuts while F11 is open (Esc, Space, L for lyrics, Left/Right seek ±5s).
+  $effect(() => {
+    if (!appState.ecoMode) {
+      ecoLyricsOverride = false;
+    }
+  });
+
+  // Keyboard shortcuts while F11 is open (Esc, L for lyrics, C for cover, Left/Right seek ±5s).
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -79,7 +102,10 @@
         onClose();
       } else if (e.key === "l" || e.key === "L") {
         e.preventDefault();
-        showLyrics = !showLyrics;
+        toggleLyrics();
+      } else if (e.key === "c" || e.key === "C") {
+        e.preventDefault();
+        showCover = !showCover;
       } else if (e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         void spotifyStore.seekTo(Math.max(0, (spotifyStore.playback?.progressMs ?? 0) - 5000));
@@ -181,7 +207,7 @@
   <div
     data-tauri-drag-region
     onmousedown={handleWindowDragMouseDown}
-    class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between bg-[#0d0e11] p-8 text-[#eceef2] outline-none sm:p-12"
+    class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between gap-4 overflow-hidden bg-[#0d0e11] p-5 text-[#eceef2] outline-none sm:p-8 lg:p-10"
     style={bgStyle}
     role="dialog"
     tabindex="-1"
@@ -193,7 +219,7 @@
       data-tauri-drag-region
       role="presentation"
       ondblclick={handleToggleMaximize}
-      class="flex cursor-grab items-center justify-between select-none transition-opacity duration-300 active:cursor-grabbing {chromeIdle
+      class="relative z-10 flex shrink-0 cursor-grab items-center justify-between select-none transition-opacity duration-300 active:cursor-grabbing {chromeIdle
         ? 'opacity-0'
         : 'opacity-100'}"
     >
@@ -207,7 +233,18 @@
       <div class="flex items-center gap-2">
         <button
           type="button"
-          onclick={() => (showLyrics = !showLyrics)}
+          onclick={() => (showCover = !showCover)}
+          class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {showCover
+            ? 'bg-white/[0.1] text-white'
+            : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+          title="Albüm kapağını göster/gizle (C)"
+        >
+          <Icon name="disc" size={13} />
+          <span>Kapak</span>
+        </button>
+        <button
+          type="button"
+          onclick={toggleLyrics}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {lyricsEnabled
             ? 'bg-white/[0.1] text-white'
             : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
@@ -241,41 +278,47 @@
 
     <!-- Center Stage -->
     <div
-      class="mx-auto grid w-full max-w-5xl min-h-0 flex-1 items-center gap-10 py-8 {lyricsEnabled
+      class="mx-auto grid w-full max-w-5xl min-h-0 flex-1 items-center gap-6 overflow-hidden py-1 sm:gap-10 {lyricsEnabled
         ? 'grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]'
         : 'grid-cols-1 justify-items-center'}"
     >
       <!-- Left (or Centered when lyrics hidden): Big Cover + Track Info -->
       <div
-        class="flex flex-col items-center text-center {lyricsEnabled
+        class="flex min-h-0 flex-col items-center text-center {lyricsEnabled
           ? 'md:items-start md:text-left'
           : ''}"
       >
-        {#if track?.albumImageUrl}
-          <img
-            src={cachedCoverUrl(track.albumImageUrl)}
-            alt={track.albumName}
-            decoding="async"
-            class="h-64 w-64 rounded-3xl object-cover ring-1 ring-white/[0.1] sm:h-76 sm:w-76 {appState.ecoMode
-              ? ''
-              : 'shadow-2xl'}"
-          />
-        {:else}
-          <div class="flex h-64 w-64 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e] sm:h-76 sm:w-76">
-            <Icon name="music" size={48} />
-          </div>
+        {#if showCover}
+          {#if track?.albumImageUrl}
+            <img
+              src={cachedCoverUrl(track.albumImageUrl)}
+              alt={track.albumName}
+              decoding="async"
+              style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
+              class="shrink-0 rounded-3xl object-cover ring-1 ring-white/[0.1] {appState.ecoMode
+                ? ''
+                : 'shadow-2xl'}"
+            />
+          {:else}
+            <div
+              style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
+              class="flex shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
+            >
+              <Icon name="music" size={44} />
+            </div>
+          {/if}
         {/if}
 
         <div
-          class="mt-6 flex w-full max-w-md items-start gap-3 {lyricsEnabled
+          class="flex w-full max-w-md items-start gap-3 {showCover ? 'mt-4 sm:mt-5' : ''} {lyricsEnabled
             ? 'justify-between'
             : 'justify-center'}"
         >
           <div class="min-w-0">
-            <h1 class="truncate text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
               {track?.name ?? "Çalan parça yok"}
             </h1>
-            <p class="mt-1 truncate text-sm text-[#a5aab5]">
+            <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
               {track ? track.artists.join(", ") : "Bir parça seçin"}
             </p>
             {#if track?.albumName}
@@ -300,9 +343,9 @@
 
       <!-- Right: Synced Lyrics (completely unmounted when hidden or paused in Eco Mode) -->
       {#if lyricsEnabled}
-        <div class="spox-f11-lyrics no-scrollbar hidden max-h-[58vh] flex-col overflow-y-auto pr-2 md:flex">
+        <div class="spox-f11-lyrics no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto pr-2 md:flex">
           {#if lyrics && lyrics.synced.length > 0}
-            <div class="space-y-3.5 py-12">
+            <div class="space-y-3 py-8">
               {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
                 <button
                   bind:this={lineEls[i]}
@@ -332,7 +375,7 @@
     </div>
 
     <!-- Bottom Controls -->
-    <div class="mx-auto w-full max-w-3xl space-y-3">
+    <div class="relative z-10 mx-auto w-full max-w-3xl shrink-0 space-y-2.5">
       <div class="flex items-center gap-3 text-xs tabular-nums text-[#989da8]">
         <span class="w-10 text-right">{formatTime(progressMs)}</span>
         <input
