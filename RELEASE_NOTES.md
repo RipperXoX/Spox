@@ -1,8 +1,9 @@
-## Spox v__VERSION__ — Soloist, Kesintisiz Bağlantı ve Yeni Kurulum
+## Spox v__VERSION__ — Soloist, macOS ve Yeni Kurulum
 
 ### Yeni Özellikler
 - **Soloist Ses Motoru:** Spotify'ın kendi küçük oynatıcısı artık Spox'un içinden kullanılabiliyor. Ayarlar'daki **İndir ve kur** düğmesi onu doğrudan Spotify'dan indirir, rehber gerisini adım adım gösterir. Spotify Premium ve sana ait bir API anahtarı gerekir.
-- **Yeni Kurulum Ekranı:** Kurulum, güncelleme ve kaldırma tek sayfalık, koyu ve sade bir pencerede.
+- **İlk macOS Sürümü:** Spox artık Apple Silicon ve Intel Mac'lerde de kurulabiliyor. Bu ilk sürüm olduğu için bir sorun görürsen bize yaz. Soloist yalnızca Apple Silicon Mac'lerde çalışır, Uyumlu (Resmi DRM) motoru macOS'ta yoktur.
+- **Yeni Windows Kurulumu:** Kurulum, güncelleme ve kaldırma tek sayfalık, koyu ve sade bir pencerede.
 - **İndirmeyi Durdurma:** Süren indirmeyi istediğin an durdurabilirsin. Zaten indirilmiş şarkılar yeniden indirilmez, dosyası eksik olanlar işaretlenir.
 - **Adım Adım Client ID Rehberi:** Uyumlu (Resmi DRM) motorunu bağlamak için gereken adımlar uygulamanın içinde.
 

@@ -39,8 +39,6 @@
 
 ## macOS Kurulumu
 
-> macOS paketi henüz yayınlanmadı. Aşağıdaki adımlar ilk macOS sürümüyle birlikte geçerli olacak.
-
 macOS 13.3 veya üzeri gerekir. Aynı paket hem Apple Silicon (M1 ve sonrası) hem Intel Mac'lerde çalışır.
 
 ### Tek komutla (önerilen)
