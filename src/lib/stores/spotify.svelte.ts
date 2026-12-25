@@ -53,6 +53,7 @@ import {
 import { appState } from "./app.svelte";
 import { tabsStore } from "./tabs.svelte";
 import { webSdkEngine } from "../audio/webSdk";
+import { WEB_SDK_SUPPORTED } from "../platform";
 
 export type AudioEngineMode = "native" | "web-sdk";
 
@@ -329,6 +330,10 @@ class SpotifyStore {
     if (webSdkEngine.ready && webSdkEngine.deviceId) {
       this.webSdkReady = true;
       return webSdkEngine.deviceId;
+    }
+    if (!WEB_SDK_SUPPORTED) {
+      this.webSdkError = "Uyumlu (Resmi DRM) mod macOS'ta çalışmaz.";
+      return null;
     }
     this.webSdkBusy = true;
     this.webSdkError = null;
@@ -609,6 +614,12 @@ class SpotifyStore {
       this.repeatMode = payload.status.repeatMode;
       if (!inVolGuard && this.audioEngineMode === "native" && payload.eventType === "volume_changed") {
         this.syncVolumeState(payload.status.volumePercent);
+      }
+
+      if (payload.eventType === "audio_key_blocked" && !WEB_SDK_SUPPORTED) {
+        this.errorMessage =
+          "Spotify bu hesapta yerel motora ses anahtarı vermedi. Uyumlu (Resmi DRM) mod macOS'ta çalışmadığı için parça çalınamıyor.";
+        return;
       }
 
       // Automatic seamless fallback to Official Spotify Web Playback SDK when Spotify's servers

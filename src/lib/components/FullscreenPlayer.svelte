@@ -4,6 +4,7 @@
   import { cachedCoverUrl, getLyrics, isTauriRuntime, type LyricsResult } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { FULLSCREEN_KEY, IS_MAC } from "../platform";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -200,7 +201,8 @@
 
   function handleToggleMaximize(e: MouseEvent) {
     const target = e.target as HTMLElement | null;
-    if (target?.closest("button, input, a") || !isTauriRuntime()) return;
+    // On macOS, Tauri's drag region already answers the double-click.
+    if (target?.closest("button, input, a") || !isTauriRuntime() || IS_MAC) return;
     void getCurrentWindow().toggleMaximize();
   }
 
@@ -237,7 +239,9 @@
     >
       <div
         data-tauri-drag-region
-        class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-[#989da8] uppercase"
+        class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-[#989da8] uppercase {IS_MAC
+          ? 'pl-16'
+          : ''}"
       >
         <span class="h-2 w-2 rounded-full bg-[#38d9e8]"></span>
         <span data-tauri-drag-region>Spox • Şimdi Çalıyor</span>
@@ -280,7 +284,7 @@
           type="button"
           onclick={onClose}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
-          title="Tam ekrandan çık (Esc / F11)"
+          title={`Tam ekrandan çık (Esc / ${FULLSCREEN_KEY})`}
         >
           <Icon name="close" size={14} />
           <span>Kapat (Esc)</span>

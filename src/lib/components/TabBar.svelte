@@ -13,6 +13,7 @@
     type ProfilePerson,
     type TrackItem,
   } from "../ipc/commands";
+  import { IS_MAC } from "../platform";
   import Icon from "./Icon.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import NotificationsPopover from "./NotificationsPopover.svelte";
@@ -117,6 +118,9 @@
         e.preventDefault();
         searchInputEl?.focus();
         searchInputEl?.select();
+      } else if (IS_MAC && isTyping) {
+        // ⌥ with an arrow key moves the text cursor by a word here.
+        return;
       } else if (e.altKey && e.key === "ArrowLeft") {
         e.preventDefault();
         tabsStore.goBack();
@@ -334,7 +338,8 @@
   }
 
   async function toggleMaximizeWin() {
-    if (isTauriRuntime()) {
+    // On macOS, Tauri's drag region already answers the double-click. Two toggles would cancel out.
+    if (isTauriRuntime() && !IS_MAC) {
       const win = getCurrentWindow();
       await win.toggleMaximize();
       isMaximized = await win.isMaximized();
@@ -346,7 +351,10 @@
   }
 </script>
 
-<header class="relative z-30 flex h-12 shrink-0 items-center bg-[#111214] pl-3">
+<!-- On macOS the system draws its own window buttons over the left end of this bar. -->
+<header
+  class="relative z-30 flex h-12 shrink-0 items-center bg-[#111214] {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
+>
   <!-- Left: Brand + Back/Forward history -->
   <div class="flex shrink-0 items-center gap-2">
     <button
@@ -370,7 +378,7 @@
           onclick={() => tabsStore.goBack()}
           disabled={!tabsStore.canGoBack}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
-          title="Geri (Alt+←)"
+          title={IS_MAC ? "Geri (⌥+←)" : "Geri (Alt+←)"}
           aria-label="Geri"
         >
           <Icon name="chevron-left" size={15} />
@@ -380,7 +388,7 @@
           onclick={() => tabsStore.goForward()}
           disabled={!tabsStore.canGoForward}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
-          title="İleri (Alt+→)"
+          title={IS_MAC ? "İleri (⌥+→)" : "İleri (Alt+→)"}
           aria-label="İleri"
         >
           <Icon name="chevron-right" size={15} />
@@ -731,7 +739,7 @@
   </div>
 
   <!-- Integrated native window controls -->
-  <div class="flex h-full shrink-0 items-stretch border-l border-white/[0.05]">
+  <div class="{IS_MAC ? 'hidden' : 'flex'} h-full shrink-0 items-stretch border-l border-white/[0.05]">
     <button
       type="button"
       onclick={minimizeWin}

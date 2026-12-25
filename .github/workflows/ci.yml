@@ -5,6 +5,8 @@ on:
     branches: ["main", "dev"]
   pull_request:
     branches: ["main", "dev"]
+  # Started by hand, this also builds a .dmg to try on a Mac. Nothing is released.
+  workflow_dispatch:
 
 jobs:
   frontend:
@@ -42,3 +44,57 @@ jobs:
       - name: Cargo Clippy
         working-directory: src-tauri
         run: cargo clippy -- -D warnings
+
+  rust-macos:
+    name: Rust Check & Clippy (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - name: Ensure frontendDist exists for Tauri context
+        run: mkdir -p dist
+      - name: Cargo Check
+        working-directory: src-tauri
+        run: cargo check
+      - name: Cargo Clippy
+        working-directory: src-tauri
+        run: cargo clippy -- -D warnings
+
+  macos-test-app:
+    name: macOS Test App (.dmg)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - run: pnpm install
+      - name: Build without updater files, which need the signing key
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg \
+            --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Check the bundle
+        working-directory: src-tauri/target/universal-apple-darwin/release/bundle/macos
+        run: |
+          lipo -archs Spox.app/Contents/MacOS/spox
+          codesign --verify --deep --strict --verbose=2 Spox.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spox-macos-test
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

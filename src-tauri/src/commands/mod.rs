@@ -2674,6 +2674,12 @@ fn scan_dir_audio(
         let path_str = path.to_string_lossy().to_string();
         let encoded = URL_SAFE_NO_PAD.encode(path_str.as_bytes());
         let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        // WebView2 serves custom schemes as `http://<scheme>.localhost`, WebKit as they are.
+        let origin = if cfg!(windows) {
+            "http://spox-local.localhost"
+        } else {
+            "spox-local://localhost"
+        };
         out.push(LocalMusicFile {
             id: encoded.clone(),
             path: path_str,
@@ -2681,7 +2687,7 @@ fn scan_dir_audio(
             artist,
             ext: ext.to_uppercase(),
             size_bytes,
-            url: format!("http://spox-local.localhost/{encoded}"),
+            url: format!("{origin}/{encoded}"),
         });
     }
 }
