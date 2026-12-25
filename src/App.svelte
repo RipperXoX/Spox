@@ -23,6 +23,7 @@
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import { FULLSCREEN_KEY, IS_MAC, MOD_KEY } from "./lib/platform";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
@@ -611,7 +612,7 @@
     window.addEventListener("offline", onOffline);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F11") {
+      if (e.key === "F11" || (IS_MAC && e.metaKey && e.shiftKey && e.key.toLowerCase() === "f")) {
         e.preventDefault();
         fullscreenPlayerOpen = !fullscreenPlayerOpen;
         return;
@@ -2265,7 +2266,7 @@
           class="relative flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 hover:bg-white/[0.07] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.shuffle
             ? 'text-[#38d9e8]'
             : 'text-[#848996] hover:text-[#eceef2]'}"
-          title="Karıştır (Ctrl+S)"
+          title={`Karıştır (${MOD_KEY}+S)`}
           aria-label="Karıştır"
         >
           <Icon name="shuffle" size={14} />
@@ -2292,7 +2293,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
-          title="Önceki parça (Ctrl+Sol)"
+          title={`Önceki parça (${MOD_KEY}+Sol)`}
           aria-label="Önceki parça"
         >
           <Icon name="prev" size={15} />
@@ -2314,7 +2315,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
-          title="Sonraki parça (Ctrl+Sağ)"
+          title={`Sonraki parça (${MOD_KEY}+Sağ)`}
           aria-label="Sonraki parça"
         >
           <Icon name="next" size={15} />
@@ -2350,7 +2351,7 @@
             ? "Tek parça tekrarı"
             : spotifyStore.repeatMode === "context"
               ? "Liste tekrarı"
-              : "Tekrarla (Ctrl+Shift+R)"}
+              : `Tekrarla (${MOD_KEY}+Shift+R)`}
           aria-label="Tekrarla"
         >
           <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={14} />
@@ -2540,7 +2541,7 @@
         type="button"
         onclick={() => (fullscreenPlayerOpen = true)}
         class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
-        title="Tam Ekran Oynatıcı (F11)"
+        title={`Tam Ekran Oynatıcı (${FULLSCREEN_KEY})`}
         aria-label="Tam Ekran Oynatıcı"
       >
         <Icon name="maximize" size={14} />

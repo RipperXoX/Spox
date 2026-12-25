@@ -23,3 +23,7 @@
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).
 - **Alternatif:** `Spox___VERSION___x64_en-US.msi`
+
+### macOS Kurulumu (13.3 ve üzeri, Apple Silicon ve Intel)
+- **Önerilen:** Terminal'e şunu yapıştırın: `curl -fsSL https://raw.githubusercontent.com/RipperXoX/Spox/main/scripts/install-macos.sh | bash`
+- **Alternatif:** `Spox___VERSION___universal.dmg`. İlk açılışta **Sistem Ayarları > Gizlilik ve Güvenlik > Yine de Aç** adımı gerekir.

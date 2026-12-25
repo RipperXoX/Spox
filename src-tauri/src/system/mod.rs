@@ -6,6 +6,8 @@
 //! - Frameless always-on-top Mini Player window
 //! - Customizable global shortcuts
 
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod shortcuts;
 
 use serde::Serialize;
@@ -106,6 +108,13 @@ impl SystemManager {
             let _ = window;
             None
         };
+
+        // The controls belong to the app here, not to a window. Attaching them again would add a
+        // second handler, and every media key would act twice.
+        #[cfg(target_os = "macos")]
+        if self.media_controls.lock().is_ok_and(|guard| guard.is_some()) {
+            return;
+        }
 
         let config = PlatformConfig {
             dbus_name: "dev.ripperxox.spox",
@@ -213,7 +222,10 @@ pub fn is_on_battery() -> bool {
     ok != 0 && status.ac_line_status == 0
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub use macos::{get_autostart_enabled, is_on_battery, set_autostart_enabled};
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn is_on_battery() -> bool {
     false
 }
@@ -547,6 +559,16 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.additional_browser_args(WEBVIEW2_LEAN_ARGS);
     }
 
+    // Same window as in `tauri.macos.conf.json`.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0));
+    }
+
     let win = builder.build()?;
 
     let state = app.state::<crate::commands::AppState>();
@@ -584,6 +606,12 @@ pub fn toggle_mini_player(app: &AppHandle) -> tauri::Result<bool> {
     #[cfg(target_os = "windows")]
     {
         builder = builder.additional_browser_args(WEBVIEW2_LEAN_ARGS);
+    }
+
+    // Lets a click work right away while another app is in front.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.accept_first_mouse(true);
     }
 
     let _win = builder.build()?;
@@ -779,7 +807,12 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn measure_process_tree_bytes() -> (u64, u64, u32) {
+    (macos::core_memory_bytes(), 0, 1)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn measure_process_tree_bytes() -> (u64, u64, u32) {
     (0, 0, 1)
 }
@@ -1054,12 +1087,12 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn get_autostart_enabled() -> bool {
     false
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn set_autostart_enabled(_enabled: bool) -> Result<bool, String> {
     Ok(false)
 }

@@ -1,0 +1,2 @@
+# macOS runs these with bash, which does not accept Windows line endings.
+*.sh text eol=lf

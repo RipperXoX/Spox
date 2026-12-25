@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { IS_WINDOWS } from "../platform";
 
 export type RepeatMode = "off" | "context" | "track";
 
@@ -237,9 +238,6 @@ export interface GlobalShortcutsConfig {
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
-
-const IS_WINDOWS =
-  typeof navigator !== "undefined" && navigator.userAgent.toLowerCase().includes("windows");
 
 /**
  * Routes Spotify cover images through Spox's 250 MB Rust LRU disk cache (`spox-cover://`).
