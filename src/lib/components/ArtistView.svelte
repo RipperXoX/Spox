@@ -121,7 +121,7 @@
     {errorText}
   </div>
 {:else if artist}
-  <div class="min-h-0 flex-1 space-y-7 overflow-y-auto pr-1">
+  <div class="spox-page-scroll min-h-0 flex-1 space-y-7 overflow-y-auto">
     <div class="flex flex-wrap items-end gap-5">
       {#if artist.imageUrl}
         <img

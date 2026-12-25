@@ -35,6 +35,7 @@ interface PersistedSettings {
   theme: ThemeMode;
   accentColor: string;
   ecoMode: boolean;
+  ecoFromBattery?: boolean;
   ecoAutoBattery?: boolean;
   ecoLowerBitrate?: boolean;
   ecoPauseDiscord?: boolean;
@@ -106,11 +107,15 @@ function applyAccentColor(hex: string) {
 }
 
 class AppSettingsStore {
+  /// What is on screen. Eco can show Zen without changing the layout the user chose.
   layout = $state<LayoutProfile>("classic");
+  private chosenLayout: LayoutProfile = "classic";
   playerPosition = $state<PlayerPosition>("bottom");
   theme = $state<ThemeMode>("dark");
   accentColor = $state<string>(DEFAULT_ACCENT_HEX);
   ecoMode = $state(false);
+  /// Eco was turned on by the battery, so the charger turns it off again.
+  private ecoFromBattery = false;
   ecoAutoBattery = $state(true);
   ecoLowerBitrate = $state(true);
   ecoPauseDiscord = $state(false);
@@ -137,9 +142,14 @@ class AppSettingsStore {
   isPlaying = $state(false);
 
   constructor() {
+    this.reloadSaved();
+  }
+
+  /// Also used by the mini player, when the main window has saved something.
+  reloadSaved() {
     const saved = loadSettings();
     if (saved.layout === "classic" || saved.layout === "compact" || saved.layout === "zen") {
-      this.layout = saved.layout;
+      this.layout = this.chosenLayout = saved.layout;
     }
     if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
       this.playerPosition = saved.playerPosition;
@@ -158,6 +168,7 @@ class AppSettingsStore {
     }
     if (typeof saved.ecoMode === "boolean") {
       this.ecoMode = saved.ecoMode;
+      this.ecoFromBattery = saved.ecoFromBattery === true;
     }
     if (typeof saved.ecoAutoBattery === "boolean") {
       this.ecoAutoBattery = saved.ecoAutoBattery;
@@ -228,11 +239,12 @@ class AppSettingsStore {
     if (typeof localStorage === "undefined") return;
     try {
       const data: PersistedSettings = {
-        layout: this.layout,
+        layout: this.chosenLayout,
         playerPosition: this.playerPosition,
         theme: this.theme,
         accentColor: this.accentColor,
         ecoMode: this.ecoMode,
+        ecoFromBattery: this.ecoFromBattery,
         ecoAutoBattery: this.ecoAutoBattery,
         ecoLowerBitrate: this.ecoLowerBitrate,
         ecoPauseDiscord: this.ecoPauseDiscord,
@@ -301,8 +313,12 @@ class AppSettingsStore {
   }
 
   setLayout(profile: LayoutProfile) {
-    this.layout = profile;
+    this.layout = this.chosenLayout = profile;
     this.persist();
+  }
+
+  setEcoZen(on: boolean) {
+    this.layout = on ? "zen" : this.chosenLayout;
   }
 
   setTheme(mode: ThemeMode, _origin?: { x: number; y: number }) {
@@ -380,6 +396,19 @@ class AppSettingsStore {
 
   toggleEcoMode() {
     this.ecoMode = !this.ecoMode;
+    this.ecoFromBattery = false;
+    this.persist();
+  }
+
+  /// Eco that the user turned on stays on when the charger is connected.
+  applyPowerSource(onBattery: boolean) {
+    if (onBattery && this.ecoAutoBattery && !this.ecoMode) {
+      this.ecoMode = this.ecoFromBattery = true;
+    } else if (!onBattery && this.ecoFromBattery) {
+      this.ecoMode = this.ecoFromBattery = false;
+    } else {
+      return;
+    }
     this.persist();
   }
 

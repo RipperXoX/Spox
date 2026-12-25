@@ -2,8 +2,16 @@
 //! plus zero-rate-limit Spotify SpClient metadata/playlist access and 10-band Biquad EQ.
 
 pub mod eq;
+mod key_retry;
+mod downloads;
+pub mod reconnect;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
+use crate::audio::key_retry::{KeyStep, LoadFailure};
+use crate::audio::reconnect::{
+    resume_point, ConnectionPhase, LoadedSource, PendingTrack, Recovery, ResumePoint,
+};
+use crate::auth::{AuthError, AuthManager};
 use crate::cache::CacheStore;
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -20,6 +28,7 @@ use librespot_core::authentication::Credentials;
 use librespot_core::cache::Cache;
 use librespot_core::config::DeviceType;
 use librespot_core::dealer::protocol::PayloadValue;
+use librespot_core::error::ErrorKind;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_core::{Session, SessionConfig, SpotifyUri};
 use librespot_metadata::audio::{AudioItem, UniqueFields};
@@ -41,12 +50,12 @@ use librespot_protocol::playlist4_external::SelectedListContent;
 use protobuf::{EnumOrUnknown, Message};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
-use tokio::sync::{Mutex, RwLock, Semaphore};
+use tokio::sync::{mpsc, Mutex, RwLock, Semaphore};
 
 pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
@@ -60,6 +69,10 @@ pub enum AudioError {
     MixerInit(String),
     #[error("Spotify Connect yerel oturumu başlatılamadı: {0}")]
     ConnectInit(String),
+    #[error("Spotify oturumu reddetti: {0}")]
+    Rejected(String),
+    #[error("Oturum açılmadı")]
+    SignedOut,
     #[error("Yerel ses motoru şu anda çalışmıyor")]
     NotRunning,
     #[error("Oynatma komutu başarısız: {0}")]
@@ -70,6 +83,7 @@ pub enum AudioError {
 #[serde(rename_all = "camelCase")]
 pub struct LocalEngineStatus {
     pub running: bool,
+    pub connection: ConnectionPhase,
     pub device_name: String,
     pub is_playing: bool,
     pub shuffle: bool,
@@ -86,6 +100,7 @@ impl Default for LocalEngineStatus {
     fn default() -> Self {
         Self {
             running: false,
+            connection: ConnectionPhase::Stopped,
             device_name: LOCAL_DEVICE_NAME.to_string(),
             is_playing: false,
             shuffle: false,
@@ -116,6 +131,8 @@ struct ActiveRuntime {
 
 #[derive(Default)]
 struct PlaybackTracking {
+    /// The volume Spotify knows. A fade differs from it for a while.
+    announced_volume: Option<u16>,
     is_active: bool,
     position_anchor: Option<Instant>,
     active_play_request_id: Option<u64>,
@@ -128,6 +145,13 @@ struct LikedCacheEntry {
 }
 
 const LIKED_MEMORY_TTL_SECS: u64 = 300;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+/// How often a running session is checked for having died or gone silent.
+const SESSION_CHECK_EVERY: Duration = Duration::from_secs(2);
+/// How long a dead session gets to wind down before it is dropped.
+const SESSION_END_GRACE: Duration = Duration::from_secs(3);
+const ECO_KBPS: u16 = 160;
+const USER_NAME_TTL: i64 = 30 * 24 * 60 * 60;
 
 pub struct LocalAudioEngine {
     lifecycle_lock: Mutex<()>,
@@ -137,12 +161,21 @@ pub struct LocalAudioEngine {
     tracking: Arc<RwLock<PlaybackTracking>>,
     eq_state: Arc<SharedEqState>,
     meter: Arc<AudioMeter>,
+    /// The quality the user chose. Downloads are always made in it.
     bitrate: Arc<AtomicU16>,
+    eco_quality: AtomicBool,
+    /// The quality the running engine was started with.
+    running_kbps: AtomicU16,
     http: reqwest::Client,
     cache: Option<Arc<CacheStore>>,
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     local_queue: Arc<RwLock<Vec<TrackItem>>>,
     friend_activity: Arc<RwLock<HashMap<String, FriendActivityItem>>>,
+    recovery: Arc<Recovery>,
+    key_retry: mpsc::UnboundedSender<Duration>,
+    key_retry_due: Mutex<mpsc::UnboundedReceiver<Duration>>,
+    /// Kept for the life of the app, so a reconnect does not leave a ghost "Spox" device behind.
+    device_id: String,
 }
 
 impl Default for LocalAudioEngine {
@@ -163,6 +196,7 @@ impl LocalAudioEngine {
             bitrate_kbps: normalized_kbps,
             ..LocalEngineStatus::default()
         };
+        let (key_retry, key_retry_due) = mpsc::unbounded_channel();
         Self {
             lifecycle_lock: Mutex::new(()),
             generation: Arc::new(AtomicU64::new(0)),
@@ -172,11 +206,17 @@ impl LocalAudioEngine {
             eq_state: Arc::new(SharedEqState::new(initial_eq)),
             meter: Arc::new(AudioMeter::default()),
             bitrate: Arc::new(AtomicU16::new(normalized_kbps)),
+            eco_quality: AtomicBool::new(false),
+            running_kbps: AtomicU16::new(normalized_kbps),
             http,
             cache,
             liked_uris_cache: RwLock::new(None),
             local_queue: Arc::new(RwLock::new(Vec::new())),
             friend_activity: Arc::new(RwLock::new(HashMap::new())),
+            recovery: Arc::new(Recovery::default()),
+            key_retry,
+            key_retry_due: Mutex::new(key_retry_due),
+            device_id: SessionConfig::default().device_id,
         }
     }
 
@@ -187,8 +227,30 @@ impl LocalAudioEngine {
     pub async fn set_bitrate_kbps(&self, kbps: u16) -> u16 {
         let normalized = normalize_bitrate_kbps(kbps);
         self.bitrate.store(normalized, Ordering::Release);
-        self.status.write().await.bitrate_kbps = normalized;
         normalized
+    }
+
+    pub fn set_eco_quality(&self, enabled: bool) {
+        self.eco_quality.store(enabled, Ordering::Release);
+    }
+
+    fn wanted_kbps(&self) -> u16 {
+        playback_kbps(
+            self.get_bitrate_kbps(),
+            self.eco_quality.load(Ordering::Acquire),
+            !downloads::protected_tracks(&audio_files_dir()).is_empty(),
+        )
+    }
+
+    /// Restarts the engine if it runs in another quality than it should.
+    pub async fn apply_quality(&self, auth: &AuthManager, app: &AppHandle) {
+        // A start in progress has already picked its quality, so let it finish first.
+        drop(self.lifecycle_lock.lock().await);
+        if self.is_running().await
+            && self.running_kbps.load(Ordering::Acquire) != self.wanted_kbps()
+        {
+            self.restart_keeping_playback(auth, app).await;
+        }
     }
 
     pub async fn local_queue_snapshot(&self) -> (Option<TrackItem>, Vec<TrackItem>) {
@@ -296,6 +358,16 @@ impl LocalAudioEngine {
         self.runtime.read().await.is_some()
     }
 
+    /// A reconnect or a quality change takes the engine away for a few seconds.
+    pub async fn wait_until_running(&self, limit: Duration) -> bool {
+        let running = async {
+            while !self.is_running().await {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        };
+        tokio::time::timeout(limit, running).await.is_ok()
+    }
+
     /// True only when the local librespot engine is running AND is currently the active Connect device.
     pub async fn is_active_playback(&self) -> bool {
         if self.runtime.read().await.is_none() {
@@ -311,6 +383,9 @@ impl LocalAudioEngine {
 
     /// Marks local playback inactive (e.g. right after transferring playback to a remote Spotify Connect device).
     pub async fn mark_remote_active(&self) {
+        self.recovery.keys().reset();
+        *self.recovery.resume() = None;
+        *self.recovery.source() = None;
         {
             let mut tr = self.tracking.write().await;
             tr.is_active = false;
@@ -327,14 +402,289 @@ impl LocalAudioEngine {
         self.runtime.read().await.as_ref().map(|rt| rt.session.clone())
     }
 
-    pub async fn start(
+    /// Starts the engine if needed and picks up interrupted playback. When it cannot connect, the
+    /// supervisor keeps trying in the background.
+    pub async fn ensure_running(
+        &self,
+        auth: &AuthManager,
+        app: &AppHandle,
+    ) -> Result<LocalEngineStatus, AudioError> {
+        self.connect_only(auth, app).await?;
+        self.resume_pending().await;
+        Ok(self.status().await)
+    }
+
+    /// Like `ensure_running`, but leaves interrupted playback alone.
+    pub async fn connect_only(
+        &self,
+        auth: &AuthManager,
+        app: &AppHandle,
+    ) -> Result<(), AudioError> {
+        if !self.is_running().await {
+            if !self.recovery.is_pending() {
+                self.set_phase(ConnectionPhase::Connecting, Some(app)).await;
+            }
+            if let Err(e) = self.connect(auth, app, false).await {
+                if matches!(e, AudioError::SignedOut) {
+                    self.set_phase(ConnectionPhase::Stopped, Some(app)).await;
+                } else {
+                    self.set_phase(ConnectionPhase::Reconnecting, Some(app)).await;
+                    self.recovery.set_pending(true);
+                    self.recovery.wake();
+                }
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Restarts the engine (e.g. for a new audio setting) and continues where it was.
+    pub async fn restart_keeping_playback(&self, auth: &AuthManager, app: &AppHandle) {
+        let point = self.capture_resume_point().await;
+        let (shuffle, repeat_mode) = {
+            let st = self.status.read().await;
+            (st.shuffle, st.repeat_mode.clone())
+        };
+        self.shutdown().await;
+        {
+            let mut st = self.status.write().await;
+            st.shuffle = shuffle;
+            st.repeat_mode = repeat_mode;
+        }
+        *self.recovery.resume() = point;
+        let _ = self.ensure_running(auth, app).await;
+    }
+
+    async fn connect(
+        &self,
+        auth: &AuthManager,
+        app: &AppHandle,
+        only_if_pending: bool,
+    ) -> Result<(), AudioError> {
+        let token = match auth.get_valid_access_token().await {
+            Ok(token) => token,
+            Err(AuthError::NotAuthenticated) => return Err(AudioError::SignedOut),
+            Err(e) => return Err(AudioError::ConnectInit(e.to_string())),
+        };
+        self.start(&token, Some(app.clone()), only_if_pending)
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn set_phase(&self, phase: ConnectionPhase, app: Option<&AppHandle>) {
+        {
+            let mut st = self.status.write().await;
+            if st.connection == phase {
+                return;
+            }
+            st.connection = phase;
+        }
+        log::warn!("connection: {phase:?}");
+        if let Some(handle) = app {
+            let _ = handle.emit(
+                LOCAL_PLAYER_EVENT_NAME,
+                LocalPlayerPayload {
+                    event_type: "connection_changed".to_string(),
+                    status: self.status().await,
+                },
+            );
+        }
+    }
+
+    /// True while a song waits for the connection to come back.
+    pub fn has_pending_song(&self) -> bool {
+        self.recovery.resume().is_some()
+    }
+
+    /// Remembers the volume for the next session while there is none.
+    pub async fn set_pending_volume(&self, percent: u8) -> bool {
+        if !self.recovery.is_pending() {
+            return false;
+        }
+        self.status.write().await.volume_percent = percent.min(100);
+        true
+    }
+
+    /// Looks for a connection right away instead of waiting for the next scheduled attempt.
+    pub async fn retry_now(&self) {
+        if self.status.read().await.connection == ConnectionPhase::Failed {
+            self.recovery.set_pending(true);
+        }
+        self.recovery.wake();
+    }
+
+    /// Ends a session that is known to be dead, so its replacement starts now.
+    async fn end_session(&self) {
+        if let Some(session) = self.session().await {
+            session.shutdown();
+        }
+    }
+
+    async fn capture_resume_point(&self) -> Option<ResumePoint> {
+        capture_resume_point(&self.status, &self.tracking, &self.recovery).await
+    }
+
+    pub fn forget_pending(&self) {
+        *self.recovery.resume() = None;
+    }
+
+    /// Remembers what to play once the engine is back.
+    pub async fn play_when_connected(&self, point: ResumePoint, shuffle: Option<bool>) {
+        if let Some(shuffle) = shuffle {
+            self.status.write().await.shuffle = shuffle;
+        }
+        *self.recovery.resume() = Some(point);
+    }
+
+    fn set_pending_playing(&self, playing: Option<bool>) -> bool {
+        let mut resume = self.recovery.resume();
+        let Some(point) = resume.as_mut() else {
+            return false;
+        };
+        point.playing = playing.unwrap_or(!point.playing);
+        true
+    }
+
+    /// Plays or pauses the song waiting for the connection or for its key (`None` toggles).
+    /// False when there is none.
+    pub async fn control_pending(self: &Arc<Self>, playing: Option<bool>) -> bool {
+        if !self.set_pending_playing(playing) {
+            return false;
+        }
+        if !self.recovery.resume().as_ref().is_some_and(|song| song.playing) {
+            return true;
+        }
+        if self.is_running().await {
+            let audio = Arc::clone(self);
+            tokio::spawn(async move { audio.resume_pending().await });
+        } else {
+            self.retry_now().await;
+        }
+        true
+    }
+
+    /// Runs for the whole life of the app.
+    pub async fn retry_missing_keys(self: Arc<Self>) {
+        while let Some(delay) = self.key_retry_due.lock().await.recv().await {
+            tokio::time::sleep(delay).await;
+            self.retry_key().await;
+        }
+    }
+
+    /// Tries a song again that got no decryption key.
+    async fn retry_key(&self) {
+        // Not waiting any more once another song plays or the user chose something else.
+        let waiting = self.recovery.keys().take().is_some();
+        if waiting {
+            self.resume_pending().await;
+        }
+    }
+
+    /// Loads the interrupted song on the new session, unless another device took over meanwhile.
+    async fn resume_pending(&self) {
+        if self.recovery.resume().is_none() {
+            return;
+        }
+        let taken_over = self
+            .fetch_spclient_devices()
+            .await
+            .is_ok_and(|devices| devices.iter().any(|d| d.is_active));
+        // Taken only now, so a pause during the check still counts.
+        let Some(point) = self.recovery.resume().take() else {
+            return;
+        };
+        if taken_over {
+            log::warn!("not resuming: another device is playing");
+            return;
+        }
+        log::warn!("resuming: {point:?}");
+        if self.load_resume_point(&point).await.is_err() {
+            self.recovery.resume().get_or_insert(point);
+            return;
+        }
+        let Some(expected) = point.track_uri.clone().filter(|_| point.context_uri.is_some()) else {
+            return;
+        };
+        // A song that is no longer in its context (autoplay, edited playlist) makes librespot
+        // start the context from the top. Load the song on its own then.
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if !self.is_running().await {
+                return;
+            }
+            let loaded = self.status.read().await.current_track_uri.clone();
+            let Some(loaded) = loaded else { continue };
+            if loaded != expected {
+                let single = ResumePoint {
+                    context_uri: None,
+                    uris: vec![expected],
+                    ..point
+                };
+                let _ = self.load_resume_point(&single).await;
+            }
+            return;
+        }
+    }
+
+    async fn load_resume_point(&self, point: &ResumePoint) -> Result<(), AudioError> {
+        let options = {
+            let st = self.status.read().await;
+            ConnectLoadOptions {
+                shuffle: st.shuffle,
+                repeat: st.repeat_mode == "context",
+                repeat_track: st.repeat_mode == "track",
+            }
+        };
+        let options = LoadRequestOptions {
+            start_playing: point.playing,
+            seek_to: point.position_ms,
+            context_options: Some(LoadContextOptions::Options(options)),
+            playing_track: point.track_uri.clone().map(PlayingTrack::Uri),
+        };
+        let request = match &point.context_uri {
+            Some(ctx) => LoadRequest::from_context_uri(ctx.clone(), options),
+            None => LoadRequest::from_tracks(point.uris.clone(), options),
+        };
+        let guard = self.runtime.read().await;
+        let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+        self.note_source(point.context_uri.clone(), point.uris.clone());
+        if let Some(uri) = point.track_uri.clone() {
+            self.recovery.watch().expect(
+                PendingTrack {
+                    uri,
+                    position_ms: point.position_ms,
+                    playing: point.playing,
+                },
+                Instant::now(),
+            );
+        }
+        let _ = rt.spirc.activate();
+        rt.spirc
+            .load(request)
+            .map_err(|e| AudioError::ControlFailed(e.to_string()))
+    }
+
+    fn note_source(&self, context_uri: Option<String>, uris: Vec<String>) {
+        *self.recovery.source() = Some(LoadedSource {
+            context_uri,
+            uris,
+            inactive_since: None,
+        });
+    }
+
+    async fn start(
         &self,
         access_token: &str,
         app_handle: Option<AppHandle>,
+        only_if_pending: bool,
     ) -> Result<LocalEngineStatus, AudioError> {
         let _lifecycle = self.lifecycle_lock.lock().await;
         if self.runtime.read().await.is_some() {
             return Ok(self.status().await);
+        }
+        // Signed out or stopped while this attempt was waiting.
+        if only_if_pending && !self.recovery.is_pending() {
+            return Err(AudioError::NotRunning);
         }
 
         let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -347,7 +697,13 @@ impl LocalAudioEngine {
             .unwrap_or(DEFAULT_AUDIO_CACHE_LIMIT_MB)
             .clamp(256, 10240);
         let cache = build_audio_cache(limit_mb);
-        let session = Session::new(SessionConfig::default(), cache);
+        let session = Session::new(
+            SessionConfig {
+                device_id: self.device_id.clone(),
+                ..SessionConfig::default()
+            },
+            cache,
+        );
 
         let sink_builder = audio_backend::find(None).ok_or(AudioError::BackendUnavailable)?;
         let mixer_builder = mixer::find(None).ok_or_else(|| {
@@ -367,7 +723,9 @@ impl LocalAudioEngine {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
 
-        let selected_kbps = self.bitrate.load(Ordering::Acquire);
+        let selected_kbps = self.wanted_kbps();
+        self.running_kbps.store(selected_kbps, Ordering::Release);
+        self.status.write().await.bitrate_kbps = selected_kbps;
         let player_config = PlayerConfig {
             bitrate: match selected_kbps {
                 96 => Bitrate::Bitrate96,
@@ -414,19 +772,30 @@ impl LocalAudioEngine {
         };
 
         let credentials = Credentials::with_access_token(access_token);
-        let (spirc, spirc_task) = Spirc::new(
-            connect_config,
-            session.clone(),
-            credentials,
-            player,
-            mixer,
-        )
-        .await
-        .map_err(|e| AudioError::ConnectInit(e.to_string()))?;
+        let connecting = Spirc::new(connect_config, session.clone(), credentials, player, mixer);
+        let (spirc, spirc_task) = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
+            Ok(Ok(connected)) => connected,
+            Ok(Err(e)) => {
+                session.shutdown();
+                return Err(match e.kind {
+                    ErrorKind::PermissionDenied | ErrorKind::Unauthenticated => {
+                        AudioError::Rejected(e.to_string())
+                    }
+                    _ => AudioError::ConnectInit(e.to_string()),
+                });
+            }
+            Err(_) => {
+                session.shutdown();
+                return Err(AudioError::ConnectInit("zaman aşımı".to_string()));
+            }
+        };
 
+        log::warn!("connection: Connected");
+        *self.recovery.watch() = Default::default();
         {
             let mut st = self.status.write().await;
             st.running = true;
+            st.connection = ConnectionPhase::Connected;
             st.last_error = None;
         }
         {
@@ -473,22 +842,90 @@ impl LocalAudioEngine {
             });
         }
 
+        let session_for_events = session.clone();
+        let session_for_spirc = session.clone();
         *self.runtime.write().await = Some(ActiveRuntime {
             generation: my_gen,
             spirc,
             session,
             mixer: mixer_handle,
         });
+        self.recovery.set_pending(false);
 
         let gen_for_events = Arc::clone(&self.generation);
         let status_for_events = Arc::clone(&self.status);
         let tracking_for_events = Arc::clone(&self.tracking);
         let cache_for_events = self.cache.clone();
         let app_for_events = app_handle.clone();
+        let recovery_for_events = Arc::clone(&self.recovery);
+        let runtime_for_events = Arc::clone(&self.runtime);
+        let key_retry = self.key_retry.clone();
         tokio::spawn(async move {
             while let Some(event) = event_channel.recv().await {
                 if gen_for_events.load(Ordering::Acquire) != my_gen {
                     break;
+                }
+                // A song that fails because its session died is loaded again on the next one.
+                if session_for_events.is_invalid()
+                    && matches!(
+                        event,
+                        PlayerEvent::Unavailable { .. } | PlayerEvent::Stopped { .. }
+                    )
+                {
+                    continue;
+                }
+                let key_failure = key_failure(&recovery_for_events, &event);
+                watch_player_event(&recovery_for_events, &event);
+                if let Some((song, failure)) = key_failure {
+                    let step = recovery_for_events.keys().failed(song);
+                    log::warn!("no key ({failure:?}): {step:?}");
+                    let kind = match step {
+                        KeyStep::RetryAfter(delay) => {
+                            *recovery_for_events.resume() = recovery_for_events.keys().waiting();
+                            let _ = key_retry.send(delay);
+                            "key_retry"
+                        }
+                        KeyStep::StopSkipping(song) => {
+                            recovery_for_events.resume().get_or_insert(song);
+                            stop_skipping(&runtime_for_events).await;
+                            "key_retry"
+                        }
+                        KeyStep::GiveUp(mut song) => {
+                            song.playing = false;
+                            status_for_events.write().await.current_track_uri =
+                                song.track_uri.clone();
+                            *recovery_for_events.resume() = Some(song);
+                            stop_skipping(&runtime_for_events).await;
+                            if failure == LoadFailure::KeyRefused {
+                                "audio_key_blocked"
+                            } else {
+                                "unavailable"
+                            }
+                        }
+                    };
+                    *tracking_for_events.write().await = PlaybackTracking::default();
+                    let snapshot = {
+                        let mut st = status_for_events.write().await;
+                        st.is_playing = false;
+                        st.last_error = Some(failure.message().to_string());
+                        st.clone()
+                    };
+                    if let Some(handle) = app_for_events.as_ref() {
+                        let _ = handle.emit(
+                            LOCAL_PLAYER_EVENT_NAME,
+                            LocalPlayerPayload {
+                                event_type: kind.to_string(),
+                                status: snapshot,
+                            },
+                        );
+                    }
+                    continue;
+                }
+                // The song waiting for its key stays on screen.
+                if matches!(event, PlayerEvent::Stopped { .. })
+                    && recovery_for_events.resume().is_some()
+                {
+                    continue;
                 }
                 let event_type = apply_player_event(
                     &status_for_events,
@@ -518,17 +955,51 @@ impl LocalAudioEngine {
         let status_for_spirc = Arc::clone(&self.status);
         let tracking_for_spirc = Arc::clone(&self.tracking);
         let app_for_spirc = app_handle.clone();
+        let recovery_for_spirc = Arc::clone(&self.recovery);
         tokio::spawn(async move {
-            spirc_task.await;
-            if gen_for_spirc.load(Ordering::Acquire) != my_gen {
+            let mut spirc_task = Box::pin(spirc_task);
+            loop {
+                tokio::select! {
+                    () = &mut spirc_task => break,
+                    () = tokio::time::sleep(SESSION_CHECK_EVERY) => {}
+                }
+                if !session_for_spirc.is_invalid() {
+                    if !recovery_for_spirc.take_stall(Instant::now()) {
+                        continue;
+                    }
+                    log::warn!("playback stalled; replacing the session");
+                    session_for_spirc.shutdown();
+                }
+                // Spirc can hang on a request over the dead connection.
+                let _ = tokio::time::timeout(SESSION_END_GRACE, &mut spirc_task).await;
+                break;
+            }
+            let ended_unexpectedly = gen_for_spirc.load(Ordering::Acquire) == my_gen;
+            let resume = if ended_unexpectedly {
+                capture_resume_point(&status_for_spirc, &tracking_for_spirc, &recovery_for_spirc)
+                    .await
+            } else {
+                None
+            };
+            // Dropping the player joins its thread, which must not block the runtime.
+            tokio::task::spawn_blocking(move || drop(spirc_task));
+            if !ended_unexpectedly {
                 return;
             }
+            log::warn!("connection lost; to resume: {resume:?}");
             {
                 let mut rt_guard = runtime_for_spirc.write().await;
-                if rt_guard.as_ref().is_some_and(|rt| rt.generation == my_gen) {
-                    rt_guard.take();
+                // Checked again under the lock: a shutdown may have come in between.
+                if !rt_guard.as_ref().is_some_and(|rt| rt.generation == my_gen) {
+                    return;
                 }
+                rt_guard.take();
+                if let Some(point) = resume {
+                    *recovery_for_spirc.resume() = Some(point);
+                }
+                recovery_for_spirc.set_pending(true);
             }
+            session_for_spirc.shutdown();
             {
                 let mut tr = tracking_for_spirc.write().await;
                 *tr = PlaybackTracking::default();
@@ -536,15 +1007,15 @@ impl LocalAudioEngine {
             let snapshot = {
                 let mut st = status_for_spirc.write().await;
                 st.running = false;
+                st.connection = ConnectionPhase::Reconnecting;
                 st.is_playing = false;
-                st.clone()
-            };
-            {
-                let mut st = status_for_spirc.write().await;
+                let snapshot = st.clone();
                 st.current_track = None;
                 st.current_track_uri = None;
                 st.position_ms = 0;
-            }
+                snapshot
+            };
+            recovery_for_spirc.wake();
             if let Some(handle) = app_for_spirc {
                 let _ = handle.emit(
                     LOCAL_PLAYER_EVENT_NAME,
@@ -587,7 +1058,9 @@ impl LocalAudioEngine {
         context_uri: Option<&str>,
         track_uri: Option<&str>,
         shuffle: Option<bool>,
+        position_ms: Option<u32>,
     ) -> Result<(), AudioError> {
+        let seek_to = position_ms.unwrap_or(0);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
 
@@ -598,6 +1071,7 @@ impl LocalAudioEngine {
             })
         });
 
+        let mut track_list = Vec::new();
         let request = match (context_uri, track_uri) {
             (Some(ctx), Some(track)) => {
                 self.local_queue.write().await.clear();
@@ -605,9 +1079,9 @@ impl LocalAudioEngine {
                     ctx.to_string(),
                     LoadRequestOptions {
                         start_playing: true,
+                        seek_to,
                         context_options,
                         playing_track: Some(PlayingTrack::Uri(track.to_string())),
-                        ..LoadRequestOptions::default()
                     },
                 )
             }
@@ -640,11 +1114,13 @@ impl LocalAudioEngine {
                     }
                 }
                 *self.local_queue.write().await = radio_tracks;
+                track_list = uris.clone();
 
                 LoadRequest::from_tracks(
                     uris,
                     LoadRequestOptions {
                         start_playing: true,
+                        seek_to,
                         ..LoadRequestOptions::default()
                     },
                 )
@@ -658,10 +1134,18 @@ impl LocalAudioEngine {
         };
 
         // Avoid redundant `Activate` when Spirc is already active (prevents log spam).
+        let still_active = self
+            .recovery
+            .source()
+            .as_ref()
+            .is_none_or(|source| source.inactive_since.is_none());
+        self.recovery.keys().reset();
+        *self.recovery.resume() = None;
         let already_active = {
             let st = self.status.read().await;
-            st.is_playing || st.current_track_uri.is_some()
+            still_active && (st.is_playing || st.current_track_uri.is_some())
         };
+        self.note_source(context_uri.map(str::to_string), track_list);
         if !already_active {
             let _ = rt.spirc.activate();
         }
@@ -744,11 +1228,27 @@ impl LocalAudioEngine {
             st.volume_percent = clamped;
             st.is_playing || st.current_track_uri.is_some()
         };
-        // Only send Spirc volume update when active so idle `Not Active` warnings don't fire.
+        // Only send Spirc volume update when active so idle `Not Active` warnings don't fire. Each
+        // one costs two requests, and too many of them make Spotify refuse the song changes as well.
         if is_active {
-            let _ = rt.spirc.set_volume(raw_vol);
+            let known = self.tracking.write().await.announced_volume.replace(raw_vol);
+            if known != Some(raw_vol) {
+                let _ = rt.spirc.set_volume(raw_vol);
+            }
         }
         Ok(())
+    }
+
+    /// Changes what is heard here without telling Spotify. For a volume that only passes by.
+    pub async fn fade_volume(&self, percent: u8) {
+        if !self.is_active_playback().await {
+            return;
+        }
+        let percent = percent.min(100);
+        if let Some(rt) = self.runtime.read().await.as_ref() {
+            rt.mixer.set_volume(percent_to_u16(percent));
+            self.status.write().await.volume_percent = percent;
+        }
     }
 
     pub async fn set_shuffle(&self, enabled: bool) -> Result<(), AudioError> {
@@ -793,17 +1293,125 @@ impl LocalAudioEngine {
 
     /// Pre-caches Spotify's encrypted audio file for `track_uri` into librespot's local SSD cache
     /// so subsequent plays require zero streaming bandwidth and much lower CPU/battery draw.
-    pub async fn precache_track_audio(&self, track_uri: &str) -> Result<u64, String> {
+    /// Stops early when `stop` changes.
+    pub async fn precache_track_audio(
+        &self,
+        track_uri: &str,
+        stop: tokio::sync::watch::Receiver<u64>,
+    ) -> Result<u64, String> {
         use librespot_audio::AudioFile;
-        use librespot_metadata::audio::AudioFileFormat;
         use std::io::Read;
+
+        /// librespot allows 300 requests in 30 seconds, and the playing song needs some of them.
+        const CHUNK_BYTES: usize = 1024 * 1024;
+        /// librespot gives up waiting after 8 seconds, which is too short on a slow connection.
+        const MAX_WAITS: u32 = 3;
 
         let session = self
             .session()
             .await
             .ok_or_else(|| "Yerel ses motoru (librespot) aktif değil".to_string())?;
+        let file_id = self.audio_file_id(&session, track_uri).await?;
+        let track_id = track_uri.rsplit(':').next().unwrap_or(track_uri);
+
+        // Check if already present in librespot's encrypted cache on disk.
+        let cached_path = session
+            .cache()
+            .and_then(|cache| cache.file_path(file_id))
+            .ok_or_else(|| "Ses önbelleği kullanılamıyor".to_string())?;
+        if let Some(size) = downloads::protect(&cached_path, track_id) {
+            return Ok(size);
+        }
+
+        let mut audio_file = AudioFile::open(&session, file_id, 40 * 1024)
+            .await
+            .map_err(|e| format!("Ses dosyası indirilemedi: {e}"))?;
+
+        tokio::task::spawn_blocking(move || {
+            let loader = audio_file
+                .get_stream_loader_controller()
+                .map_err(|e| format!("Ses dosyası indirilemedi: {e}"))?;
+            let mut chunk = vec![0u8; CHUNK_BYTES];
+            let mut left = loader.len();
+            let mut waits = 0;
+            while left > 0 {
+                if stop.has_changed().unwrap_or(true) {
+                    return Err("İndirme durduruldu".to_string());
+                }
+                if let Err(e) = loader.fetch_next_and_wait(CHUNK_BYTES, CHUNK_BYTES) {
+                    waits += 1;
+                    if waits == MAX_WAITS {
+                        return Err(format!("Ses dosyası indirilemedi: {e}"));
+                    }
+                    continue;
+                }
+                waits = 0;
+                match audio_file.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => left = left.saturating_sub(read),
+                    Err(e) => return Err(format!("Önbellek okuma hatası: {e}")),
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+
+        // librespot stores the file from another task once it is complete.
+        for _ in 0..20 {
+            if let Some(size) = downloads::protect(&cached_path, track_id) {
+                return Ok(size);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        Err("İndirilen dosya önbelleğe kaydedilemedi".to_string())
+    }
+
+    /// Protects songs downloaded by an earlier version of the app. Downloads nothing.
+    /// Needed only once: from then on every download is protected right away.
+    pub async fn protect_existing_downloads(self: Arc<Self>, app: AppHandle) {
+        let Some(store) = self.cache.clone() else {
+            return;
+        };
+        if downloads_checked(&store) {
+            return;
+        }
+        while !self.is_running().await {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        let protected = downloads::protected_tracks(&audio_files_dir());
+        for record in store.list_downloaded_tracks() {
+            if protected.contains(&record.track_id) {
+                continue;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let Some(session) = self.session().await else {
+                return;
+            };
+            let Ok(file_id) = self.audio_file_id(&session, &record.track_uri).await else {
+                continue;
+            };
+            if let Some(path) = session.cache().and_then(|cache| cache.file_path(file_id)) {
+                downloads::protect(&path, &record.track_id);
+            }
+        }
+        // Lookups on a dead session prove nothing. The next start tries again.
+        if self.session().await.is_some_and(|session| !session.is_invalid()) {
+            let _ = store.set_setting(crate::cache::SETTING_DOWNLOADS_CHECKED, "1");
+            let _ = app.emit("spox://download-progress", serde_json::json!({ "active": false }));
+        }
+    }
+
+    /// The audio file librespot plays for a track at the chosen quality.
+    async fn audio_file_id(
+        &self,
+        session: &Session,
+        track_uri: &str,
+    ) -> Result<librespot_core::FileId, String> {
+        use librespot_metadata::audio::AudioFileFormat;
+
         let parsed = SpotifyUri::from_uri(track_uri).map_err(|e| e.to_string())?;
-        let meta = MetaTrack::get(&session, &parsed)
+        let meta = MetaTrack::get(session, &parsed)
             .await
             .map_err(|e| format!("Parça bilgisi alınamadı: {e}"))?;
 
@@ -836,7 +1444,7 @@ impl LocalAudioEngine {
         let mut file_id = pick_file_id(&meta.files);
         if file_id.is_none() {
             for alt_uri in meta.alternatives.iter().take(5) {
-                if let Ok(alt_meta) = MetaTrack::get(&session, alt_uri).await {
+                if let Ok(alt_meta) = MetaTrack::get(session, alt_uri).await {
                     if let Some(fid) = pick_file_id(&alt_meta.files) {
                         file_id = Some(fid);
                         break;
@@ -844,39 +1452,7 @@ impl LocalAudioEngine {
                 }
             }
         }
-        let file_id = file_id
-            .ok_or_else(|| "Bu parça için indirilebilir ses dosyası bulunamadı".to_string())?;
-
-        // Check if already present in librespot's encrypted cache on disk.
-        if let Some(cache) = session.cache() {
-            if let Some(existing) = cache.file(file_id) {
-                let sz = existing.metadata().map(|m| m.len()).unwrap_or(0);
-                if sz > 0 {
-                    return Ok(sz);
-                }
-            }
-        }
-
-        let mut audio_file = AudioFile::open(&session, file_id, 40 * 1024)
-            .await
-            .map_err(|e| format!("Ses dosyası indirilemedi: {e}"))?;
-
-        let total_bytes = tokio::task::spawn_blocking(move || -> Result<u64, String> {
-            let mut buf = vec![0u8; 32 * 1024];
-            let mut total = 0u64;
-            loop {
-                match audio_file.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => total = total.saturating_add(n as u64),
-                    Err(e) => return Err(format!("Önbellek okuma hatası: {e}")),
-                }
-            }
-            Ok(total)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-
-        Ok(total_bytes)
+        file_id.ok_or_else(|| "Bu parça için indirilebilir ses dosyası bulunamadı".to_string())
     }
 
     pub async fn invalidate_liked_cache(&self) {
@@ -887,6 +1463,7 @@ impl LocalAudioEngine {
         let _lifecycle = self.lifecycle_lock.lock().await;
         self.generation.fetch_add(1, Ordering::AcqRel);
         let taken = self.runtime.write().await.take();
+        self.recovery.clear();
         if let Some(rt) = taken {
             let _ = rt.spirc.shutdown();
             rt.session.shutdown();
@@ -900,6 +1477,7 @@ impl LocalAudioEngine {
         }
         let mut st = self.status.write().await;
         st.running = false;
+        st.connection = ConnectionPhase::Stopped;
         st.is_playing = false;
         st.shuffle = false;
         st.last_error = None;
@@ -923,30 +1501,24 @@ impl LocalAudioEngine {
             image_url: Option<String>,
         }
 
-        let (display_name, avatar_url) = match session
+        // An error must stay an error: the caller then keeps the name it already knows.
+        let bytes = session
             .spclient()
             .get_user_profile(&username, None, None)
             .await
-        {
-            Ok(bytes) => {
-                let parsed = serde_json::from_slice::<SpProfile>(&bytes).ok();
-                let name = parsed
-                    .as_ref()
-                    .and_then(|p| p.name.clone())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| username.clone());
-                let avatar = parsed.and_then(|p| p.image_url);
-                (name, avatar)
-            }
-            Err(_) => (username.clone(), None),
-        };
+            .map_err(|e| e.to_string())?;
+        let profile =
+            serde_json::from_slice::<SpProfile>(&bytes).map_err(|e| e.to_string())?;
 
         Ok(SpotifyUser {
+            display_name: profile
+                .name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| username.clone()),
             id: username,
-            display_name,
             email: None,
             product: Some("premium".to_string()),
-            avatar_url,
+            avatar_url: profile.image_url,
         })
     }
 
@@ -1109,15 +1681,23 @@ impl LocalAudioEngine {
         }
 
         // Resolve unique `added_by` raw Spotify usernames to real display names via zero-429 SpClient.
+        // Known names are kept, so they are there offline and cost no request.
+        let name_key = |uname: &str| format!("user_name:{uname}");
         let mut display_names: HashMap<String, String> = HashMap::new();
-        let unique_users: Vec<String> = added_by_map
-            .values()
-            .cloned()
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .take(8)
-            .collect();
-        for uname in unique_users {
+        let mut unique_users: std::collections::HashSet<String> =
+            added_by_map.values().cloned().collect();
+        if let Some(store) = &self.cache {
+            unique_users.retain(|uname| {
+                match store.get_cached_json::<String>(&name_key(uname)) {
+                    Ok(Some(name)) => {
+                        display_names.insert(uname.clone(), name);
+                        false
+                    }
+                    _ => true,
+                }
+            });
+        }
+        for uname in unique_users.into_iter().take(8) {
             let prof_ep = format!(
                 "/user-profile-view/v3/profile/{uname}?playlist_limit=0&artist_limit=0&episode_limit=0"
             );
@@ -1138,6 +1718,9 @@ impl LocalAudioEngine {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                     {
+                        if let Some(store) = &self.cache {
+                            let _ = store.set_cached_json(&name_key(&uname), &name, USER_NAME_TTL);
+                        }
                         display_names.insert(uname, name.to_string());
                     }
                 }
@@ -3427,6 +4010,7 @@ impl LocalAudioEngine {
         context_uri: Option<&str>,
         track_uris: Option<&[String]>,
         offset_uri: Option<&str>,
+        position_ms: Option<u32>,
     ) -> Result<(), String> {
         let session = self
             .session()
@@ -3442,7 +4026,7 @@ impl LocalAudioEngine {
             "https://spclient.wg.spotify.com/connect-state/v1/player/command/from/{from_id}/to/{target_device_id}"
         );
 
-        let command = if let Some(ctx) = context_uri {
+        let mut command = if let Some(ctx) = context_uri {
             let mut cmd = serde_json::json!({
                 "endpoint": "play",
                 "context": {
@@ -3471,6 +4055,9 @@ impl LocalAudioEngine {
         } else {
             serde_json::json!({ "endpoint": "resume" })
         };
+        if let Some(position) = position_ms.filter(|_| command["endpoint"] == "play") {
+            command["options"]["seek_to"] = position.into();
+        }
 
         let body = serde_json::json!({ "command": command });
         let resp = self.http
@@ -5310,6 +5897,85 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
     }
 }
 
+async fn capture_resume_point(
+    status: &RwLock<LocalEngineStatus>,
+    tracking: &RwLock<PlaybackTracking>,
+    recovery: &Recovery,
+) -> Option<ResumePoint> {
+    let anchor = tracking.read().await.position_anchor;
+    let current = {
+        let st = status.read().await;
+        st.current_track_uri.clone().map(|uri| {
+            // Positions arrive every second. More than that means the audio had stopped, or the
+            // computer was asleep.
+            let since = anchor
+                .filter(|_| st.is_playing)
+                .map_or(0, |at| at.elapsed().as_millis().min(1500) as u32);
+            PendingTrack {
+                uri,
+                position_ms: st.position_ms.saturating_add(since),
+                playing: st.is_playing,
+            }
+        })
+    };
+    let source = recovery.source();
+    let watch = recovery.watch();
+    resume_point(source.as_ref(), watch.pending(), current, Instant::now())
+}
+
+/// The song and reason when the current song (not a preloaded one) got no decryption key.
+fn key_failure(recovery: &Recovery, event: &PlayerEvent) -> Option<(ResumePoint, LoadFailure)> {
+    let PlayerEvent::Unavailable { track_id, .. } = event else {
+        return None;
+    };
+    let failure = last_load_failure().filter(|failure| failure.is_key_problem())?;
+    let uri = track_id.to_uri().ok()?;
+    let source = recovery.source();
+    let watch = recovery.watch();
+    let pending = watch.pending().filter(|track| track.uri == uri)?;
+    let song = resume_point(source.as_ref(), Some(pending), None, Instant::now())?;
+    Some((song, failure))
+}
+
+/// Keeps librespot from trying every following song while Spotify gives out no keys.
+async fn stop_skipping(runtime: &RwLock<Option<ActiveRuntime>>) {
+    if let Some(rt) = runtime.read().await.as_ref() {
+        let _ = rt.spirc.disconnect(true);
+    }
+}
+
+/// Feeds the stall detection and notices other devices taking playback over.
+fn watch_player_event(recovery: &Recovery, event: &PlayerEvent) {
+    let now = Instant::now();
+    match event {
+        PlayerEvent::Loading {
+            track_id,
+            position_ms,
+            ..
+        } => {
+            if let Ok(uri) = track_id.to_uri() {
+                recovery.watch().loading(uri, *position_ms, now);
+            }
+        }
+        PlayerEvent::Playing { .. } => {
+            recovery.watch().settled(true, now);
+            recovery.keys().reset();
+            *recovery.resume() = None;
+            clear_load_failure();
+        }
+        PlayerEvent::Paused { .. }
+        | PlayerEvent::Stopped { .. }
+        | PlayerEvent::EndOfTrack { .. }
+        | PlayerEvent::Unavailable { .. } => recovery.watch().settled(false, now),
+        PlayerEvent::SessionDisconnected { .. } => {
+            if let Some(source) = recovery.source().as_mut() {
+                source.inactive_since = Some(now);
+            }
+        }
+        _ => recovery.watch().heard(now),
+    }
+}
+
 async fn apply_player_event(
     status: &Arc<RwLock<LocalEngineStatus>>,
     tracking: &Arc<RwLock<PlaybackTracking>>,
@@ -5405,6 +6071,7 @@ async fn apply_player_event(
             Some("position_changed")
         }
         PlayerEvent::VolumeChanged { volume } => {
+            tracking.write().await.announced_volume = Some(volume);
             let mut st = status.write().await;
             st.volume_percent = u16_to_percent(volume);
             Some("volume_changed")
@@ -5444,29 +6111,22 @@ async fn apply_player_event(
             Some("track_changed")
         }
         PlayerEvent::Unavailable { .. } => {
-            let err_opt = last_librespot_error();
-            let is_audio_key = err_opt
-                .as_deref()
-                .is_some_and(|e| e.contains("audio key") || e.contains("audio_key"));
-            let mut st = status.write().await;
-            st.last_error = Some(
-                err_opt
-                    .map(|e| format!("Çalma hatası: {e}"))
-                    .unwrap_or_else(|| {
-                        "Bu parça bölgenizde veya mevcut hesapta çalınamıyor.".to_string()
-                    }),
-            );
-            if is_audio_key {
-                Some("audio_key_blocked")
-            } else {
-                Some("unavailable")
-            }
+            let message = match last_load_failure() {
+                Some(failure) => failure.message().to_string(),
+                None => last_librespot_error().map_or_else(
+                    || LoadFailure::NotAvailable.message().to_string(),
+                    |e| format!("Çalma hatası: {e}"),
+                ),
+            };
+            status.write().await.last_error = Some(message);
+            Some("unavailable")
         }
         _ => None,
     }
 }
 
 static LAST_LIBRESPOT_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LAST_LOAD_FAILURE: std::sync::Mutex<Option<LoadFailure>> = std::sync::Mutex::new(None);
 static LIBRESPOT_LOG_RING: std::sync::Mutex<Option<std::collections::VecDeque<String>>> =
     std::sync::Mutex::new(None);
 
@@ -5474,13 +6134,26 @@ struct LibrespotErrorLogger;
 
 impl log::Log for LibrespotErrorLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Warn && metadata.target().starts_with("librespot")
+        let target = metadata.target();
+        metadata.level() <= log::Level::Warn
+            && (target.starts_with("librespot") || target.starts_with("spox"))
     }
 
     fn log(&self, record: &log::Record) {
-        if self.enabled(record.metadata()) {
+        // Downloads are kept out of librespot's size limit on purpose (see `downloads`).
+        let expected = record.target() == "librespot_core::cache"
+            && record.args().to_string().starts_with("limiter could not touch");
+        if self.enabled(record.metadata()) && !expected {
             let ts = chrono::Local::now().format("%H:%M:%S");
             let line = format!("[{ts}] [{}] [{}] {}", record.level(), record.target(), record.args());
+            if cfg!(debug_assertions) {
+                eprintln!("{line}");
+            }
+            if let Some(failure) = LoadFailure::from_log(&record.args().to_string()) {
+                if let Ok(mut guard) = LAST_LOAD_FAILURE.lock() {
+                    *guard = Some(failure);
+                }
+            }
             if record.level() == log::Level::Error {
                 if let Ok(mut guard) = LAST_LIBRESPOT_ERROR.lock() {
                     *guard = Some(format!("[{}] {}", record.target(), record.args()));
@@ -5510,6 +6183,16 @@ fn last_librespot_error() -> Option<String> {
     LAST_LIBRESPOT_ERROR.lock().ok().and_then(|g| g.clone())
 }
 
+fn last_load_failure() -> Option<LoadFailure> {
+    LAST_LOAD_FAILURE.lock().ok().and_then(|g| *g)
+}
+
+fn clear_load_failure() {
+    if let Ok(mut guard) = LAST_LOAD_FAILURE.lock() {
+        *guard = None;
+    }
+}
+
 pub fn get_diagnostic_logs() -> Vec<String> {
     LIBRESPOT_LOG_RING
         .lock()
@@ -5526,6 +6209,16 @@ pub fn clear_diagnostic_logs() {
     }
     if let Ok(mut g) = LAST_LIBRESPOT_ERROR.lock() {
         *g = None;
+    }
+}
+
+/// Eco streams in a lower quality. librespot finds a downloaded file only in the quality it was
+/// downloaded in, so with downloads the chosen quality stays: they need no network at all.
+fn playback_kbps(chosen: u16, eco: bool, has_downloads: bool) -> u16 {
+    if eco && !has_downloads {
+        chosen.min(ECO_KBPS)
+    } else {
+        chosen
     }
 }
 
@@ -5577,21 +6270,21 @@ fn build_audio_cache(limit_mb: u64) -> Option<Cache> {
         .join("audio");
     let volume_dir = base.join("volume");
     let files_dir = base.join("files");
-    Cache::new(
+    // Kept out of librespot's sight while it applies the size limit.
+    downloads::detach(&files_dir);
+    let cache = Cache::new(
         None,
         Some(volume_dir),
-        Some(files_dir),
+        Some(files_dir.clone()),
         Some(limit_mb.saturating_mul(1024 * 1024)),
     )
-    .ok()
+    .ok();
+    downloads::attach(&files_dir);
+    cache
 }
 
 pub fn audio_cache_dir_size_bytes() -> u64 {
-    let files_dir = dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Spox")
-        .join("audio")
-        .join("files");
+    let files_dir = audio_files_dir();
     fn walk_size(dir: &std::path::Path) -> u64 {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return 0;
@@ -5610,12 +6303,41 @@ pub fn audio_cache_dir_size_bytes() -> u64 {
     walk_size(&files_dir)
 }
 
-pub fn clear_audio_cache_files() {
-    let files_dir = dirs::cache_dir()
+fn audio_files_dir() -> PathBuf {
+    dirs::cache_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Spox")
         .join("audio")
-        .join("files");
+        .join("files")
+}
+
+/// Until this is true, a download without a protected file is not known to be missing.
+pub fn downloads_checked(store: &CacheStore) -> bool {
+    matches!(
+        store.get_setting(crate::cache::SETTING_DOWNLOADS_CHECKED),
+        Ok(Some(_))
+    )
+}
+
+/// The downloads that play from disk in this quality.
+pub fn usable_downloads(store: &CacheStore, kbps: u16) -> std::collections::HashSet<String> {
+    let on_disk = downloads::protected_tracks(&audio_files_dir());
+    store
+        .list_downloaded_tracks()
+        .into_iter()
+        .filter(|rec| rec.bitrate_kbps.is_none_or(|saved| saved == kbps))
+        .map(|rec| rec.track_id)
+        .filter(|id| on_disk.contains(id))
+        .collect()
+}
+
+pub fn forget_download(track_id: &str) {
+    downloads::forget(&audio_files_dir(), track_id);
+}
+
+pub fn clear_audio_cache_files() {
+    let files_dir = audio_files_dir();
+    downloads::forget_all(&files_dir);
     let _ = std::fs::remove_dir_all(&files_dir);
     let _ = std::fs::create_dir_all(&files_dir);
 }
@@ -5891,4 +6613,17 @@ fn parse_friends_payload(bytes: &[u8]) -> Vec<FriendActivityItem> {
         return vec![single];
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::playback_kbps;
+
+    #[test]
+    fn eco_lowers_the_quality_only_without_downloads() {
+        assert_eq!(playback_kbps(320, false, false), 320);
+        assert_eq!(playback_kbps(320, true, false), 160);
+        assert_eq!(playback_kbps(96, true, false), 96);
+        assert_eq!(playback_kbps(320, true, true), 320);
+    }
 }

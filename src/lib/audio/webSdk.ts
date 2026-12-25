@@ -6,10 +6,12 @@
  * 1) Native `librespot` hits Spotify's server-side `error audio key 0 1` restriction, OR
  * 2) The user manually selects "Uyumlu (Resmi DRM)" in Settings.
  *
- * Uses zero RAM / zero network when inactive.
+ * Loaded on first play. `stop()` removes the SDK and its iframe again and asks the browser to
+ * free memory, because only then does it end its DRM process (about 90 MB in all).
  */
 
-import { getSdkOauthToken, type PlaybackState, type TrackItem } from "../ipc/commands";
+import { freeBrowserMemory, getSdkOauthToken, type TrackItem } from "../ipc/commands";
+import type { OfficialPlayer, OfficialPlayerCallbacks } from "./officialPlayer";
 
 interface SdkImage {
   url: string;
@@ -80,12 +82,6 @@ declare global {
   }
 }
 
-export interface WebSdkCallbacks {
-  onReady: (deviceId: string) => void;
-  onStateChanged: (playback: PlaybackState | null, queue: TrackItem[]) => void;
-  onError: (message: string) => void;
-}
-
 function sdkTrackToItem(t: SdkTrack): TrackItem {
   const bestImg =
     [...(t.album?.images ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url ?? null;
@@ -104,7 +100,22 @@ function sdkTrackToItem(t: SdkTrack): TrackItem {
   };
 }
 
+const SDK_ORIGIN = "https://sdk.scdn.co";
+const READY_TIMEOUT_MS = 15_000;
+
 let sdkScriptPromise: Promise<void> | null = null;
+let sdkScriptTimeout: ReturnType<typeof setTimeout> | undefined;
+
+function unloadSdk() {
+  clearTimeout(sdkScriptTimeout);
+  sdkScriptPromise = null;
+  document.getElementById("spox-spotify-sdk")?.remove();
+  for (const frame of document.querySelectorAll("iframe")) {
+    if (frame.src.startsWith(SDK_ORIGIN)) frame.remove();
+  }
+  delete window.Spotify;
+  delete window.onSpotifyWebPlaybackSDKReady;
+}
 
 function ensureSdkLoaded(): Promise<void> {
   if (typeof window === "undefined") {
@@ -117,13 +128,13 @@ function ensureSdkLoaded(): Promise<void> {
     return sdkScriptPromise;
   }
   sdkScriptPromise = new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => {
+    sdkScriptTimeout = setTimeout(() => {
       sdkScriptPromise = null;
       reject(new Error("Spotify Web Playback SDK yüklenemedi (zaman aşımı)."));
-    }, 15_000);
+    }, READY_TIMEOUT_MS);
 
     window.onSpotifyWebPlaybackSDKReady = () => {
-      clearTimeout(timeout);
+      clearTimeout(sdkScriptTimeout);
       resolve();
     };
 
@@ -131,10 +142,10 @@ function ensureSdkLoaded(): Promise<void> {
     if (existing) existing.remove();
     const script = document.createElement("script");
     script.id = "spox-spotify-sdk";
-    script.src = "https://sdk.scdn.co/spotify-player.js";
+    script.src = `${SDK_ORIGIN}/spotify-player.js`;
     script.async = true;
     script.onerror = () => {
-      clearTimeout(timeout);
+      clearTimeout(sdkScriptTimeout);
       sdkScriptPromise = null;
       reject(new Error("Spotify Web Playback SDK indirilemedi."));
     };
@@ -150,164 +161,186 @@ function sliderToSdkVolume(percent: number): number {
   return Math.pow(norm, 2.2) * 0.85;
 }
 
-export class WebPlaybackSdkEngine {
+export class WebPlaybackSdkEngine implements OfficialPlayer {
+  readonly name = "Spox Web";
   private player: SpotifyPlayerInstance | null = null;
   private initPromise: Promise<string> | null = null;
+  /** Changes with every start and stop, so late callbacks of an old player are ignored. */
+  private run = 0;
+  private cancelStart: (() => void) | null = null;
+  private lastState: { positionMs: number; durationMs: number; playing: boolean; at: number } | null =
+    null;
   deviceId: string | null = null;
   ready = false;
   volumePercent = 70;
 
-  async start(initialVolumePercent: number, callbacks: WebSdkCallbacks): Promise<string> {
-    if (this.ready && this.deviceId) {
-      return this.deviceId;
-    }
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-
+  start(initialVolumePercent: number, callbacks: OfficialPlayerCallbacks): Promise<string> {
+    if (this.initPromise) return this.initPromise;
     this.volumePercent = Math.max(0, Math.min(100, initialVolumePercent));
-
-    this.initPromise = (async () => {
-      // Fast pre-flight scope check so shared Client ID 429 fails immediately with clear guidance
-      // instead of hanging silently for 15 seconds.
-      const initialToken = await getSdkOauthToken();
-      if (!initialToken) {
-        this.initPromise = null;
-        throw new Error("Oturum belirteci alınamadı. Lütfen yeniden giriş yapın.");
-      }
-
-      try {
-        const probe = await fetch(
-          "https://api.spotify.com/v1/melody/v1/check_scope?scope=web-playback",
-          { headers: { Authorization: `Bearer ${initialToken}` } }
-        );
-        if (probe.status === 429) {
-          this.initPromise = null;
-          throw new Error(
-            "Uyumlu (Resmi DRM) motoru için aşağıdan kendi ücretsiz Spotify Developer Client ID'nizi girin (ortak kimlik Web SDK'da 429 hız limitine takılıyor)."
-          );
-        }
-        if (probe.status === 401 || probe.status === 403) {
-          this.initPromise = null;
-          throw new Error(
-            "Web Playback yetkisi (streaming) eksik veya hesap Premium değil. Çıkış yapıp tekrar giriş yapın."
-          );
-        }
-      } catch (e) {
-        if (e instanceof Error && (e.message.includes("Client ID") || e.message.includes("Premium"))) {
-          throw e;
-        }
-      }
-
-      await ensureSdkLoaded();
-      if (!window.Spotify?.Player) {
-        this.initPromise = null;
-        throw new Error("Spotify.Player başlatılamadı.");
-      }
-
-      return await new Promise<string>((resolve, reject) => {
-        let settled = false;
-        const fail = (msg: string) => {
-          callbacks.onError(msg);
-          if (!settled) {
-            settled = true;
-            this.initPromise = null;
-            reject(new Error(msg));
-          }
-        };
-
-        const timeout = setTimeout(() => {
-          fail("Web Playback SDK hazır olamadı (DRM veya ağ zaman aşımı).");
-        }, 15_000);
-
-        const player = new window.Spotify!.Player({
-          name: "Spox Web",
-          volume: sliderToSdkVolume(this.volumePercent),
-          getOAuthToken: (cb) => {
-            void getSdkOauthToken()
-              .then((tok) => cb(tok))
-              .catch(() => cb(""));
-          },
-        });
-
-        player.addListener("ready", ({ device_id }) => {
-          clearTimeout(timeout);
-          this.deviceId = device_id;
-          this.ready = true;
-          callbacks.onReady(device_id);
-          if (!settled) {
-            settled = true;
-            resolve(device_id);
-          }
-        });
-
-        player.addListener("not_ready", () => {
-          this.ready = false;
-        });
-
-        player.addListener("initialization_error", ({ message }) => {
-          clearTimeout(timeout);
-          fail(`Web SDK başlatma hatası (DRM): ${message}`);
-        });
-
-        player.addListener("authentication_error", ({ message }) => {
-          clearTimeout(timeout);
-          fail(`Web SDK oturum hatası: ${message}`);
-        });
-
-        player.addListener("account_error", ({ message }) => {
-          clearTimeout(timeout);
-          fail(`Web SDK hesap hatası (Premium gerekli): ${message}`);
-        });
-
-        player.addListener("playback_error", ({ message }) => {
-          if (/no list was loaded/i.test(message)) return;
-          callbacks.onError(`Web SDK oynatma hatası: ${message}`);
-        });
-
-        player.addListener("player_state_changed", (st) => {
-          if (!st || !st.track_window?.current_track) {
-            callbacks.onStateChanged(null, []);
-            return;
-          }
-          const track = sdkTrackToItem(st.track_window.current_track);
-          const nextQueue = (st.track_window.next_tracks ?? []).map(sdkTrackToItem);
-          callbacks.onStateChanged(
-            {
-              isPlaying: !st.paused,
-              progressMs: st.position ?? 0,
-              device: {
-                id: this.deviceId,
-                name: "Spox Web",
-                deviceType: "Computer",
-                isActive: true,
-                volumePercent: this.volumePercent,
-              },
-              track,
-            },
-            nextQueue
-          );
-        });
-
-        this.player = player;
-        void player.connect().then((ok) => {
-          if (!ok) {
-            clearTimeout(timeout);
-            fail("Web Playback SDK bağlantısı kurulamadı.");
-          }
-        });
-      });
-    })();
-
+    const run = ++this.run;
+    this.initPromise = this.connect(run, callbacks).catch((e) => {
+      if (run === this.run) this.stop();
+      throw e;
+    });
     return this.initPromise;
   }
 
+  private assertCurrent(run: number) {
+    if (run !== this.run) throw new Error("Web SDK durduruldu.");
+  }
+
+  private async connect(run: number, callbacks: OfficialPlayerCallbacks): Promise<string> {
+    // Fast pre-flight scope check so shared Client ID 429 fails immediately with clear guidance
+    // instead of hanging silently for 15 seconds.
+    const initialToken = await getSdkOauthToken();
+    if (!initialToken) {
+      throw new Error("Oturum belirteci alınamadı. Lütfen yeniden giriş yapın.");
+    }
+    const probe = await fetch(
+      "https://api.spotify.com/v1/melody/v1/check_scope?scope=web-playback",
+      { headers: { Authorization: `Bearer ${initialToken}` } }
+    ).catch(() => null);
+    if (probe?.status === 429) {
+      throw new Error(
+        "Uyumlu (Resmi DRM) motoru için aşağıdan kendi ücretsiz Spotify Developer Client ID'nizi girin (ortak kimlik Web SDK'da 429 hız limitine takılıyor)."
+      );
+    }
+    if (probe?.status === 401 || probe?.status === 403) {
+      throw new Error(
+        "Web Playback yetkisi (streaming) eksik veya hesap Premium değil. Çıkış yapıp tekrar giriş yapın."
+      );
+    }
+    this.assertCurrent(run);
+
+    await ensureSdkLoaded();
+    this.assertCurrent(run);
+    const Player = window.Spotify?.Player;
+    if (!Player) throw new Error("Spotify.Player başlatılamadı.");
+
+    return await new Promise<string>((resolve, reject) => {
+      const current = () => run === this.run;
+      const timeout = setTimeout(() => {
+        fail("Web Playback SDK hazır olamadı (DRM veya ağ zaman aşımı).");
+      }, READY_TIMEOUT_MS);
+      this.cancelStart = () => {
+        clearTimeout(timeout);
+        reject(new Error("Web SDK durduruldu."));
+      };
+      const fail = (message: string) => {
+        clearTimeout(timeout);
+        if (!current()) return;
+        callbacks.onError(message);
+        // Only matters while starting: a settled promise ignores it.
+        reject(new Error(message));
+        if (this.ready) lost();
+      };
+
+      const lost = () => {
+        this.ready = false;
+        if (this.lastState) {
+          // Playback does not get further than this without a connection.
+          this.lastState = { ...this.lastState, positionMs: this.positionMs ?? 0, playing: false };
+        }
+        callbacks.onLost();
+      };
+
+      const player = new Player({
+        name: this.name,
+        volume: sliderToSdkVolume(this.volumePercent),
+        getOAuthToken: (cb) => {
+          void getSdkOauthToken()
+            .then((tok) => cb(tok))
+            .catch(() => cb(""));
+        },
+      });
+      this.player = player;
+
+      player.addListener("ready", ({ device_id }) => {
+        clearTimeout(timeout);
+        if (!current()) return;
+        this.deviceId = device_id;
+        this.ready = true;
+        callbacks.onReady(device_id);
+        resolve(device_id);
+      });
+
+      player.addListener("not_ready", () => {
+        if (current()) lost();
+      });
+
+      player.addListener("initialization_error", ({ message }) => {
+        fail(`Web SDK başlatma hatası (DRM): ${message}`);
+      });
+      player.addListener("authentication_error", ({ message }) => {
+        fail(`Web SDK oturum hatası: ${message}`);
+      });
+      player.addListener("account_error", ({ message }) => {
+        fail(`Web SDK hesap hatası (Premium gerekli): ${message}`);
+      });
+      player.addListener("playback_error", ({ message }) => {
+        if (!current() || /no list was loaded/i.test(message)) return;
+        callbacks.onError(`Web SDK oynatma hatası: ${message}`);
+      });
+
+      player.addListener("player_state_changed", (st) => {
+        if (!current()) return;
+        if (!st || !st.track_window?.current_track) {
+          this.lastState = null;
+          callbacks.onStateChanged(null, []);
+          return;
+        }
+        this.lastState = {
+          positionMs: st.position ?? 0,
+          durationMs: st.duration ?? 0,
+          playing: !st.paused,
+          at: performance.now(),
+        };
+        const track = sdkTrackToItem(st.track_window.current_track);
+        const nextQueue = (st.track_window.next_tracks ?? []).map(sdkTrackToItem);
+        callbacks.onStateChanged(
+          {
+            isPlaying: !st.paused,
+            progressMs: st.position ?? 0,
+            device: {
+              id: this.deviceId,
+              name: this.name,
+              deviceType: "Computer",
+              isActive: true,
+              volumePercent: this.volumePercent,
+            },
+            track,
+          },
+          nextQueue
+        );
+      });
+
+      void player.connect().then((ok) => {
+        if (!ok) fail("Web Playback SDK bağlantısı kurulamadı.");
+      });
+    });
+  }
+
+  get positionMs(): number | null {
+    const st = this.lastState;
+    if (!st) return null;
+    const elapsed = st.playing ? performance.now() - st.at : 0;
+    return Math.round(Math.min(st.positionMs + elapsed, st.durationMs || Infinity));
+  }
+
   stop() {
+    this.run += 1;
+    this.cancelStart?.();
+    this.cancelStart = null;
+    const hadPlayer = this.player !== null;
     this.player?.disconnect();
     this.player = null;
+    this.lastState = null;
     this.deviceId = null;
     this.ready = false;
     this.initPromise = null;
+    unloadSdk();
+    // Without this, the DRM process and its 70 MB stay for up to a minute.
+    if (hadPlayer) freeBrowserMemory();
   }
 
   async togglePlay() {

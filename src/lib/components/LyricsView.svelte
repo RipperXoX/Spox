@@ -105,11 +105,11 @@
 
   $effect(() => {
     const idx = activeLineIndex;
-    if (idx < 0 || appState.ecoMode) return;
+    if (idx < 0) return;
     if (performance.now() < userScrollPausedUntil) return;
     const el = lineEls[idx];
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "center" });
     }
   });
 

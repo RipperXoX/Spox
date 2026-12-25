@@ -69,10 +69,10 @@
 
   $effect(() => {
     const idx = activeLineIndex;
-    if (idx < 0 || appState.ecoMode) return;
+    if (idx < 0) return;
     const el = lineEls[idx];
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "center" });
     }
   });
 </script>
@@ -105,7 +105,7 @@
     <p class="mt-1.5">Enstrümantal parça</p>
   </div>
 {:else if lyrics.synced.length > 0}
-  <div class="flex-1 space-y-2 overflow-y-auto pr-1">
+  <div class="spox-page-scroll flex-1 space-y-2 overflow-y-auto">
     {#each lyrics.synced as line, idx (line.timeMs + ":" + idx)}
       {@const isCurrent = idx === activeLineIndex}
       {@const isPast = idx < activeLineIndex}
@@ -124,7 +124,7 @@
     {/each}
   </div>
 {:else if lyrics.plain}
-  <div class="flex-1 overflow-y-auto whitespace-pre-line pr-1 text-[13px] leading-relaxed text-[#9fa4b0]">
+  <div class="spox-page-scroll flex-1 overflow-y-auto whitespace-pre-line text-[13px] leading-relaxed text-[#9fa4b0]">
     {lyrics.plain}
   </div>
 {/if}

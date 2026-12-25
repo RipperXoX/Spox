@@ -117,6 +117,8 @@
     if (!album) return;
     return spotifyStore.playContext(album.uri, shuffled);
   }
+
+  const albumDownloading = $derived(Boolean(album && spotifyStore.downloadingLists[album.id]));
 </script>
 
 {#if loading && !album}
@@ -128,7 +130,7 @@
     {errorText}
   </div>
 {:else if album}
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+  <div class="flex min-h-0 flex-1 flex-col">
     <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
       <PlaylistCover
         imageUrl={album.imageUrl}
@@ -195,12 +197,15 @@
           </button>
           <button
             type="button"
-            onclick={() => album && void spotifyStore.downloadTrackList(album.tracks)}
+            onclick={() => {
+              if (albumDownloading) spotifyStore.stopDownloads();
+              else if (album) void spotifyStore.downloadTrackList(album.tracks, undefined, album.id);
+            }}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
-            title="Albümü düşük güç önbelleğine indir"
+            title={albumDownloading ? "İndirmeyi durdur" : "Albümü düşük güç önbelleğine indir"}
           >
-            <Icon name="download" size={13} />
-            <span>İndir</span>
+            <Icon name={albumDownloading ? "close" : "download"} size={13} />
+            <span>{albumDownloading ? "Durdur" : "İndir"}</span>
           </button>
           <button
             type="button"

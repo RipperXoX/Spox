@@ -239,7 +239,7 @@
       bind:this={viewportEl}
       onscroll={handleScroll}
       style="overflow-anchor: none;"
-      class="min-h-0 flex-1 overflow-y-auto pt-1"
+      class="spox-track-scroll min-h-0 flex-1 overflow-y-auto pt-1"
     >
       <div class="relative w-full" style="height: {totalHeight}px;">
         {#if displayedTracks.length === 0 && filterText.trim()}

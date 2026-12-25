@@ -7,7 +7,6 @@
     listenDownloadProgress,
     removeDownloadedTrack,
     setAudioCacheLimitMb,
-    type DownloadProgressPayload,
     type DownloadsState,
   } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
@@ -21,7 +20,8 @@
   let loading = $state(true);
   let busyLimit = $state(false);
   let busyClear = $state(false);
-  let progress = $state<DownloadProgressPayload | null>(null);
+  let confirmingClear = $state(false);
+  const progress = $derived(spotifyStore.downloadProgress);
 
   const LIMIT_PRESETS = [
     { mb: 512, label: "512 MB" },
@@ -30,10 +30,24 @@
     { mb: 5120, label: "5 GB" },
   ];
 
+  // Songs that finish while the page is open count right away.
+  const isMissing = (i: DownloadsState["items"][number]) =>
+    i.missing && !spotifyStore.downloadedIds[i.track.id];
+  const readyItems = $derived(stateData.items.filter((i) => !isMissing(i)));
+  const missingTracks = $derived(stateData.items.filter(isMissing).map((i) => i.track));
+
+  async function handleDownloadMissing() {
+    await spotifyStore.downloadTrackList(missingTracks);
+    await refresh();
+  }
+
   async function refresh() {
     loading = true;
     try {
       stateData = await getDownloadsState();
+      spotifyStore.downloadedIds = Object.fromEntries(
+        stateData.items.filter((i) => !i.missing).map((i) => [i.track.id, true])
+      );
       if (stateData.items.length > 0) {
         void spotifyStore.syncDownloadedPlaylistsFromCache();
       }
@@ -80,6 +94,7 @@
       spotifyStore.showToast("Tüm indirilen ses önbelleği temizlendi");
     } finally {
       busyClear = false;
+      confirmingClear = false;
     }
   }
 
@@ -95,7 +110,7 @@
   });
 
   const downloadedPlaylistCards = $derived.by(() => {
-    const downloadedSet = new Set(stateData.items.map((i) => i.track.id));
+    const downloadedSet = new Set(readyItems.map((i) => i.track.id));
     if (downloadedSet.size === 0) return [];
     const byId = new Map<
       string,
@@ -146,10 +161,7 @@
     void refresh();
     let unlisten: (() => void) | null = null;
     void listenDownloadProgress((p) => {
-      progress = p.active ? p : null;
-      if (!p.active) {
-        void refresh();
-      }
+      if (!p.active) void refresh();
     }).then((fn) => {
       unlisten = fn;
     });
@@ -159,7 +171,7 @@
   });
 </script>
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-6">
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
     <div>
       <div class="text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
@@ -171,21 +183,43 @@
       </p>
     </div>
 
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        onclick={() => void refresh()}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
-      >
-        <Icon name="refresh" size={13} />
-        <span>Yenile</span>
-      </button>
-      {#if stateData.items.length > 0}
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      {#if !confirmingClear}
+        <button
+          type="button"
+          onclick={() => void refresh()}
+          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+        >
+          <Icon name="refresh" size={13} />
+          <span>Yenile</span>
+        </button>
+      {/if}
+      {#if stateData.items.length > 0 && confirmingClear}
+        <span role="status" class="text-xs text-red-200">
+          {stateData.items.length} parça ({formatMb(stateData.totalBytes)}) silinsin mi?
+        </span>
         <button
           type="button"
           disabled={busyClear}
           onclick={() => void handleClearAll()}
-          class="inline-flex items-center gap-1.5 rounded-xl bg-red-500/12 px-3 py-1.5 text-xs text-red-300 ring-1 ring-red-400/20 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+          class="rounded-xl bg-red-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-400 disabled:opacity-50"
+        >
+          {busyClear ? "Siliniyor..." : "Hepsini sil"}
+        </button>
+        <!-- Covers the place of the first button, so a double click cancels instead of deleting. -->
+        <button
+          type="button"
+          disabled={busyClear}
+          onclick={() => (confirmingClear = false)}
+          class="min-w-28 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
+        >
+          Vazgeç
+        </button>
+      {:else if stateData.items.length > 0}
+        <button
+          type="button"
+          onclick={() => (confirmingClear = true)}
+          class="inline-flex items-center gap-1.5 rounded-xl bg-red-500/12 px-3 py-1.5 text-xs text-red-300 ring-1 ring-red-400/20 transition-colors hover:bg-red-500/20"
         >
           <span>Tümünü Temizle</span>
         </button>
@@ -202,7 +236,7 @@
           <span class="text-[#787d89]"> / {stateData.limitMb >= 1024 ? `${stateData.limitMb / 1024} GB` : `${stateData.limitMb} MB`}</span>
         </div>
         <div class="mt-0.5 text-[11px] text-[#787d89]">
-          {stateData.items.length} parça önbellekte hazır
+          {readyItems.length} parça önbellekte hazır
         </div>
       </div>
 
@@ -251,11 +285,37 @@
     </div>
   </div>
 
-  {#if progress?.active}
+  {#if missingTracks.length > 0}
+    <div
+      role="status"
+      class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20"
+    >
+      <span>
+        {missingTracks.length} parçanın seçili kalitede dosyası yok. Bu parçalar çalarken internetten iner.
+      </span>
+      <button
+        type="button"
+        disabled={progress !== null}
+        onclick={() => void handleDownloadMissing()}
+        class="shrink-0 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/30 disabled:opacity-50"
+      >
+        {progress ? "İndiriliyor..." : "Yeniden İndir"}
+      </button>
+    </div>
+  {/if}
+
+  {#if progress}
     <div class="mb-5 rounded-2xl bg-[#38d9e8]/10 p-3.5 ring-1 ring-[#38d9e8]/30">
-      <div class="flex items-center justify-between text-xs text-[#eceef2]">
-        <span class="truncate">İndiriliyor: <strong>{progress.trackName}</strong></span>
+      <div class="flex items-center justify-between gap-3 text-xs text-[#eceef2]">
+        <span class="min-w-0 flex-1 truncate">İndiriliyor: <strong>{progress.trackName}</strong></span>
         <span class="shrink-0 tabular-nums text-[#5eead4]">{progress.current} / {progress.total}</span>
+        <button
+          type="button"
+          onclick={() => spotifyStore.stopDownloads()}
+          class="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.14]"
+        >
+          Durdur
+        </button>
       </div>
       <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
         <div
@@ -330,7 +390,9 @@
             onclick={() => void spotifyStore.playTrack(item.track)}
             class="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
-            {#if item.track.albumImageUrl}
+            {#if appState.ecoMode && appState.ecoHideRowCovers}
+              <!-- Eco draws no row covers -->
+            {:else if item.track.albumImageUrl}
               <img
                 src={cachedCoverUrl(item.track.albumImageUrl)}
                 alt={item.track.albumName}
@@ -348,6 +410,11 @@
                 <span class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
                   {item.track.name}
                 </span>
+                {#if isMissing(item)}
+                  <span class="shrink-0 rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-200">
+                    Dosya yok
+                  </span>
+                {/if}
                 {#if item.hasLyrics}
                   <span class="shrink-0 rounded-full bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]">
                     Sözler
@@ -364,7 +431,7 @@
           </button>
 
           <span class="hidden shrink-0 text-[11px] tabular-nums text-[#6d727e] sm:inline">
-            {formatMb(item.fileSizeBytes)}
+            {isMissing(item) ? "" : formatMb(item.fileSizeBytes)}
           </span>
 
           <div class="flex shrink-0 items-center gap-1">

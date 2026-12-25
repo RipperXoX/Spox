@@ -3,8 +3,17 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type RepeatMode = "off" | "context" | "track";
 
+export type ConnectionPhase =
+  | "stopped"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "waiting_network"
+  | "failed";
+
 export interface LocalEngineStatus {
   running: boolean;
+  connection?: ConnectionPhase;
   deviceName: string;
   isPlaying: boolean;
   shuffle: boolean;
@@ -352,14 +361,22 @@ export async function playSpotify(options?: {
   trackUri?: string;
   deviceId?: string;
   shuffle?: boolean;
+  positionMs?: number;
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_spotify", {
+    positionMs: options?.positionMs ? Math.round(options.positionMs) : null,
     contextUri: options?.contextUri ?? null,
     trackUri: options?.trackUri ?? null,
     deviceId: options?.deviceId ?? null,
     shuffle: options?.shuffle ?? null,
   });
+}
+
+/** Reconnects right away instead of waiting for the next scheduled attempt. */
+export async function retryConnection(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("retry_connection");
 }
 
 export async function pauseSpotify(deviceId?: string): Promise<void> {
@@ -382,6 +399,12 @@ export async function setVolume(volumePercent: number, deviceId?: string): Promi
   return invoke("set_volume", { volumePercent, deviceId: deviceId ?? null });
 }
 
+/** Only changes what is heard here. Spotify is not told. */
+export async function fadeVolume(volumePercent: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("fade_volume", { volumePercent });
+}
+
 export async function transferPlayback(deviceId: string, play = true): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("transfer_playback", { deviceId, play });
@@ -397,9 +420,11 @@ export async function playOnDevice(params: {
   contextUri?: string;
   uris?: string[];
   offsetUri?: string;
+  positionMs?: number;
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_on_device", {
+    positionMs: params.positionMs ? Math.round(params.positionMs) : null,
     deviceId: params.deviceId,
     contextUri: params.contextUri ?? null,
     uris: params.uris ?? null,
@@ -512,6 +537,30 @@ export async function trimMemory(): Promise<number> {
   }
 }
 
+async function setLowMemory(low: boolean): Promise<void> {
+  if (isTauriRuntime()) await invoke("set_low_memory", { low }).catch(() => {});
+}
+
+let lowMemoryTimer: ReturnType<typeof setTimeout> | undefined;
+
+/// Makes the browser behind the page give memory back. `hold` keeps it that way until
+/// `endLowMemory`, for a window nobody looks at.
+export function freeBrowserMemory(hold = document.hidden) {
+  clearTimeout(lowMemoryTimer);
+  void setLowMemory(true);
+  if (!hold) lowMemoryTimer = setTimeout(endLowMemory, 4_000);
+}
+
+export function endLowMemory() {
+  clearTimeout(lowMemoryTimer);
+  void setLowMemory(false);
+}
+
+export async function readCopiedClientId(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>("read_copied_client_id").catch(() => null);
+}
+
 export async function getAutostartEnabled(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {
@@ -526,10 +575,10 @@ export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("set_autostart_enabled", { enabled });
 }
 
-export async function setWebSdkActive(active: boolean): Promise<void> {
+export async function setWebSdkState(loaded: boolean, playing: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   try {
-    await invoke("set_web_sdk_active", { active });
+    await invoke("set_web_sdk_state", { loaded, playing });
   } catch {
     // ignore
   }
@@ -654,6 +703,12 @@ export async function setDiscordRpcEnabled(enabled: boolean): Promise<void> {
   return invoke("set_discord_rpc_enabled", { enabled });
 }
 
+/** Pauses Discord for Eco without changing the user's setting. */
+export async function setDiscordRpcPaused(paused: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_discord_rpc_paused", { paused });
+}
+
 export async function getSavedShows(
   limit = 30,
   offset = 0,
@@ -734,6 +789,119 @@ export async function setObsOverlayEnabled(enabled: boolean): Promise<ObsOverlay
     return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492" };
   }
   return invoke<ObsOverlayStatus>("set_obs_overlay_enabled", { enabled });
+}
+
+export interface SoloistStatus {
+  supported: boolean;
+  installed: boolean;
+  keySaved: boolean;
+  running: boolean;
+  loggedIn: boolean;
+  deviceId: string | null;
+  expiresInDays: number | null;
+  error: string | null;
+}
+
+export interface SoloistEntity {
+  uri: string;
+  entity_type: string;
+  decorations: {
+    identity?: { name: string };
+    visual_identity?: { cover?: { url: string; size: string }[] };
+    parent?: { entity: SoloistEntity };
+    creators?: { entity: SoloistEntity }[];
+    playback?: { duration_ms?: number; content_ratings?: string[] };
+  };
+}
+
+export interface SoloistPosition {
+  position_ms: number;
+  timestamp_ms: number;
+  speed: number;
+}
+
+/** What Soloist reports. Which fields are there depends on `type`. "stopped" comes from Spox. */
+export interface SoloistMessage {
+  type: string;
+  error?: string;
+  /** Of a `download` message. */
+  percent?: number;
+  message?: string;
+  logged_in?: boolean;
+  is_active?: boolean;
+  status?: "idle" | "playing" | "paused" | "buffering";
+  item?: SoloistEntity;
+  position?: SoloistPosition;
+  volume?: number;
+  options?: { shuffle: boolean; repeat: RepeatMode };
+  upcoming?: { item: SoloistEntity }[];
+}
+
+const NO_SOLOIST: SoloistStatus = {
+  supported: false,
+  installed: false,
+  keySaved: false,
+  running: false,
+  loggedIn: false,
+  deviceId: null,
+  expiresInDays: null,
+  error: null,
+};
+
+export async function getSoloistStatus(): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  return invoke("get_soloist_status");
+}
+
+/** Installs a Soloist archive from the download folder, if there is a new one. */
+export async function installSoloist(): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  return invoke("install_soloist");
+}
+
+/** Gets the current Soloist from Spotify and installs it. Progress comes as `download` messages. */
+export async function downloadSoloist(): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  return invoke("download_soloist");
+}
+
+export async function saveSoloistKey(key: string): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  return invoke("save_soloist_key", { key });
+}
+
+let soloistStopped: Promise<void> = Promise.resolve();
+
+export async function startSoloist(volume: number): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  // Calls run side by side in Rust, so a stop could otherwise end the new one.
+  await soloistStopped;
+  return invoke("start_soloist", { volume: Math.round(volume) });
+}
+
+export function stopSoloist(): Promise<void> {
+  if (isTauriRuntime()) soloistStopped = invoke<void>("stop_soloist").catch(() => {});
+  return soloistStopped;
+}
+
+export async function removeSoloist(): Promise<SoloistStatus> {
+  if (!isTauriRuntime()) return NO_SOLOIST;
+  return invoke("remove_soloist");
+}
+
+export async function sendToSoloist(
+  command: string,
+  fields: Record<string, unknown> = {}
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("soloist_command", { command, fields });
+}
+
+export async function listenSoloist(
+  handler: (message: SoloistMessage) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<SoloistMessage>("spox://soloist", (event) => handler(event.payload));
 }
 
 export async function setShuffle(enabled: boolean): Promise<void> {
@@ -930,6 +1098,12 @@ export async function setAudioQuality(kbps: number): Promise<number> {
   return invoke<number>("set_audio_quality", { kbps });
 }
 
+/** Streams in a lower quality for Eco without changing the user's setting. */
+export async function setEcoQuality(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_eco_quality", { enabled });
+}
+
 export async function getTopArtistsMonth(limit = 14): Promise<ArtistSummary[]> {
   if (!isTauriRuntime()) return [];
   return invoke<ArtistSummary[]>("get_top_artists_month", { limit });
@@ -1114,6 +1288,8 @@ export interface DownloadedTrackItem {
   hasLyrics: boolean;
   hasCover: boolean;
   downloadedAt: number;
+  /** There is no file in the chosen quality, so the song streams until it is downloaded again. */
+  missing: boolean;
 }
 
 export interface DownloadsState {
@@ -1126,7 +1302,16 @@ export interface DownloadProgressPayload {
   current: number;
   total: number;
   trackName: string;
+  /** The song that was completed just before this event. */
+  finishedId?: string | null;
   active: boolean;
+}
+
+export interface DownloadResult {
+  downloaded: number;
+  /** Were on disk before, in the chosen quality. */
+  already: number;
+  stopped: boolean;
 }
 
 export async function getDownloadsState(): Promise<DownloadsState> {
@@ -1138,9 +1323,14 @@ export async function downloadTracks(
   tracks: TrackItem[],
   includeLyrics: boolean,
   includeCovers: boolean
-): Promise<number> {
-  if (!isTauriRuntime()) return 0;
-  return invoke<number>("download_tracks", { tracks, includeLyrics, includeCovers });
+): Promise<DownloadResult> {
+  if (!isTauriRuntime()) return { downloaded: 0, already: 0, stopped: false };
+  return invoke<DownloadResult>("download_tracks", { tracks, includeLyrics, includeCovers });
+}
+
+export async function stopDownloads(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("stop_downloads");
 }
 
 export async function removeDownloadedTrack(trackId: string): Promise<void> {

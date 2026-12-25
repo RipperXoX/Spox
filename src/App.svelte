@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import TabBar from "./lib/components/TabBar.svelte";
+  import ConnectionBanner from "./lib/components/ConnectionBanner.svelte";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import LoginView from "./lib/components/LoginView.svelte";
   import TrackList from "./lib/components/TrackList.svelte";
@@ -40,11 +42,17 @@
     listenPowerChanges,
     setAudioQuality,
     setDiscordRpcEnabled,
+    setDiscordRpcPaused,
+    setEcoQuality,
     setEcoTrayEnabled,
     setPlaylistFollowed,
-    setWebSdkActive,
+    retryConnection,
+    setWebSdkState,
     syncOsMedia,
     toggleMiniPlayer,
+    endLowMemory,
+    freeBrowserMemory,
+    isTauriRuntime,
     trimMemory,
     uploadPlaylistCover,
     type SystemHealth,
@@ -315,7 +323,11 @@
     const keepSearch =
       tabsStore.activeTab?.kind === "search" || tabsStore.splitTab?.kind === "search";
     spotifyStore.pruneInactiveMemory(keepPlaylists, keepSearch);
-    void trimMemory();
+    // The DRM player runs inside the browser, so it is left alone while it plays.
+    if (!spotifyStore.isWebSdkPlaying) {
+      void trimMemory();
+      freeBrowserMemory();
+    }
     appState.markMemoryCleaned();
   }
 
@@ -334,103 +346,76 @@
     return () => clearTimeout(t);
   });
 
-  // Real Eco Mode power & RAM actions: bitrate, Discord RPC, minimal panels, auto-Zen, and Win32 memory trim.
-  let preEcoBitrate: number | null = null;
-  let preEcoDiscord: boolean | null = null;
-  let preEcoLayout: LayoutProfile | null = null;
-  let lastAppliedEco = appState.ecoMode;
+  // Eco actions. Each one follows its own switch, also when that is flipped while Eco is on or
+  // when Spox starts with Eco on. None of them overwrites a setting the user chose.
   $effect(() => {
-    const eco = appState.ecoMode;
-    const lowerBitrate = appState.ecoLowerBitrate;
-    const pauseDiscord = appState.ecoPauseDiscord;
-    const minimalPanels = appState.ecoMinimalPanels;
-    const autoZen = appState.ecoAutoZen;
-    const shouldTrim = appState.ecoTrimMemory;
-    if (eco === lastAppliedEco) return;
-    lastAppliedEco = eco;
+    void setEcoQuality(appState.ecoMode && appState.ecoLowerBitrate).catch(() => {});
+  });
+
+  $effect(() => {
+    void setDiscordRpcPaused(appState.ecoMode && appState.ecoPauseDiscord).catch(() => {});
+  });
+
+  $effect(() => {
+    const zen = appState.ecoMode && appState.ecoAutoZen;
+    untrack(() => appState.setEcoZen(zen));
+  });
+
+  let paneBeforeEco: typeof appState.rightPaneMode | null = null;
+  $effect(() => {
+    const minimal = appState.ecoMode && appState.ecoMinimalPanels;
     untrack(() => {
-      if (eco) {
-        // Drop ambient radial gradient immediately so GPU layer is freed.
-        appState.coverTint = null;
-        lastTintUrl = null;
-        if (minimalPanels) {
-          appState.rightPaneMode = "queue";
-          if (tabsStore.activeTab?.kind === "lyrics") {
-            tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" });
-          }
+      if (minimal) {
+        paneBeforeEco = appState.rightPaneMode;
+        appState.rightPaneMode = "queue";
+        if (tabsStore.activeTab?.kind === "lyrics") {
+          tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" });
         }
-        if (autoZen && appState.layout !== "zen") {
-          preEcoLayout = appState.layout;
-          appState.setLayout("zen");
-        }
-        if (spotifyStore.isAuthenticated) {
-          if (lowerBitrate && audioQualityKbps > 160) {
-            preEcoBitrate = audioQualityKbps;
-            void setAudioQuality(160)
-              .then((applied) => {
-                audioQualityKbps = applied;
-              })
-              .catch(() => {});
-          }
-          if (pauseDiscord && discordRpcEnabled) {
-            preEcoDiscord = true;
-            discordRpcEnabled = false;
-            void setDiscordRpcEnabled(false).catch(() => {});
-          }
-        }
-        if (shouldTrim) {
-          setTimeout(() => runMemoryCleanup(), 350);
-        }
-      } else {
-        if (preEcoLayout) {
-          const restoreLayout = preEcoLayout;
-          preEcoLayout = null;
-          appState.setLayout(restoreLayout);
-        }
-        if (spotifyStore.isAuthenticated) {
-          if (preEcoBitrate && preEcoBitrate !== audioQualityKbps) {
-            const restore = preEcoBitrate;
-            preEcoBitrate = null;
-            void setAudioQuality(restore)
-              .then((applied) => {
-                audioQualityKbps = applied;
-              })
-              .catch(() => {});
-          }
-          if (preEcoDiscord) {
-            preEcoDiscord = null;
-            discordRpcEnabled = true;
-            void setDiscordRpcEnabled(true).catch(() => {});
-          }
-        }
+      } else if (paneBeforeEco) {
+        if (appState.rightPaneMode === "queue") appState.rightPaneMode = paneBeforeEco;
+        paneBeforeEco = null;
       }
     });
   });
 
-  // Keep Rust tray manager aware of whether Official DRM (Web Playback SDK) is active
-  // so closing the window hides to tray (preserving DRM audio) instead of destroying WebView2.
   $effect(() => {
-    void setWebSdkActive(spotifyStore.audioEngineMode === "web-sdk");
+    if (!appState.ecoMode || !appState.ecoTrimMemory) return;
+    const t = setTimeout(() => runMemoryCleanup(), 350);
+    return () => clearTimeout(t);
+  });
+
+  let onBattery = $state<boolean | null>(null);
+  $effect(() => {
+    const battery = onBattery;
+    // Turning the switch on while already on battery counts too.
+    void appState.ecoAutoBattery;
+    if (battery !== null) untrack(() => appState.applyPowerSource(battery));
+  });
+
+  // Closing the window hides it while the official DRM player plays in it. Otherwise the whole
+  // WebView can go, which frees its memory.
+  $effect(() => {
+    void setWebSdkState(spotifyStore.isWebSdkLoaded, spotifyStore.isWebSdkPlaying);
   });
 
   // Smooth Crossfade monitor: ramps volume down during the final N seconds and restores on next track.
   let crossfadeActiveForUri: string | null = null;
   let crossfadeRestoreVol: number | null = null;
+  let crossfadeSkippedUri: string | null = null;
   $effect(() => {
     const cfSec = appState.crossfadeSeconds;
     const pb = spotifyStore.playback;
     const tr = pb?.track;
-    if (cfSec <= 0 || !pb?.isPlaying || !tr || tr.durationMs < cfSec * 1000 + 8000) {
-      if (crossfadeRestoreVol !== null && crossfadeActiveForUri && tr?.uri !== crossfadeActiveForUri) {
-        const restore = crossfadeRestoreVol;
-        crossfadeRestoreVol = null;
-        crossfadeActiveForUri = null;
-        void spotifyStore.changeVolume(restore);
-      }
-      return;
+    if (crossfadeRestoreVol !== null && tr?.uri !== crossfadeActiveForUri) {
+      const restore = crossfadeRestoreVol;
+      crossfadeRestoreVol = null;
+      crossfadeActiveForUri = null;
+      void spotifyStore.changeVolume(restore);
     }
+    if (cfSec <= 0 || !pb?.isPlaying || !tr || tr.durationMs < cfSec * 1000 + 8000) return;
     const remainingMs = tr.durationMs - pb.progressMs;
     const cfMs = cfSec * 1000;
+    if (remainingMs > cfMs) crossfadeSkippedUri = null;
     if (remainingMs > 0 && remainingMs <= cfMs) {
       if (crossfadeActiveForUri !== tr.uri) {
         crossfadeActiveForUri = tr.uri;
@@ -440,9 +425,10 @@
       const ratio = Math.max(0.08, remainingMs / cfMs);
       const nextVol = Math.round(baseVol * ratio);
       if (baseVol > 0) {
-        void spotifyStore.changeVolume(nextVol);
+        void spotifyStore.changeVolume(nextVol, { remember: false });
       }
-      if (remainingMs <= 800) {
+      if (remainingMs <= 800 && crossfadeSkippedUri !== tr.uri) {
+        crossfadeSkippedUri = tr.uri;
         void spotifyStore.next();
       }
     } else if (crossfadeRestoreVol !== null && crossfadeActiveForUri === tr.uri && remainingMs > cfMs + 1500) {
@@ -453,16 +439,34 @@
     }
   });
 
-  // Automatically trim idle WebView2 working-set RAM whenever window is minimized / hidden.
+  // A window nobody sees needs little memory. The DRM player is left alone while it plays.
+  function onWindowHidden(hidden: boolean) {
+    if (!hidden) {
+      endLowMemory();
+      return;
+    }
+    if (appState.ecoTrimMemory) runMemoryCleanup();
+    if (!spotifyStore.isWebSdkPlaying) freeBrowserMemory(true);
+  }
+
   $effect(() => {
-    if (typeof document === "undefined") return;
-    const onHiddenTrim = () => {
-      if (document.hidden && appState.ecoTrimMemory) {
-        runMemoryCleanup();
-      }
-    };
-    document.addEventListener("visibilitychange", onHiddenTrim);
-    return () => document.removeEventListener("visibilitychange", onHiddenTrim);
+    const onVisibility = () => onWindowHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  });
+
+  // On Windows the page stays "visible" while its window is minimized, so the window is asked.
+  $effect(() => {
+    if (!isTauriRuntime()) return;
+    const win = getCurrentWindow();
+    let minimized = false;
+    const unlisten = win.onResized(async () => {
+      const now = await win.isMinimized().catch(() => minimized);
+      if (now === minimized) return;
+      minimized = now;
+      onWindowHidden(now);
+    });
+    return () => void unlisten.then((stop) => stop()).catch(() => {});
   });
 
   // General automatic periodic memory cleanup (runs silently in background; even faster in Eco Mode).
@@ -520,9 +524,7 @@
     void getSystemHealth().then((res) => {
       health = res;
       ecoTrayEnabled = res.ecoTrayEnabled;
-      if (res.onBattery && appState.ecoAutoBattery) {
-        appState.ecoMode = true;
-      }
+      onBattery = res.onBattery;
     });
     void getDiscordRpcEnabled().then((enabled) => {
       discordRpcEnabled = enabled;
@@ -545,10 +547,8 @@
     let unlistenPower: (() => void) | null = null;
     let unlistenMedia: (() => void) | null = null;
 
-    void listenPowerChanges(({ onBattery }) => {
-      if (appState.ecoAutoBattery) {
-        appState.ecoMode = onBattery;
-      }
+    void listenPowerChanges((power) => {
+      onBattery = power.onBattery;
     }).then((fn) => {
       if (disposed) fn();
       else unlistenPower = fn;
@@ -599,6 +599,7 @@
       isOffline = false;
       spotifyStore.showToast("İnternet bağlantısı geri geldi");
       if (spotifyStore.isAuthenticated) {
+        void retryConnection();
         void spotifyStore.loadAuthenticatedData(false);
         void spotifyStore.refreshPlayback();
       }
@@ -1171,7 +1172,7 @@
 
     <main class="flex min-w-0 flex-1 overflow-hidden">
       <section
-        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
+        class="spox-page flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-[#191b1f] px-7 py-6"
         style={mainAmbientStyle}
       >
         {#if isOffline}
@@ -1185,6 +1186,10 @@
               İndirilenleri Aç
             </button>
           </div>
+        {/if}
+
+        {#if !isOffline}
+          <ConnectionBanner />
         {/if}
 
         {#if availableUpdate && !updateDismissed}
@@ -1231,7 +1236,7 @@
 
         {#if spotifyStore.isAuthenticated && spotifyStore.errorMessage}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
-            <span>{spotifyStore.errorMessage}</span>
+            <span>{spotifyStore.errorMessage.replace(/^Error: /, "")}</span>
             <div class="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -1302,7 +1307,8 @@
           {@const canEditPl = isOwnedPlaylist(plSummary?.ownerName ?? tabsStore.activeTab.subtitle)}
           {@const durationLabel = formatTotalDuration(plTracks)}
           {@const dlCount = spotifyStore.getPlaylistDownloadedCount(pid)}
-          {@const allDl = plTracks.length > 0 && dlCount >= plTracks.length}
+          {@const allDl = spotifyStore.isPlaylistFullyDownloaded(pid)}
+          {@const downloadingPl = Boolean(spotifyStore.downloadingLists[pid])}
           {@const plCoverUrl = plSummary?.imageUrl ?? tabsStore.activeTab.imageUrl ?? null}
           {@const plMosaicUrls = plSummary?.mosaicUrls?.length
             ? plSummary.mosaicUrls
@@ -1385,7 +1391,11 @@
 
                 <button
                   type="button"
-                  onclick={() =>
+                  onclick={() => {
+                    if (downloadingPl) {
+                      spotifyStore.stopDownloads();
+                      return;
+                    }
                     void spotifyStore.downloadTrackList(spotifyStore.playlistTracks[pid] ?? [], {
                       id: pid,
                       uri: tabsStore.activeTab?.playlistUri ?? `spotify:playlist:${pid}`,
@@ -1393,18 +1403,25 @@
                       ownerName: plSummary?.ownerName ?? tabsStore.activeTab?.subtitle ?? "",
                       imageUrl: plCoverUrl,
                       mosaicUrls: plMosaicUrls,
-                    })}
-                  class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {allDl
+                    });
+                  }}
+                  class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {allDl || downloadingPl
                     ? 'text-[#5eead4]'
                     : 'text-[#989da8] hover:text-white'}"
-                  title={allDl
-                    ? `İndirildi (${dlCount} parça)`
-                    : dlCount > 0
-                      ? `İndir (${dlCount}/${plTracks.length})`
-                      : "Tümünü çevrimdışı önbelleğe indir"}
-                  aria-label="Listeyi indir"
+                  title={downloadingPl
+                    ? "İndirmeyi durdur"
+                    : allDl
+                      ? `İndirildi (${dlCount} parça)`
+                      : dlCount > 0
+                        ? `Eksikleri indir (${dlCount}/${plMeta?.total ?? plTracks.length} inmiş)`
+                        : "Tümünü çevrimdışı önbelleğe indir"}
+                  aria-label={downloadingPl ? "İndirmeyi durdur" : "Listeyi indir"}
                 >
-                  {#if allDl}
+                  {#if downloadingPl}
+                    <span class="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.75px] border-[#5eead4]">
+                      <span class="h-[7px] w-[7px] rounded-[1.5px] bg-[#5eead4]"></span>
+                    </span>
+                  {:else if allDl}
                     <span class="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.75px] border-[#5eead4]">
                       <Icon name="check" size={11} />
                     </span>
@@ -1604,7 +1621,7 @@
           <ProfileView />
         {:else if tabsStore.activeTab?.kind === "user-profile" && tabsStore.activeTab.entityId}
           {#key tabsStore.activeTab.entityId}
-            <ProfileView userId={tabsStore.activeTab.entityId} />
+            <ProfileView userId={tabsStore.activeTab.entityId} name={tabsStore.activeTab.title} />
           {/key}
         {:else if tabsStore.activeTab?.kind === "downloads"}
           <DownloadsView />
@@ -1649,7 +1666,7 @@
         ></button>
         <section
           style="width: {appState.splitWidth}px;"
-          class="spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
+          class="spox-page spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-[#16171b] p-5"
         >
           <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
@@ -1704,7 +1721,7 @@
                         Henüz çalınan parça kaydı yok.
                       </div>
                     {:else}
-                      <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
+                      <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto">
                         {#each spotifyStore.recentTracks as entry (entry.track.id + ":" + entry.playedAt)}
                           {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
                           <button

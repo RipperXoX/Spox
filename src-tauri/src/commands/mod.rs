@@ -1,11 +1,13 @@
 use tauri::Emitter;
 use crate::audio::eq::{AudioLevels, EqConfig};
-use crate::audio::{LocalAudioEngine, LocalEngineStatus};
+use crate::audio::reconnect::ResumePoint;
+use crate::audio::{AudioError, LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED};
 use crate::extras::{self, CoverTint, LyricsResult};
+use crate::soloist::{Soloist, SoloistStatus};
 use crate::spotify::{
     AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
     ListeningActivity, NotificationItem, PagedTracks, PlaybackState, PlaylistSummary,
@@ -19,12 +21,14 @@ use crate::system::shortcuts::{
 use crate::system::{self, ResourceUsage, SystemManager, SETTING_ECO_TRAY};
 use chrono::Datelike;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
 const SETTING_EQ_CONFIG: &str = "eq_config_v1";
 const SETTING_AUDIO_BITRATE: &str = "audio_bitrate_kbps_v1";
+const RECONNECTING_MESSAGE: &str = "Spotify bağlantısı yeniden kuruluyor, birazdan tekrar dene.";
 
 pub struct AppState {
     pub http: reqwest::Client,
@@ -35,6 +39,12 @@ pub struct AppState {
     pub system: Arc<SystemManager>,
     pub discord: Arc<DiscordRpcManager>,
     pub obs: Arc<ObsOverlayManager>,
+    pub soloist: Arc<Soloist>,
+    discord_paused: AtomicBool,
+    /// One batch of downloads runs at a time; the next one waits here.
+    download_queue: tokio::sync::Mutex<()>,
+    /// Changes when the user stops the downloads.
+    download_stop: tokio::sync::watch::Sender<u64>,
 }
 
 impl AppState {
@@ -93,6 +103,10 @@ impl AppState {
             .map(|v| v == "true")
             .unwrap_or(false);
         let obs = Arc::new(ObsOverlayManager::new(obs_initial));
+        let soloist_dir = dirs::data_local_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Spox")
+            .join("soloist");
 
         Ok(Self {
             http,
@@ -103,6 +117,10 @@ impl AppState {
             system,
             discord,
             obs,
+            soloist: Arc::new(Soloist::new(soloist_dir)),
+            discord_paused: AtomicBool::new(false),
+            download_queue: tokio::sync::Mutex::new(()),
+            download_stop: tokio::sync::watch::Sender::new(0),
         })
     }
 }
@@ -327,7 +345,7 @@ pub fn set_eq_config(state: State<'_, AppState>, config: EqConfig) -> Result<EqC
 
 #[tauri::command]
 pub fn get_discord_rpc_enabled(state: State<'_, AppState>) -> bool {
-    state.discord.is_enabled()
+    matches!(state.cache.get_setting(SETTING_DISCORD_RPC), Ok(Some(v)) if v == "true")
 }
 
 #[tauri::command]
@@ -353,16 +371,34 @@ pub async fn set_discord_rpc_enabled(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
+    state
+        .cache
+        .set_setting(SETTING_DISCORD_RPC, if enabled { "true" } else { "false" })
+        .map_err(|e| e.to_string())?;
+    apply_discord_rpc(&state).await;
+    Ok(())
+}
+
+/// Eco pauses Discord without changing what the user chose.
+#[tauri::command]
+pub async fn set_discord_rpc_paused(
+    state: State<'_, AppState>,
+    paused: bool,
+) -> Result<(), String> {
+    if state.discord_paused.swap(paused, Ordering::AcqRel) != paused {
+        apply_discord_rpc(&state).await;
+    }
+    Ok(())
+}
+
+async fn apply_discord_rpc(state: &State<'_, AppState>) {
+    let enabled =
+        get_discord_rpc_enabled(state.clone()) && !state.discord_paused.load(Ordering::Acquire);
     let discord = Arc::clone(&state.discord);
     let _ = tauri::async_runtime::spawn_blocking(move || {
         discord.set_enabled(enabled);
     })
     .await;
-
-    state
-        .cache
-        .set_setting(SETTING_DISCORD_RPC, if enabled { "true" } else { "false" })
-        .map_err(|e| e.to_string())?;
 
     // If enabling while music is already playing locally, push presence right away.
     if enabled {
@@ -389,7 +425,6 @@ pub async fn set_discord_rpc_enabled(
             }
         }
     }
-    Ok(())
 }
 
 #[tauri::command]
@@ -959,17 +994,18 @@ pub async fn start_local_engine(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<LocalEngineStatus, String> {
-    let token = state
-        .auth
-        .get_valid_access_token()
-        .await
-        .map_err(|e| e.to_string())?;
-
     state
         .audio
-        .start(&token, Some(app))
+        .ensure_running(&state.auth, &app)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Called when the internet comes back or the user asks to try again.
+#[tauri::command]
+pub async fn retry_connection(state: State<'_, AppState>) -> Result<(), String> {
+    state.audio.retry_now().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1026,7 +1062,7 @@ pub async fn login_spotify(
 ) -> Result<SpotifyUser, String> {
     let _ = state.cache.set_setting(SETTING_SPOTIFY_CLIENT_ID, "");
 
-    let tokens = state
+    state
         .auth
         .start_pkce_login(None)
         .await
@@ -1037,7 +1073,7 @@ pub async fn login_spotify(
     let _ = state.cache.clear_responses();
 
     // Start local librespot engine automatically (non-fatal if account is not Premium).
-    let _ = state.audio.start(&tokens.access_token, Some(app)).await;
+    let _ = state.audio.ensure_running(&state.auth, &app).await;
 
     // Prefer internal SpClient profile (zero Web API rate limit), fall back to Web API.
     if let Ok(user) = state.audio.fetch_spclient_user().await {
@@ -1061,6 +1097,7 @@ pub async fn login_spotify(
 #[tauri::command]
 pub async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
     state.audio.shutdown().await;
+    state.soloist.stop().await;
     state.system.update_os_media(None, None, None, None, None, false);
     let discord = Arc::clone(&state.discord);
     let _ = tauri::async_runtime::spawn_blocking(move || discord.disconnect()).await;
@@ -1077,7 +1114,10 @@ pub async fn get_current_user(
     let force = force_refresh.unwrap_or(false);
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<SpotifyUser>("user:me") {
-            return Ok(cached);
+            // Older versions stored the id as the name when Spotify could not be reached.
+            if cached.display_name != cached.id {
+                return Ok(cached);
+            }
         }
     }
     if state.audio.is_running().await {
@@ -1473,14 +1513,35 @@ pub async fn play_spotify(
     track_uri: Option<String>,
     device_id: Option<String>,
     shuffle: Option<bool>,
+    position_ms: Option<u32>,
 ) -> Result<(), String> {
     let starting_new_item = context_uri.is_some() || track_uri.is_some();
+
+    // The connection dropped: play the interrupted song as soon as it is back.
+    if device_id.is_none() && !starting_new_item && state.audio.control_pending(Some(true)).await {
+        return Ok(());
+    }
 
     // If no external device is specified and local engine isn't running yet, auto-start it
     // so playback goes directly through zero-rate-limit librespot instead of Web API.
     if device_id.is_none() && starting_new_item && !state.audio.is_running().await {
-        if let Ok(token) = state.auth.get_valid_access_token().await {
-            let _ = state.audio.start(&token, Some(app)).await;
+        // Kept as the song to play in case the connection only comes back later. Nothing is asked
+        // of Spotify's Web API then: without an engine it could only answer "no active device".
+        let point = ResumePoint {
+            context_uri: context_uri.clone(),
+            uris: track_uri.iter().cloned().collect(),
+            track_uri: track_uri.clone(),
+            position_ms: position_ms.unwrap_or(0),
+            playing: true,
+        };
+        state.audio.play_when_connected(point, shuffle).await;
+        match state.audio.connect_only(&state.auth, &app).await {
+            Ok(()) => state.audio.forget_pending(),
+            Err(AudioError::SignedOut) => {
+                state.audio.forget_pending();
+                return Err(AudioError::SignedOut.to_string());
+            }
+            Err(_) => return Ok(()),
         }
     }
 
@@ -1491,7 +1552,12 @@ pub async fn play_spotify(
     if route_local
         && state
             .audio
-            .load_and_play(context_uri.as_deref(), track_uri.as_deref(), shuffle)
+            .load_and_play(
+                context_uri.as_deref(),
+                track_uri.as_deref(),
+                shuffle,
+                position_ms,
+            )
             .await
             .is_ok()
     {
@@ -1517,6 +1583,7 @@ pub async fn play_spotify(
                 context_uri.as_deref(),
                 if context_uri.is_none() { uris_vec.as_deref() } else { None },
                 if context_uri.is_some() { track_uri.as_deref() } else { None },
+                position_ms,
             )
             .await
             .is_ok()
@@ -1535,6 +1602,7 @@ pub async fn play_spotify(
             context_uri.as_deref(),
             track_uri.as_deref(),
             device_id.as_deref(),
+            position_ms,
         )
         .await
         .map_err(|e| {
@@ -1558,6 +1626,9 @@ pub async fn pause_spotify(
         && state.audio.is_active_playback().await
         && state.audio.pause().await.is_ok()
     {
+        return Ok(());
+    }
+    if device_id.is_none() && state.audio.control_pending(Some(false)).await {
         return Ok(());
     }
     if state
@@ -1586,6 +1657,9 @@ pub async fn next_track(
     {
         return Ok(());
     }
+    if device_id.is_none() && state.audio.has_pending_song() {
+        return Err(RECONNECTING_MESSAGE.to_string());
+    }
     if state
         .audio
         .spclient_device_command(device_id.as_deref(), "next", None)
@@ -1611,6 +1685,9 @@ pub async fn previous_track(
         && state.audio.prev().await.is_ok()
     {
         return Ok(());
+    }
+    if device_id.is_none() && state.audio.has_pending_song() {
+        return Err(RECONNECTING_MESSAGE.to_string());
     }
     if state
         .audio
@@ -1640,6 +1717,9 @@ pub async fn set_volume(
     {
         return Ok(());
     }
+    if device_id.is_none() && state.audio.set_pending_volume(volume_percent).await {
+        return Ok(());
+    }
     if state
         .audio
         .spclient_device_command(device_id.as_deref(), "volume", Some(u64::from(volume_percent)))
@@ -1659,6 +1739,12 @@ pub async fn set_volume(
         .set_volume(volume_percent, device_id.as_deref())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn fade_volume(state: State<'_, AppState>, volume_percent: u8) -> Result<(), String> {
+    state.audio.fade_volume(volume_percent).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1693,6 +1779,8 @@ pub async fn clear_websdk_client(state: State<'_, AppState>) -> Result<AuthStatu
     Ok(state.auth.status(None).await)
 }
 
+const PLAY_ON_NEW_DEVICE_RETRIES: u32 = 8;
+
 #[tauri::command]
 pub async fn play_on_device(
     state: State<'_, AppState>,
@@ -1700,29 +1788,100 @@ pub async fn play_on_device(
     context_uri: Option<String>,
     uris: Option<Vec<String>>,
     offset_uri: Option<String>,
+    position_ms: Option<u32>,
 ) -> Result<(), String> {
-    if state
-        .audio
-        .spclient_play_on_device(
+    let send = || {
+        state.audio.spclient_play_on_device(
             &device_id,
             context_uri.as_deref(),
             uris.as_deref(),
             offset_uri.as_deref(),
+            position_ms,
         )
-        .await
-        .is_err()
-    {
+    };
+    let mut sent = send().await;
+    // A player that has only just started is unknown to Spotify's servers (404) or not ready to
+    // take a song (502) for a moment.
+    for _ in 0..PLAY_ON_NEW_DEVICE_RETRIES {
+        if !matches!(&sent, Err(e) if e.contains(" 404 ") || e.contains(" 502 ")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        sent = send().await;
+    }
+    if let Err(e) = sent {
+        log::warn!("direct play on another device failed: {e}");
         let fallback_track = offset_uri
             .as_deref()
             .or_else(|| uris.as_ref().and_then(|v| v.first().map(String::as_str)));
         state
             .spotify
-            .play(context_uri.as_deref(), fallback_track, Some(&device_id))
+            .play(context_uri.as_deref(), fallback_track, Some(&device_id), position_ms)
             .await
             .map_err(|e| e.to_string())?;
     }
     state.audio.mark_remote_active().await;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn get_soloist_status(state: State<'_, AppState>) -> Result<SoloistStatus, String> {
+    Ok(state.soloist.status().await)
+}
+
+#[tauri::command]
+pub async fn install_soloist(state: State<'_, AppState>) -> Result<SoloistStatus, String> {
+    state.soloist.install_from_downloads().await?;
+    Ok(state.soloist.status().await)
+}
+
+#[tauri::command]
+pub async fn download_soloist(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SoloistStatus, String> {
+    state.soloist.download(&app).await?;
+    Ok(state.soloist.status().await)
+}
+
+#[tauri::command]
+pub async fn save_soloist_key(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<SoloistStatus, String> {
+    state.soloist.save_key(&key).await?;
+    Ok(state.soloist.status().await)
+}
+
+#[tauri::command]
+pub async fn start_soloist(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    volume: u8,
+) -> Result<SoloistStatus, String> {
+    state.soloist.start(&app, volume).await?;
+    Ok(state.soloist.status().await)
+}
+
+#[tauri::command]
+pub async fn stop_soloist(state: State<'_, AppState>) -> Result<(), String> {
+    state.soloist.stop().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn soloist_command(
+    state: State<'_, AppState>,
+    command: String,
+    fields: serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+    state.soloist.send(&command, fields).await
+}
+
+#[tauri::command]
+pub async fn remove_soloist(state: State<'_, AppState>) -> Result<SoloistStatus, String> {
+    state.soloist.remove().await?;
+    Ok(state.soloist.status().await)
 }
 
 #[tauri::command]
@@ -1766,7 +1925,7 @@ pub async fn transfer_playback(
             let pos_ms = u64::from(local.position_ms);
             if state
                 .audio
-                .spclient_play_on_device(&device_id, None, Some(&[track_uri]), None)
+                .spclient_play_on_device(&device_id, None, Some(&[track_uri]), None, None)
                 .await
                 .is_ok()
             {
@@ -1883,31 +2042,20 @@ pub async fn set_audio_quality(
     let _ = state
         .cache
         .set_setting(SETTING_AUDIO_BITRATE, &normalized.to_string());
-
-    // If local audio engine is running, seamlessly restart it and resume active track if playing.
-    if state.audio.is_running().await {
-        let prev = state.audio.status().await;
-        let resume_uri = if prev.is_playing {
-            prev.current_track_uri.clone()
-        } else {
-            None
-        };
-        let resume_pos = prev.position_ms;
-
-        state.audio.shutdown().await;
-        if let Ok(token) = state.auth.get_valid_access_token().await {
-            if state.audio.start(&token, Some(app)).await.is_ok() {
-                if let Some(uri) = resume_uri {
-                    if state.audio.load_and_play(None, Some(&uri), None).await.is_ok()
-                        && resume_pos > 1500
-                    {
-                        let _ = state.audio.seek(resume_pos).await;
-                    }
-                }
-            }
-        }
-    }
+    state.audio.apply_quality(&state.auth, &app).await;
     Ok(normalized)
+}
+
+/// Lowers the streaming quality while Eco is on. The chosen quality stays saved.
+#[tauri::command]
+pub async fn set_eco_quality(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.audio.set_eco_quality(enabled);
+    state.audio.apply_quality(&state.auth, &app).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -2325,6 +2473,8 @@ pub struct DownloadedTrackItem {
     pub has_lyrics: bool,
     pub has_cover: bool,
     pub downloaded_at: i64,
+    /// There is no file in the chosen quality, so the song streams until it is downloaded again.
+    pub missing: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -2338,10 +2488,13 @@ pub struct DownloadsState {
 #[tauri::command]
 pub async fn get_downloads_state(state: State<'_, AppState>) -> Result<DownloadsState, String> {
     let records = state.cache.list_downloaded_tracks();
+    let checked = crate::audio::downloads_checked(&state.cache);
+    let usable = crate::audio::usable_downloads(&state.cache, state.audio.get_bitrate_kbps());
     let mut items = Vec::with_capacity(records.len());
     for rec in records {
         if let Ok(track) = serde_json::from_str::<TrackItem>(&rec.track_json) {
             items.push(DownloadedTrackItem {
+                missing: checked && !usable.contains(&rec.track_id),
                 track,
                 file_size_bytes: rec.file_size_bytes,
                 has_lyrics: rec.has_lyrics,
@@ -2367,6 +2520,35 @@ pub async fn get_downloads_state(state: State<'_, AppState>) -> Result<Downloads
     })
 }
 
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadResult {
+    pub downloaded: usize,
+    /// Were on disk before, in the chosen quality.
+    pub already: usize,
+    pub stopped: bool,
+}
+
+fn emit_download_progress(
+    app: &AppHandle,
+    current: usize,
+    total: usize,
+    track_name: &str,
+    finished_id: Option<&str>,
+    active: bool,
+) {
+    let _ = app.emit(
+        "spox://download-progress",
+        serde_json::json!({
+            "current": current,
+            "total": total,
+            "trackName": track_name,
+            "finishedId": finished_id,
+            "active": active
+        }),
+    );
+}
+
 #[tauri::command]
 pub async fn download_tracks(
     app: AppHandle,
@@ -2374,92 +2556,147 @@ pub async fn download_tracks(
     tracks: Vec<TrackItem>,
     include_lyrics: bool,
     include_covers: bool,
-) -> Result<usize, String> {
-    let total = tracks.len();
-    if total == 0 {
-        return Ok(0);
-    }
-    let mut completed = 0usize;
-    for (idx, track) in tracks.into_iter().enumerate() {
-        let _ = app.emit(
-            "spox://download-progress",
-            serde_json::json!({
-                "current": idx + 1,
-                "total": total,
-                "trackName": track.name,
-                "active": true
-            }),
-        );
+) -> Result<DownloadResult, String> {
+    let mut stop = state.download_stop.subscribe();
+    let mut result = DownloadResult::default();
+    let _turn = tokio::select! {
+        biased;
+        _ = stop.changed() => {
+            result.stopped = true;
+            return Ok(result);
+        }
+        turn = state.download_queue.lock() => turn,
+    };
 
-        let Ok(bytes) = state.audio.precache_track_audio(&track.uri).await else {
-            continue;
+    let kbps = state.audio.get_bitrate_kbps();
+    let on_disk = crate::audio::usable_downloads(&state.cache, kbps);
+    let requested = tracks.len();
+    let todo: Vec<TrackItem> = tracks
+        .into_iter()
+        .filter(|track| !on_disk.contains(&track.id))
+        .collect();
+    result.already = requested - todo.len();
+    if todo.is_empty() {
+        return Ok(result);
+    }
+
+    let total = todo.len();
+    let mut finished: Option<&str> = None;
+    for (idx, track) in todo.iter().enumerate() {
+        emit_download_progress(&app, idx + 1, total, &track.name, finished.take(), true);
+        let connected = tokio::select! {
+            biased;
+            _ = stop.changed() => {
+                result.stopped = true;
+                break;
+            }
+            connected = state.audio.wait_until_running(std::time::Duration::from_secs(60)) => connected,
         };
-
-        let mut has_lyrics = false;
-        if include_lyrics {
-            let sp_lyrics = state.audio.fetch_spclient_lyrics(&track.id).await;
-            let artist = track.artists.first().cloned().unwrap_or_default();
-            if let Ok(res) = extras::fetch_lyrics(
-                &state.http,
-                &state.cache,
-                &track.name,
-                &artist,
-                &track.album_name,
-                track.duration_ms,
-                sp_lyrics,
-            )
-            .await
-            {
-                has_lyrics = res.found;
-            }
+        if !connected {
+            break;
         }
-
-        let mut has_cover = false;
-        if include_covers {
-            if let Some(ref cover_url) = track.album_image_url {
-                if state
-                    .cache
-                    .get_or_fetch_cover(&state.http, cover_url)
-                    .await
-                    .is_ok()
-                {
-                    has_cover = true;
-                }
+        let stop_reading = stop.clone();
+        let done = tokio::select! {
+            biased;
+            _ = stop.changed() => {
+                result.stopped = true;
+                break;
             }
+            done = download_track(&state, track, kbps, include_lyrics, include_covers, stop_reading) => done,
+        };
+        if done {
+            result.downloaded += 1;
+            finished = Some(&track.id);
         }
+    }
+    emit_download_progress(&app, total, total, "", finished, false);
 
-        if let Ok(json) = serde_json::to_string(&track) {
-            state.cache.upsert_downloaded_track(
-                &track.id,
-                &track.uri,
-                &json,
-                bytes,
-                has_lyrics,
-                has_cover,
-            );
-            completed += 1;
+    // With the first download, Eco no longer lowers the quality.
+    state.audio.apply_quality(&state.auth, &app).await;
+    Ok(result)
+}
+
+async fn download_track(
+    state: &AppState,
+    track: &TrackItem,
+    kbps: u16,
+    include_lyrics: bool,
+    include_covers: bool,
+    stop: tokio::sync::watch::Receiver<u64>,
+) -> bool {
+    let mut audio = state.audio.precache_track_audio(&track.uri, stop.clone()).await;
+    if audio.is_err() && !stop.has_changed().unwrap_or(true) {
+        // Most failures are a short network problem.
+        audio = state.audio.precache_track_audio(&track.uri, stop).await;
+    }
+    let file_size_bytes = match audio {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            log::warn!("download failed: {e}");
+            return false;
+        }
+    };
+
+    let mut has_lyrics = false;
+    if include_lyrics {
+        let sp_lyrics = state.audio.fetch_spclient_lyrics(&track.id).await;
+        let artist = track.artists.first().cloned().unwrap_or_default();
+        has_lyrics = extras::fetch_lyrics(
+            &state.http,
+            &state.cache,
+            &track.name,
+            &artist,
+            &track.album_name,
+            track.duration_ms,
+            sp_lyrics,
+        )
+        .await
+        .is_ok_and(|res| res.found);
+    }
+
+    let mut has_cover = false;
+    if include_covers {
+        if let Some(cover_url) = &track.album_image_url {
+            has_cover = state
+                .cache
+                .get_or_fetch_cover(&state.http, cover_url)
+                .await
+                .is_ok();
         }
     }
 
-    let _ = app.emit(
-        "spox://download-progress",
-        serde_json::json!({
-            "current": total,
-            "total": total,
-            "trackName": "",
-            "active": false
-        }),
-    );
-    Ok(completed)
+    let Ok(track_json) = serde_json::to_string(track) else {
+        return false;
+    };
+    state.cache.upsert_downloaded_track(&crate::cache::DownloadedTrackRecord {
+        track_id: track.id.clone(),
+        track_uri: track.uri.clone(),
+        track_json,
+        file_size_bytes,
+        has_lyrics,
+        has_cover,
+        downloaded_at: chrono::Utc::now().timestamp(),
+        bitrate_kbps: Some(kbps),
+    });
+    true
+}
+
+/// Stops the running batch and the ones waiting. Finished songs stay.
+#[tauri::command]
+pub fn stop_downloads(state: State<'_, AppState>) {
+    state.download_stop.send_modify(|count| *count += 1);
 }
 
 #[tauri::command]
 pub fn remove_downloaded_track(state: State<'_, AppState>, track_id: String) {
     state.cache.remove_downloaded_track(&track_id);
+    crate::audio::forget_download(&track_id);
 }
 
 #[tauri::command]
 pub async fn clear_all_downloads(state: State<'_, AppState>) -> Result<(), String> {
+    stop_downloads(state.clone());
+    let _turn = state.download_queue.lock().await;
     state.cache.clear_downloaded_tracks();
     let _ = tokio::task::spawn_blocking(crate::audio::clear_audio_cache_files).await;
     Ok(())
@@ -2481,10 +2718,10 @@ pub async fn set_audio_cache_limit_mb(
         .map_err(|e| e.to_string())?;
     // Only restart librespot immediately when idle so changing the cache limit never interrupts playback.
     if state.audio.is_running().await && !state.audio.status().await.is_playing {
-        state.audio.shutdown().await;
-        if let Ok(token) = state.auth.get_valid_access_token().await {
-            let _ = state.audio.start(&token, Some(app)).await;
-        }
+        state
+            .audio
+            .restart_keeping_playback(&state.auth, &app)
+            .await;
     }
     Ok(clamped)
 }
@@ -2493,6 +2730,24 @@ pub async fn set_audio_cache_limit_mb(
 pub fn trim_memory(state: State<'_, AppState>) -> u32 {
     state.cache.shrink_memory();
     crate::system::trim_process_memory()
+}
+
+#[tauri::command]
+pub fn set_low_memory(window: tauri::WebviewWindow, low: bool) {
+    crate::system::set_low_memory(&window, low);
+}
+
+/// The Client ID in the clipboard, if there is one. Any other content stays unread by the page.
+#[tauri::command]
+pub async fn read_copied_client_id() -> Option<String> {
+    let text = tokio::task::spawn_blocking(|| {
+        arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text())
+    })
+    .await
+    .ok()?
+    .ok()?;
+    let id = text.trim();
+    (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_ascii_lowercase())
 }
 
 #[tauri::command]
@@ -2506,8 +2761,8 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn set_web_sdk_active(state: State<'_, AppState>, active: bool) {
-    state.system.set_web_sdk_active(active);
+pub fn set_web_sdk_state(app: AppHandle, state: State<'_, AppState>, loaded: bool, playing: bool) {
+    state.system.set_web_sdk_state(&app, loaded, playing);
 }
 
 #[tauri::command]
@@ -2558,20 +2813,10 @@ pub async fn set_audio_output_device(
         .map_err(|e| e.to_string())?;
 
     if state.audio.is_running().await {
-        let prev = state.audio.status().await;
-        state.audio.shutdown().await;
-        if let Ok(token) = state.auth.get_valid_access_token().await {
-            let _ = state.audio.start(&token, Some(app)).await;
-            if prev.is_playing {
-                if let Some(track_uri) = prev.current_track_uri {
-                    let _ = state.audio.load_and_play(None, Some(&track_uri), None).await;
-                    if prev.position_ms > 1500 {
-                        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
-                        let _ = state.audio.seek(prev.position_ms).await;
-                    }
-                }
-            }
-        }
+        state
+            .audio
+            .restart_keeping_playback(&state.auth, &app)
+            .await;
     }
     Ok(normalized)
 }

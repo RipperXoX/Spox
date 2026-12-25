@@ -76,6 +76,10 @@
     });
   });
 
+  $effect(() => {
+    document.documentElement.classList.toggle("eco-mode", appState.ecoMode);
+  });
+
   onMount(() => {
     void spotifyStore.bootstrapMini();
 
@@ -84,19 +88,10 @@
     };
     window.addEventListener("resize", onResize);
 
-    // Sync theme, accent color, and liked tracks live if changed from main window
+    // Sync settings and liked tracks live if changed from main window
     const onStorage = (e: StorageEvent) => {
       if (e.key === "spox:ui-settings:v1" && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue) as {
-            theme?: Parameters<typeof appState.setTheme>[0];
-            accentColor?: string;
-          };
-          if (parsed.theme) appState.setTheme(parsed.theme);
-          if (parsed.accentColor) appState.setAccentColor(parsed.accentColor);
-        } catch {
-          // ignore
-        }
+        appState.reloadSaved();
       } else if (e.key === "spox:likeSync" && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue) as { id?: string; liked?: boolean };

@@ -7,7 +7,7 @@
   }
 </script>
 
-<div class="min-h-0 flex-1 overflow-y-auto">
+<div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
   <div class="mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-center px-4 py-6 text-center">
     <div class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#22242a] text-[#eceef2] ring-1 ring-white/[0.06]">
       <Icon name="music" size={22} />

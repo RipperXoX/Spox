@@ -3,6 +3,7 @@ pub mod auth;
 pub mod cache;
 pub mod commands;
 pub mod extras;
+pub mod soloist;
 pub mod spotify;
 pub mod system;
 
@@ -167,13 +168,20 @@ pub fn run() {
             let handle = app.handle();
             system::setup_tray(handle)?;
             system::spawn_power_watcher(handle.clone());
+            system::follow_playback_in_tray(handle);
 
             let state = app.state::<AppState>();
+            tauri::async_runtime::spawn(audio::reconnect::supervise(
+                Arc::clone(&state.audio),
+                Arc::clone(&state.auth),
+                handle.clone(),
+            ));
+            tauri::async_runtime::spawn(Arc::clone(&state.audio).retry_missing_keys());
+            tauri::async_runtime::spawn(Arc::clone(&state.audio).protect_existing_downloads(handle.clone()));
             if let Some(main_win) = app.get_webview_window("main") {
                 state.system.attach_media_controls(
                     handle.clone(),
                     &main_win,
-                    Arc::clone(&state.audio),
                 );
             }
 
@@ -199,14 +207,14 @@ pub fn run() {
                 if window.label() == "main" {
                     let state = window.app_handle().state::<AppState>();
                     if state.system.is_eco_tray_enabled()
-                        && state.system.is_web_sdk_active()
+                        && state.system.is_web_sdk_playing()
                         && !state.system.is_quitting()
                     {
-                        // Official DRM (Web Playback SDK) streams audio inside WebView2:
-                        // hide to system tray & trim memory so playback continues seamlessly.
+                        // Official DRM (Web Playback SDK) streams audio inside WebView2, so the
+                        // window has to live on while it plays.
                         api.prevent_close();
+                        state.system.set_hidden_for_web_sdk(true);
                         let _ = window.hide();
-                        let _ = system::trim_process_memory();
                     }
                 }
             }
@@ -221,6 +229,7 @@ pub fn run() {
             commands::get_local_engine_status,
             commands::start_local_engine,
             commands::stop_local_engine,
+            commands::retry_connection,
             commands::activate_local_engine,
             commands::seek_local,
             commands::get_auth_status,
@@ -240,9 +249,18 @@ pub fn run() {
             commands::next_track,
             commands::previous_track,
             commands::set_volume,
+            commands::fade_volume,
             commands::transfer_playback,
             commands::get_sdk_oauth_token,
             commands::play_on_device,
+            commands::get_soloist_status,
+            commands::install_soloist,
+            commands::download_soloist,
+            commands::save_soloist_key,
+            commands::start_soloist,
+            commands::stop_soloist,
+            commands::soloist_command,
+            commands::remove_soloist,
             commands::get_cache_stats,
             commands::clear_cache,
             commands::get_lyrics,
@@ -251,6 +269,7 @@ pub fn run() {
             commands::set_eq_config,
             commands::get_discord_rpc_enabled,
             commands::set_discord_rpc_enabled,
+            commands::set_discord_rpc_paused,
             commands::get_obs_overlay_status,
             commands::set_obs_overlay_enabled,
             commands::get_saved_shows,
@@ -285,6 +304,7 @@ pub fn run() {
             commands::set_ui_zoom,
             commands::get_audio_quality,
             commands::set_audio_quality,
+            commands::set_eco_quality,
             commands::get_top_artists_month,
             commands::get_listening_activity,
             commands::get_resource_usage,
@@ -303,13 +323,16 @@ pub fn run() {
             commands::set_playlist_followed,
             commands::get_downloads_state,
             commands::download_tracks,
+            commands::stop_downloads,
             commands::remove_downloaded_track,
             commands::clear_all_downloads,
             commands::set_audio_cache_limit_mb,
             commands::trim_memory,
+            commands::set_low_memory,
+            commands::read_copied_client_id,
             commands::get_autostart_enabled,
             commands::set_autostart_enabled,
-            commands::set_web_sdk_active,
+            commands::set_web_sdk_state,
             commands::list_audio_output_devices,
             commands::get_audio_output_device,
             commands::set_audio_output_device,
@@ -336,7 +359,10 @@ pub fn run() {
             let state = app_handle.state::<AppState>();
             state.obs.stop();
             state.discord.disconnect();
-            tauri::async_runtime::block_on(state.audio.shutdown());
+            tauri::async_runtime::block_on(async {
+                state.soloist.stop().await;
+                state.audio.shutdown().await;
+            });
         }
         _ => {}
     });

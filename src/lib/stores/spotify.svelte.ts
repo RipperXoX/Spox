@@ -16,6 +16,7 @@ import {
   getPlaybackState,
   getPlaylistTracks,
   getUserPlaylists,
+  listenDownloadProgress,
   listenLocalPlayerEvents,
   loginSpotify,
   logoutSpotify,
@@ -31,9 +32,11 @@ import {
   seekLocal,
   setRepeat,
   setShuffle,
+  fadeVolume,
   setVolume,
   startLocalEngine,
   startRadio,
+  stopDownloads,
   stopLocalEngine,
   transferPlayback,
   movePlaylistTrack,
@@ -41,6 +44,7 @@ import {
   updatePlaylistDetails,
   type AuthStatus,
   type CacheStats,
+  type DownloadProgressPayload,
   type LocalEngineStatus,
   type PlaybackState,
   type PlaylistSummary,
@@ -49,12 +53,36 @@ import {
   type SpotifyDevice,
   type SpotifyUser,
   type TrackItem,
+  getSoloistStatus,
+  type SoloistStatus,
 } from "../ipc/commands";
 import { appState } from "./app.svelte";
 import { tabsStore } from "./tabs.svelte";
+import type { OfficialPlayer } from "../audio/officialPlayer";
+import { soloistEngine } from "../audio/soloist";
 import { webSdkEngine } from "../audio/webSdk";
+import { WEB_SDK_SUPPORTED } from "../platform";
 
-export type AudioEngineMode = "native" | "web-sdk";
+/// The local engine, or one of Spotify's own players: the DRM player and Soloist.
+export type AudioEngineMode = "native" | "web-sdk" | "soloist";
+
+const AUDIO_ENGINE_MODE_KEY = "spox:audioEngineMode";
+
+function loadAudioEngineMode(): AudioEngineMode {
+  const saved = typeof localStorage !== "undefined" ? localStorage.getItem(AUDIO_ENGINE_MODE_KEY) : null;
+  return saved === "web-sdk" || saved === "soloist" ? saved : "native";
+}
+
+/// A paused DRM player is closed after this long, to give its memory back.
+const DRM_IDLE_MS = 5 * 60_000;
+/// How long a lost DRM player gets to come back by itself.
+const DRM_LOST_GRACE_MS = 10_000;
+const OFFICIAL_RETRY_DELAYS_MS = [0, 5_000, 15_000, 60_000];
+/// Warn this long before Soloist stops working. Spotify limits every version to 90 days.
+const SOLOIST_WARN_DAYS = 7;
+const SOLOIST_START_LIMIT_MS = 7_000;
+/// Stands for the official player while it is not loaded and has no Spotify device id.
+const OFFICIAL_PLACEHOLDER_ID = "spox-official";
 
 export interface RecentTrackEntry {
   track: TrackItem;
@@ -138,6 +166,9 @@ class SpotifyStore {
   likedIds = $state<Record<string, boolean>>({});
   downloadedIds = $state<Record<string, boolean>>({});
   downloadingIds = $state<Record<string, boolean>>({});
+  /// Playlists and albums whose download runs or waits.
+  downloadingLists = $state<Record<string, boolean>>({});
+  downloadProgress = $state<DownloadProgressPayload | null>(null);
   recentTracks = $state<RecentTrackEntry[]>(safeLoadJson<RecentTrackEntry[]>(RECENT_TRACKS_KEY, []));
   downloadedPlaylists = $state<Record<string, DownloadedPlaylistSnapshot>>(
     safeLoadJson<Record<string, DownloadedPlaylistSnapshot>>(DOWNLOADED_PLAYLISTS_KEY, {})
@@ -145,8 +176,6 @@ class SpotifyStore {
   private restoredFromDisk = false;
   private lastRecordedTrackUri: string | null = null;
   private lastSavedPlaybackAt = 0;
-  private autoReconnectInFlight = false;
-  private autoReconnectAttempts = 0;
 
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
@@ -233,138 +262,290 @@ class SpotifyStore {
   private lastPlayIntent: { trackUri?: string; contextUri?: string; shuffled?: boolean } | null = null;
   private autoFallbackInFlight = false;
 
-  audioEngineMode = $state<AudioEngineMode>(
-    typeof localStorage !== "undefined" && localStorage.getItem("spox:audioEngineMode") === "web-sdk"
-      ? "web-sdk"
-      : "native"
-  );
-  webSdkReady = $state(false);
-  webSdkBusy = $state(false);
-  webSdkError = $state<string | null>(null);
-  webSdkQueue = $state<TrackItem[]>([]);
+  audioEngineMode = $state<AudioEngineMode>(loadAudioEngineMode());
+  soloist = $state<SoloistStatus | null>(null);
+  officialReady = $state(false);
+  officialBusy = $state(false);
+  officialError = $state<string | null>(null);
+  officialQueue = $state<TrackItem[]>([]);
+  private officialRecovering = $state(false);
+  private officialIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private officialLostTimer: ReturnType<typeof setTimeout> | null = null;
+  private isMiniWindow = false;
 
-  get isWebSdkActive(): boolean {
-    return this.audioEngineMode === "web-sdk";
+  /// The player of Spotify's own that plays the music, or null for the local engine.
+  private get officialPlayer(): OfficialPlayer | null {
+    if (this.audioEngineMode === "web-sdk") return webSdkEngine;
+    if (this.audioEngineMode === "soloist") return soloistEngine;
+    return null;
   }
 
-  /// True only when Web SDK is ready AND currently the active playback device
-  /// (so switching to a remote device like a phone routes controls to that phone, not Web SDK).
-  get isControllingWebSdk(): boolean {
-    if (this.audioEngineMode !== "web-sdk" || !this.webSdkReady) return false;
-    const activeDevId = this.playback?.device?.id;
-    return !activeDevId || activeDevId === webSdkEngine.deviceId || activeDevId === "spox-web";
+  get isWebSdkLoaded(): boolean {
+    if (this.audioEngineMode !== "web-sdk") return false;
+    return this.officialReady || this.officialBusy || this.officialRecovering;
   }
 
-  async setAudioEngineMode(mode: AudioEngineMode) {
-    const prevMode = this.audioEngineMode;
+  get isWebSdkPlaying(): boolean {
+    if (this.audioEngineMode !== "web-sdk") return false;
+    return (
+      this.officialRecovering ||
+      Boolean(this.playback?.isPlaying && this.isOfficialDevice(this.playback.device?.id))
+    );
+  }
+
+  private isOfficialDevice(id: string | null | undefined): boolean {
+    return !id || id === OFFICIAL_PLACEHOLDER_ID || id === this.officialPlayer?.deviceId;
+  }
+
+  /// The official player when the music plays on it. Null while another device, such as a phone,
+  /// plays, so that the controls go there.
+  private get controlledPlayer(): OfficialPlayer | null {
+    if (!this.officialReady || !this.isOfficialDevice(this.playback?.device?.id)) return null;
+    return this.officialPlayer;
+  }
+
+  /// Unloads the official player completely.
+  private stopOfficial() {
+    if (this.officialIdleTimer) clearTimeout(this.officialIdleTimer);
+    if (this.officialLostTimer) clearTimeout(this.officialLostTimer);
+    this.officialIdleTimer = null;
+    this.officialLostTimer = null;
+    this.officialPlayer?.stop();
+    this.officialReady = false;
+    this.officialQueue = [];
+  }
+
+  /// Unloads the official player but keeps its song on screen. Play loads both again.
+  private releaseOfficial() {
+    const pb = this.playback;
+    const ownsSong = Boolean(pb?.track && this.isOfficialDevice(pb.device?.id));
+    const positionMs = this.officialPlayer?.positionMs ?? pb?.progressMs ?? 0;
+    this.stopOfficial();
+    if (ownsSong) this.parkSong(positionMs);
+  }
+
+  /// Keeps the song on screen, paused. Play starts it again from there with the official player.
+  private parkSong(positionMs: number) {
+    const pb = this.playback;
+    if (!pb?.track) return;
+    this.persistLastPlayback(pb.track, positionMs, true);
+    this.restoredFromDisk = true;
+    this.playback = {
+      ...pb,
+      isPlaying: false,
+      progressMs: positionMs,
+      device: {
+        id: OFFICIAL_PLACEHOLDER_ID,
+        name: this.officialPlayer?.name ?? "Spox",
+        deviceType: "Computer",
+        isActive: false,
+        volumePercent: this.muted ? 0 : this.lastVolume,
+      },
+    };
+  }
+
+  /// Only the DRM player holds enough memory to be worth unloading.
+  private updateOfficialIdleTimer(playing: boolean) {
+    if (this.audioEngineMode !== "web-sdk") return;
+    if (playing) {
+      if (this.officialIdleTimer) clearTimeout(this.officialIdleTimer);
+      this.officialIdleTimer = null;
+    } else if (!this.officialIdleTimer) {
+      this.officialIdleTimer = setTimeout(() => this.releaseOfficial(), DRM_IDLE_MS);
+    }
+  }
+
+  private onOfficialLost() {
+    if (this.officialLostTimer) return;
+    if (this.isMiniWindow) {
+      // The main window brings the player back.
+      this.officialReady = false;
+      return;
+    }
+    const wasPlaying = Boolean(this.playback?.isPlaying && this.controlledPlayer);
+    this.officialLostTimer = setTimeout(() => {
+      this.officialLostTimer = null;
+      if (!this.officialPlayer?.ready) void this.rebuildOfficial(wasPlaying);
+    }, this.audioEngineMode === "web-sdk" ? DRM_LOST_GRACE_MS : 0);
+  }
+
+  private async rebuildOfficial(resume: boolean) {
+    this.releaseOfficial();
+    if (!resume) return;
+    const epoch = this.sessionEpoch;
+    const mode = this.audioEngineMode;
+    // False once the user played something, switched the engine or signed out meanwhile.
+    const wanted = () =>
+      epoch === this.sessionEpoch && this.audioEngineMode === mode && this.restoredFromDisk;
+    this.officialRecovering = true;
+    this.showToast("Bağlantı koptu, yeniden bağlanıyor…");
+    try {
+      for (const delay of OFFICIAL_RETRY_DELAYS_MS) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!navigator.onLine) {
+          await new Promise((resolve) => window.addEventListener("online", resolve, { once: true }));
+        }
+        if (!wanted()) return;
+        if (await this.ensureOfficialReady()) {
+          if (wanted()) await this.resumeRestoredTrack();
+          return;
+        }
+        if (mode === "soloist" && this.soloistExpired) break;
+      }
+      this.errorMessage = this.officialError ?? "Ses motoru yeniden bağlanamadı.";
+    } finally {
+      this.officialRecovering = false;
+    }
+  }
+
+  /// Next and previous need the song loaded first when the official player was unloaded.
+  /// Returns false when it could not start.
+  private async wakeOfficial(): Promise<boolean> {
+    if (
+      !this.officialPlayer ||
+      this.officialReady ||
+      !this.isOfficialDevice(this.playback?.device?.id) ||
+      !(await this.resumeRestoredTrack())
+    ) {
+      return true;
+    }
+    if (!this.officialReady) return false;
+    const deadline = performance.now() + 5_000;
+    while (this.officialQueue.length === 0 && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return true;
+  }
+
+  /// `remember: false` changes the engine only until the app restarts.
+  async setAudioEngineMode(mode: AudioEngineMode, { remember = true } = {}) {
+    if (remember) {
+      try {
+        localStorage.setItem(AUDIO_ENGINE_MODE_KEY, mode);
+      } catch {
+        // ignore
+      }
+    }
+    if (mode === this.audioEngineMode && this.officialReady) return;
+
+    const pb = this.playback;
+    const playsHere =
+      !pb?.device?.id || pb.device.id === "local-spox" || this.isOfficialDevice(pb.device.id);
+    const wasPlaying = Boolean(pb?.isPlaying && playsHere);
+    const positionMs = this.officialPlayer?.positionMs ?? pb?.progressMs ?? 0;
+    // The local engine reports its own old volume when it starts.
+    const volumePercent = this.muted ? 0 : this.lastVolume;
+    const leavesOfficial = this.officialPlayer !== null && mode !== this.audioEngineMode;
+    if (leavesOfficial) this.stopOfficial();
     this.audioEngineMode = mode;
-    try {
-      localStorage.setItem("spox:audioEngineMode", mode);
-    } catch {
-      // ignore
-    }
-    const targetVol = this.muted ? 0 : this.lastVolume;
-    if (mode === "web-sdk") {
-      const devId = await this.ensureWebSdkReady();
-      if (devId) {
-        void webSdkEngine.setVolume(targetVol).catch(() => {});
-      }
-      if (devId && this.playback?.track) {
-        const currentTrack = this.playback.track;
-        const shouldPlay = this.playback.isPlaying;
-        void pauseSpotify().catch(() => {});
-        if (shouldPlay) {
-          void playOnDevice({
-            deviceId: devId,
-            uris: [currentTrack.uri],
-          }).catch(() => {});
-        }
-      }
-    } else {
-      const prevTrack = this.playback?.track ?? null;
-      const wasPlaying = Boolean(this.playback?.isPlaying);
-      webSdkEngine.stop();
-      this.webSdkReady = false;
-      this.webSdkError = null;
-      this.webSdkQueue = [];
+    this.officialError = null;
 
-      if (this.isAuthenticated) {
-        // Reclaim a fresh active Connect session for librespot when leaving Web SDK
-        // so playback never gets stuck on a deactivated Spirc state.
-        if (prevMode === "web-sdk" && this.localEngine?.running) {
-          this.localEngineBusy = true;
-          try {
-            await stopLocalEngine();
-            this.localEngine = await startLocalEngine();
-          } catch (e) {
-            this.errorMessage = String(e);
-          } finally {
-            this.localEngineBusy = false;
-          }
-        } else if (!this.localEngine?.running) {
-          await this.startLocalAudio();
-        }
-        void setVolume(targetVol).catch(() => {});
-        if (this.playback?.device) {
-          this.playback = {
-            ...this.playback,
-            isPlaying: wasPlaying,
-            device: {
-              id: "local-spox",
-              name: this.localEngine?.deviceName ?? "Spox",
-              deviceType: "Computer",
-              isActive: true,
-              volumePercent: targetVol,
-            },
-          };
-        }
-        if (prevTrack && wasPlaying) {
-          void playSpotify({ trackUri: prevTrack.uri }).catch(() => {});
-        }
-      }
+    if (mode !== "native") {
+      if (playsHere) this.parkSong(positionMs);
+      if (wasPlaying && !leavesOfficial) void pauseSpotify().catch(() => {});
+      const ready = await this.ensureOfficialReady();
+      if (ready && wasPlaying) await this.resumeRestoredTrack();
+      return;
     }
+
+    if (!this.isAuthenticated) return;
+    // Reclaim a fresh active Connect session for librespot when leaving an official player,
+    // so playback never gets stuck on a deactivated Spirc state.
+    if (leavesOfficial && this.localEngine?.running) {
+      this.localEngineBusy = true;
+      try {
+        await stopLocalEngine();
+        this.localEngine = await startLocalEngine();
+      } catch (e) {
+        this.errorMessage = String(e);
+      } finally {
+        this.localEngineBusy = false;
+      }
+    } else if (!this.localEngine?.running) {
+      await this.startLocalAudio();
+    }
+    this.syncVolumeState(volumePercent);
+    void setVolume(volumePercent).catch(() => {});
+    if (!pb?.track || !playsHere) return;
+    this.restoredFromDisk = true;
+    this.playback = {
+      ...pb,
+      isPlaying: false,
+      progressMs: positionMs,
+      device: {
+        id: "local-spox",
+        name: this.localEngine?.deviceName ?? "Spox",
+        deviceType: "Computer",
+        isActive: true,
+        volumePercent,
+      },
+    };
+    if (wasPlaying) await this.resumeRestoredTrack();
   }
 
-  async ensureWebSdkReady(): Promise<string | null> {
-    if (webSdkEngine.ready && webSdkEngine.deviceId) {
-      this.webSdkReady = true;
-      return webSdkEngine.deviceId;
+  async ensureOfficialReady(): Promise<string | null> {
+    const player = this.officialPlayer;
+    if (!player) return null;
+    if (player.ready && player.deviceId) {
+      this.officialReady = true;
+      return player.deviceId;
     }
-    this.webSdkBusy = true;
-    this.webSdkError = null;
+    if (player === webSdkEngine && !WEB_SDK_SUPPORTED) {
+      this.officialError = "Uyumlu (Resmi DRM) mod macOS'ta çalışmaz.";
+      return null;
+    }
+    this.officialBusy = true;
+    this.officialError = null;
     try {
-      const devId = await webSdkEngine.start(this.muted ? 0 : this.lastVolume, {
+      const devId = await player.start(this.muted ? 0 : this.lastVolume, {
         onReady: () => {
-          this.webSdkReady = true;
-          this.webSdkError = null;
+          this.officialReady = true;
+          this.officialError = null;
+          if (!this.playback?.isPlaying) this.updateOfficialIdleTimer(false);
         },
-        onStateChanged: (pb, nextQueue) => {
-          if (this.audioEngineMode !== "web-sdk") return;
+        onLost: () => this.onOfficialLost(),
+        onMovedAway: () => void this.refreshPlayback({ force: true }),
+        onStateChanged: (pb, nextQueue, options) => {
+          if (this.officialPlayer !== player) return;
+          this.updateOfficialIdleTimer(Boolean(pb?.isPlaying));
           if (pb) {
-            this.webSdkError = null;
+            this.officialError = null;
             this.restoredFromDisk = false;
             const inSeekGuard = performance.now() < this.seekGuardUntil;
             this.playback = inSeekGuard && this.playback
               ? { ...pb, progressMs: this.playback.progressMs }
               : pb;
+            if (this.playback.device) {
+              if (performance.now() < this.volumeGuardUntil) {
+                this.playback.device.volumePercent = this.muted ? 0 : this.lastVolume;
+              } else {
+                this.syncVolumeState(this.playback.device.volumePercent);
+              }
+            }
             if (pb.track) {
               this.recordTrackActivity(pb.track, this.lastContextUri, this.playback.progressMs);
             }
           }
-          this.webSdkQueue = nextQueue;
+          this.officialQueue = nextQueue;
+          if (options) {
+            this.shuffle = options.shuffle;
+            this.repeatMode = options.repeatMode;
+          }
         },
         onError: (msg) => {
-          this.webSdkError = msg;
+          this.officialError = msg;
         },
       });
-      this.webSdkReady = true;
+      this.officialReady = true;
       return devId;
     } catch (err) {
-      this.webSdkError = String(err);
-      this.webSdkReady = false;
+      if (this.officialPlayer !== player) return null;
+      this.officialError = err instanceof Error ? err.message : String(err);
+      if (player === soloistEngine) await this.refreshSoloist();
+      this.officialReady = false;
       return null;
     } finally {
-      this.webSdkBusy = false;
+      this.officialBusy = false;
     }
   }
 
@@ -402,6 +583,14 @@ class SpotifyStore {
       return loaded.filter((t) => this.downloadedIds[t.id]).length;
     }
     return 0;
+  }
+
+  isPlaylistFullyDownloaded(playlistId: string): boolean {
+    const loaded = (this.playlistTracks[playlistId] ?? []).map((t) => t.id);
+    const saved = this.downloadedPlaylists[playlistId]?.trackIds ?? [];
+    const whole = !this.playlistMeta[playlistId]?.hasMore || saved.length > loaded.length;
+    const ids = saved.length > loaded.length ? saved : loaded;
+    return whole && ids.length > 0 && ids.every((id) => this.downloadedIds[id]);
   }
 
   isPlaylistDownloaded(playlistId: string): boolean {
@@ -456,7 +645,7 @@ class SpotifyStore {
       const st = await getDownloadsState();
       const map: Record<string, boolean> = {};
       for (const item of st.items) {
-        map[item.track.id] = true;
+        if (!item.missing) map[item.track.id] = true;
       }
       this.downloadedIds = map;
       if (st.items.length > 0 && this.playlists.length > 0) {
@@ -472,15 +661,15 @@ class SpotifyStore {
     this.downloadingIds = { ...this.downloadingIds, [track.id]: true };
     this.showToast(`"${track.name}" indiriliyor...`);
     try {
-      const count = await downloadTracks(
+      const result = await downloadTracks(
         [track],
         appState.downloadIncludeLyrics,
         appState.downloadIncludeCovers
       );
-      if (count > 0) {
+      if (result.downloaded + result.already > 0) {
         this.downloadedIds = { ...this.downloadedIds, [track.id]: true };
-        this.showToast(`"${track.name}" indirildi`);
-      } else {
+        this.showToast(`"${track.name}" ${result.already ? "zaten indirilmiş" : "indirildi"}`);
+      } else if (!result.stopped) {
         this.showToast(`"${track.name}" indirilemedi (yerel motor aktif olmalı)`);
       }
     } catch (e) {
@@ -532,8 +721,8 @@ class SpotifyStore {
       isPlaying: false,
       progressMs: Math.min(saved.progressMs ?? 0, saved.track.durationMs || saved.progressMs || 0),
       device: {
-        id: this.audioEngineMode === "web-sdk" ? "spox-web-restored" : "local-spox",
-        name: this.audioEngineMode === "web-sdk" ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
+        id: this.officialPlayer ? OFFICIAL_PLACEHOLDER_ID : "local-spox",
+        name: this.officialPlayer?.name ?? this.localEngine?.deviceName ?? "Spox",
         deviceType: "Computer",
         isActive: false,
         volumePercent: this.muted ? 0 : this.lastVolume,
@@ -551,21 +740,26 @@ class SpotifyStore {
       ownerName?: string;
       imageUrl?: string | null;
       mosaicUrls?: string[];
-    }
+    },
+    listId = playlistInfo?.id ?? "tracks"
   ) {
-    if (tracks.length === 0) {
-      this.showToast("İndirilecek parça yok");
-      return;
-    }
-    this.showToast(`${tracks.length} parça önbelleğe indiriliyor...`);
+    if (this.downloadingLists[listId]) return;
+    this.downloadingLists = { ...this.downloadingLists, [listId]: true };
     try {
-      const count = await downloadTracks(
+      if (playlistInfo) tracks = await this.loadWholePlaylist(playlistInfo.id, tracks);
+      if (tracks.length === 0) {
+        this.showToast("İndirilecek parça yok");
+        return;
+      }
+      const missing = tracks.filter((t) => !this.downloadedIds[t.id]).length;
+      if (missing > 0) this.showToast(`${missing} parça indiriliyor...`);
+      const result = await downloadTracks(
         tracks,
         appState.downloadIncludeLyrics,
         appState.downloadIncludeCovers
       );
       await this.refreshDownloadedIds();
-      if (playlistInfo && count > 0) {
+      if (playlistInfo && result.downloaded + result.already > 0) {
         const snapshot: DownloadedPlaylistSnapshot = {
           id: playlistInfo.id,
           uri: playlistInfo.uri,
@@ -580,10 +774,37 @@ class SpotifyStore {
         this.downloadedPlaylists = next;
         safeSaveJson(DOWNLOADED_PLAYLISTS_KEY, next);
       }
-      this.showToast(`${count} / ${tracks.length} parça indirildi (İndirilenler)`);
+      const failed = tracks.length - result.already - result.downloaded;
+      if (result.stopped) {
+        this.showToast(`İndirme durduruldu, ${result.downloaded} parça indi`);
+      } else if (failed > 0) {
+        this.showToast(`${result.downloaded} parça indirildi, ${failed} parça indirilemedi`);
+      } else if (result.downloaded > 0) {
+        this.showToast(`${result.downloaded} parça indirildi`);
+      } else {
+        this.showToast("Hepsi zaten indirilmiş");
+      }
     } catch (e) {
       this.showToast(`İndirme hatası: ${String(e)}`);
+    } finally {
+      const next = { ...this.downloadingLists };
+      delete next[listId];
+      this.downloadingLists = next;
     }
+  }
+
+  stopDownloads() {
+    void stopDownloads().catch((e) => this.showToast(`İndirme durdurulamadı: ${String(e)}`));
+  }
+
+  /// A playlist page holds only the songs loaded so far.
+  private async loadWholePlaylist(playlistId: string, tracks: TrackItem[]): Promise<TrackItem[]> {
+    while (this.playlistMeta[playlistId]?.hasMore) {
+      const before = this.playlistTracks[playlistId]?.length ?? 0;
+      await this.loadMorePlaylistTracks(playlistId);
+      if ((this.playlistTracks[playlistId]?.length ?? 0) <= before) break;
+    }
+    return this.playlistTracks[playlistId] ?? tracks;
   }
 
   private syncVolumeState(volumePercent: number | null | undefined) {
@@ -597,6 +818,10 @@ class SpotifyStore {
 
   private async ensureLocalPlayerListener() {
     if (this.unlistenLocal) return;
+    void listenDownloadProgress((p) => {
+      this.downloadProgress = p.active ? p : null;
+      if (p.finishedId) this.downloadedIds = { ...this.downloadedIds, [p.finishedId]: true };
+    });
     this.unlistenLocal = await listenLocalPlayerEvents((payload) => {
       const inVolGuard = performance.now() < this.volumeGuardUntil;
       const resolvedVol = inVolGuard
@@ -605,10 +830,21 @@ class SpotifyStore {
           : this.lastVolume
         : payload.status.volumePercent;
       this.localEngine = { ...payload.status, volumePercent: resolvedVol };
-      this.shuffle = payload.status.shuffle;
-      this.repeatMode = payload.status.repeatMode;
+      if (this.audioEngineMode !== "soloist") {
+        this.shuffle = payload.status.shuffle;
+        this.repeatMode = payload.status.repeatMode;
+      }
       if (!inVolGuard && this.audioEngineMode === "native" && payload.eventType === "volume_changed") {
         this.syncVolumeState(payload.status.volumePercent);
+      }
+
+      if (
+        payload.eventType === "audio_key_blocked" &&
+        this.audioEngineMode === "native" &&
+        !WEB_SDK_SUPPORTED
+      ) {
+        void this.explainBlockedOnMac();
+        return;
       }
 
       // Automatic seamless fallback to Official Spotify Web Playback SDK when Spotify's servers
@@ -619,81 +855,44 @@ class SpotifyStore {
         !this.autoFallbackInFlight &&
         this.isAuthenticated
       ) {
-        this.autoFallbackInFlight = true;
-        this.showToast("Uyumlu Ses Motoru (Resmi DRM) otomatik etkinleştiriliyor...");
-        void this.setAudioEngineMode("web-sdk")
-          .then(async () => {
-            const intent = this.lastPlayIntent;
-            if (intent && webSdkEngine.deviceId) {
-              await playOnDevice({
-                deviceId: webSdkEngine.deviceId,
-                contextUri: intent.contextUri,
-                uris: !intent.contextUri && intent.trackUri ? [intent.trackUri] : undefined,
-                offsetUri: intent.contextUri ? intent.trackUri : undefined,
-              });
-            }
-          })
-          .catch((e) => {
-            this.errorMessage = String(e);
-          })
-          .finally(() => {
-            this.autoFallbackInFlight = false;
-          });
+        void this.fallBackToWebSdk(payload.status.currentTrackUri);
         return;
       }
 
-      // Seamless auto-reconnect when Spotify drops the Access Point / dealer socket unexpectedly.
-      if (
-        payload.eventType === "engine_disconnected" &&
-        this.isAuthenticated &&
-        !this.autoReconnectInFlight &&
-        (typeof navigator === "undefined" || navigator.onLine)
-      ) {
-        if (this.autoReconnectAttempts >= 3) {
-          this.autoReconnectAttempts = 0;
-          return;
+      if (this.audioEngineMode !== "native") {
+        return;
+      }
+
+      // Rust reconnects and resumes on its own. Keep the song on screen meanwhile.
+      if (payload.eventType === "engine_disconnected") {
+        if (this.playback?.device?.id === "local-spox") {
+          this.playback = {
+            ...this.playback,
+            isPlaying: false,
+            progressMs: payload.status.positionMs || this.playback.progressMs,
+          };
         }
-        this.autoReconnectInFlight = true;
-        this.autoReconnectAttempts += 1;
-        const delayMs = 1500 * this.autoReconnectAttempts;
-        const wasPlaying = Boolean(this.playback?.isPlaying);
-        const resumeTrack = this.playback?.track ?? payload.status.currentTrack ?? null;
-        const resumePos = this.playback?.progressMs ?? payload.status.positionMs ?? 0;
-        const resumeCtx = this.lastContextUri ?? undefined;
-        const isNative = this.audioEngineMode === "native";
-        const epoch = this.sessionEpoch;
-
-        setTimeout(() => {
-          void (async () => {
-            try {
-              if (epoch !== this.sessionEpoch || !this.isAuthenticated) return;
-              if (typeof navigator !== "undefined" && !navigator.onLine) return;
-              await this.startLocalAudio();
-              if (epoch !== this.sessionEpoch || !this.localEngine?.running) return;
-              const savedVol = this.muted ? 0 : this.lastVolume;
-              void setVolume(savedVol).catch(() => {});
-              if (isNative && wasPlaying && resumeTrack) {
-                await this.playTrack(resumeTrack, resumeCtx);
-                if (resumePos > 2000 && resumePos < Math.max(0, resumeTrack.durationMs - 2000)) {
-                  setTimeout(() => {
-                    if (this.playback?.track?.uri === resumeTrack.uri) {
-                      void this.seekTo(resumePos);
-                    }
-                  }, 600);
-                }
-              }
-              this.autoReconnectAttempts = 0;
-            } catch {
-              // next drop or manual play will retry cleanly
-            } finally {
-              this.autoReconnectInFlight = false;
-            }
-          })();
-        }, delayMs);
         return;
       }
-
-      if (this.audioEngineMode === "web-sdk") {
+      if (payload.eventType === "connection_changed" || payload.eventType === "started") {
+        return;
+      }
+      // The song is still coming, so it stays on screen.
+      if (payload.eventType === "key_retry") {
+        this.showToast(`${payload.status.lastError ?? "Ses anahtarı alınamadı."} Yeniden deneniyor…`);
+        if (this.playback?.device?.id === "local-spox") {
+          this.playback = { ...this.playback, isPlaying: false };
+        }
+        return;
+      }
+      if (payload.eventType === "unavailable") {
+        // While a song plays, this is about the next one, which librespot simply skips.
+        if (!payload.status.isPlaying) {
+          if (payload.status.lastError) this.showToast(payload.status.lastError);
+          if (this.playback?.device?.id === "local-spox") {
+            this.playback = { ...this.playback, isPlaying: false };
+          }
+        }
         return;
       }
 
@@ -708,9 +907,6 @@ class SpotifyStore {
 
       if (localTrack) {
         this.restoredFromDisk = false;
-        if (payload.status.isPlaying) {
-          this.autoReconnectAttempts = 0;
-        }
         this.playback = {
           isPlaying: payload.status.isPlaying,
           progressMs: resolvedPos,
@@ -739,6 +935,90 @@ class SpotifyStore {
         }
       }
     });
+  }
+
+  get soloistExpired(): boolean {
+    const days = this.soloist?.expiresInDays;
+    return typeof days === "number" && days < 0;
+  }
+
+  /// There is no DRM player on a Mac to fall back to, and Soloist only runs on Apple Silicon.
+  private async explainBlockedOnMac() {
+    await this.refreshSoloist();
+    const advice = !this.soloist?.supported
+      ? "Uyumlu (Resmi DRM) mod macOS'ta, Soloist da Intel Mac'lerde çalışmadığı için parça çalınamıyor."
+      : this.soloist.installed
+        ? "Ayarlar'dan ses motoru olarak Soloist'i seçersen çalar."
+        : "Ayarlar'dan Soloist'i kurarsan müziği onunla çalabilirsin.";
+    this.errorMessage = `Spotify bu hesapta yerel motora ses anahtarı vermedi. ${advice}`;
+  }
+
+  async refreshSoloist() {
+    this.soloist = await getSoloistStatus().catch(() => null);
+  }
+
+  /// Spotify can accept a song that Soloist then does not start. Without this the page would
+  /// show it as playing.
+  private async checkSoloistPlays() {
+    const intent = this.lastPlayIntent;
+    await new Promise((resolve) => setTimeout(resolve, SOLOIST_START_LIMIT_MS));
+    if (
+      intent !== this.lastPlayIntent ||
+      this.controlledPlayer !== soloistEngine ||
+      !this.playback?.isPlaying ||
+      soloistEngine.isPlaying
+    ) {
+      return;
+    }
+    this.parkSong(this.playback.progressMs);
+    this.errorMessage = "Soloist şarkıyı başlatamadı. Yeniden dene veya Ayarlar'dan başka bir ses motoru seç.";
+  }
+
+  /// Installing a new version ended the old one.
+  onSoloistUpdated() {
+    if (this.audioEngineMode === "soloist") this.releaseOfficial();
+  }
+
+  /// Soloist waits in the background from the start, so the first song plays without delay.
+  private async openSoloist() {
+    if (this.audioEngineMode !== "soloist") return;
+    await this.refreshSoloist();
+    const days = this.soloist?.expiresInDays;
+    if (typeof days === "number" && days <= SOLOIST_WARN_DAYS) {
+      this.showToast(
+        this.soloistExpired
+          ? "Soloist'in süresi doldu. Ayarlar'dan yenisini kur."
+          : `Soloist'in süresi ${days} gün sonra doluyor. Ayarlar'dan yenisini kur.`
+      );
+    }
+    await this.ensureOfficialReady();
+  }
+
+  /// Plays through Spotify's own DRM player until the app restarts.
+  private async fallBackToWebSdk(trackUri: string | null) {
+    this.autoFallbackInFlight = true;
+    this.showToast("Uyumlu Ses Motoru (Resmi DRM) bu oturum için etkinleştiriliyor...");
+    try {
+      if (this.playback) this.playback = { ...this.playback, isPlaying: false };
+      await this.setAudioEngineMode("web-sdk", { remember: false });
+      if (!webSdkEngine.deviceId) {
+        this.audioEngineMode = "native";
+        throw new Error(this.officialError ?? "Uyumlu ses motoru başlatılamadı.");
+      }
+      const uri = trackUri ?? this.lastPlayIntent?.trackUri;
+      const contextUri = this.lastContextUri ?? undefined;
+      if (!uri && !contextUri) return;
+      await playOnDevice({
+        deviceId: webSdkEngine.deviceId,
+        contextUri,
+        uris: !contextUri && uri ? [uri] : undefined,
+        offsetUri: contextUri ? uri : undefined,
+      });
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.autoFallbackInFlight = false;
+    }
   }
 
   async bootstrap() {
@@ -772,17 +1052,18 @@ class SpotifyStore {
         this.restoreLastPlaybackIfEmpty();
         void this.refreshDownloadedIds();
 
-        if (!isOfflineNow) {
+        if (isOfflineNow) {
+          // Fails quickly, and leaves Rust waiting for the connection.
+          if (!engine.running) void this.startLocalAudio();
+        } else {
           if (!engine.running) {
             await this.startLocalAudio();
           }
+          void this.openSoloist();
           const savedVol = this.muted ? 0 : this.lastVolume;
           void setVolume(savedVol).catch(() => {});
           if (this.localEngine) {
             this.localEngine.volumePercent = savedVol;
-          }
-          if (this.audioEngineMode === "web-sdk") {
-            void this.ensureWebSdkReady();
           }
           await this.loadAuthenticatedData(false);
         }
@@ -799,6 +1080,7 @@ class SpotifyStore {
   /// Lightweight playback-only bootstrap for the MiniPlayer window (no playlist/cache overhead).
   async bootstrapMini() {
     this.bootstrapping = true;
+    this.isMiniWindow = true;
     try {
       const [status, engine] = await Promise.all([getAuthStatus(), getLocalEngineStatus()]);
       this.authStatus = status;
@@ -806,6 +1088,10 @@ class SpotifyStore {
       this.syncVolumeState(engine.volumePercent);
       await this.ensureLocalPlayerListener();
       if (status.authenticated) {
+        // Follows Soloist, but leaves starting it to the main window.
+        if (this.audioEngineMode === "soloist" && (await getSoloistStatus()).running) {
+          await this.ensureOfficialReady();
+        }
         await this.refreshPlayback();
         void getLikedTrackIds()
           .then((ids) => {
@@ -864,11 +1150,9 @@ class SpotifyStore {
     this.errorMessage = null;
     this.sessionEpoch += 1;
     this.searchSeq += 1;
-    webSdkEngine.stop();
-    this.webSdkReady = false;
-    this.webSdkBusy = false;
-    this.webSdkError = null;
-    this.webSdkQueue = [];
+    this.stopOfficial();
+    this.officialBusy = false;
+    this.officialError = null;
     this.lastContextUri = null;
     this.lastPlayIntent = null;
     try {
@@ -1084,6 +1368,8 @@ class SpotifyStore {
       if (dlMatches.length > 0) {
         const plSummary = this.playlists.find((p) => p.id === playlistId);
         if (plSummary) {
+          // This is only the first page. The whole list may be known from its download.
+          const known = this.downloadedPlaylists[playlistId]?.trackIds ?? [];
           const snapshot: DownloadedPlaylistSnapshot = {
             id: plSummary.id,
             uri: plSummary.uri,
@@ -1091,7 +1377,10 @@ class SpotifyStore {
             ownerName: plSummary.ownerName,
             imageUrl: plSummary.imageUrl,
             mosaicUrls: plSummary.mosaicUrls,
-            trackIds: page.items.map((t) => t.id),
+            trackIds:
+              page.hasMore && known.length > page.items.length
+                ? known
+                : page.items.map((t) => t.id),
             updatedAt: Date.now(),
           };
           const next = { ...this.downloadedPlaylists, [playlistId]: snapshot };
@@ -1227,9 +1516,13 @@ class SpotifyStore {
     }
   }
 
-  async refreshPlayback() {
+  async refreshPlayback({ force = false } = {}) {
     if (!this.isAuthenticated) return;
-    if (this.isControllingWebSdk && this.playback) {
+    const player = this.controlledPlayer;
+    if (player && this.playback && !force) {
+      if (player.positionMs !== null && performance.now() >= this.seekGuardUntil) {
+        this.playback.progressMs = player.positionMs;
+      }
       return;
     }
     const epoch = this.sessionEpoch;
@@ -1247,30 +1540,27 @@ class SpotifyStore {
     }
   }
 
-  async playTrack(track: TrackItem, contextUri?: string) {
+  async playTrack(track: TrackItem, contextUri?: string, positionMs = 0) {
     this.errorMessage = null;
     this.restoredFromDisk = false;
     this.lastContextUri = contextUri ?? null;
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
-    this.recordTrackActivity(track, contextUri, 0);
+    this.recordTrackActivity(track, contextUri, positionMs);
     const activeDev = this.playback?.device ?? null;
     const isRemoteDevice = Boolean(
-      activeDev?.id &&
-        activeDev.id !== "local-spox" &&
-        activeDev.id !== "spox-web" &&
-        activeDev.id !== webSdkEngine.deviceId
+      activeDev?.id && activeDev.id !== "local-spox" && !this.isOfficialDevice(activeDev.id)
     );
-    const isWeb = !isRemoteDevice && this.audioEngineMode === "web-sdk";
+    const player = isRemoteDevice ? null : this.officialPlayer;
     // Instant 0ms optimistic UI update for the bottom player bar & progress track.
     this.seekGuardUntil = performance.now() + 1200;
     this.playback = {
       isPlaying: true,
-      progressMs: 0,
+      progressMs: positionMs,
       device: isRemoteDevice && activeDev
         ? activeDev
         : {
-            id: isWeb ? (webSdkEngine.deviceId ?? "spox-web") : "local-spox",
-            name: isWeb ? "Spox Web" : (this.localEngine?.deviceName ?? "Spox"),
+            id: player ? (player.deviceId ?? OFFICIAL_PLACEHOLDER_ID) : "local-spox",
+            name: player?.name ?? this.localEngine?.deviceName ?? "Spox",
             deviceType: "Computer",
             isActive: true,
             volumePercent: this.muted ? 0 : this.lastVolume,
@@ -1288,21 +1578,27 @@ class SpotifyStore {
         this.queueVersion += 1;
         return;
       }
-      if (isWeb) {
-        const devId = await this.ensureWebSdkReady();
-        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+      if (player) {
+        const devId = await this.ensureOfficialReady();
+        if (!devId) {
+          this.parkSong(positionMs);
+          throw new Error(this.officialError ?? "Ses motoru başlatılamadı.");
+        }
         await playOnDevice({
           deviceId: devId,
           contextUri,
           uris: contextUri ? undefined : [track.uri],
           offsetUri: contextUri ? track.uri : undefined,
+          positionMs,
         });
+        if (player === soloistEngine) void this.checkSoloistPlays();
         this.queueVersion += 1;
         return;
       }
       await playSpotify({
         contextUri,
         trackUri: track.uri,
+        positionMs,
       });
       await this.refreshPlayback();
       this.queueVersion += 1;
@@ -1318,12 +1614,12 @@ class SpotifyStore {
     this.lastPlayIntent = { contextUri, shuffled };
     try {
       this.shuffle = shuffled;
-      if (this.audioEngineMode === "web-sdk") {
-        const devId = await this.ensureWebSdkReady();
-        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+      if (this.officialPlayer) {
+        const devId = await this.ensureOfficialReady();
+        if (!devId) throw new Error(this.officialError ?? "Ses motoru başlatılamadı.");
         await playOnDevice({ deviceId: devId, contextUri });
         if (shuffled) {
-          void setShuffle(true).catch(() => {});
+          void this.applyShuffle(true).catch(() => {});
         }
         this.queueVersion += 1;
         return;
@@ -1336,20 +1632,20 @@ class SpotifyStore {
     }
   }
 
+  /// Plays the song on screen again when the engine no longer holds it: after a restart of the
+  /// app, or after a reconnect that could not resume. A plain "resume" has no device to go to then.
   private async resumeRestoredTrack(): Promise<boolean> {
-    if (!this.restoredFromDisk || !this.playback?.track) return false;
+    const lostByEngine =
+      this.audioEngineMode === "native" &&
+      this.playback?.device?.id === "local-spox" &&
+      this.localEngine?.connection === "connected" &&
+      !this.localEngine.currentTrackUri;
+    if (!(this.restoredFromDisk || lostByEngine) || !this.playback?.track) return false;
     const savedTrack = this.playback.track;
     const savedPos = this.playback.progressMs;
     const savedCtx = this.lastContextUri ?? undefined;
-    this.restoredFromDisk = false;
-    await this.playTrack(savedTrack, savedCtx);
-    if (savedPos > 2000 && savedPos < Math.max(0, savedTrack.durationMs - 2000)) {
-      setTimeout(() => {
-        if (this.playback?.track?.uri === savedTrack.uri) {
-          void this.seekTo(savedPos);
-        }
-      }, 650);
-    }
+    const inMiddle = savedPos > 2000 && savedPos < Math.max(0, savedTrack.durationMs - 2000);
+    await this.playTrack(savedTrack, savedCtx, inMiddle ? savedPos : 0);
     return true;
   }
 
@@ -1359,8 +1655,9 @@ class SpotifyStore {
     const prev = this.playback?.isPlaying;
     if (this.playback) this.playback = { ...this.playback, isPlaying: true };
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.resume();
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.resume();
         return;
       }
       await playSpotify();
@@ -1381,8 +1678,9 @@ class SpotifyStore {
       }
     }
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.pause();
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.pause();
         return;
       }
       await pauseSpotify();
@@ -1404,8 +1702,9 @@ class SpotifyStore {
       }
     }
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.togglePlay();
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.togglePlay();
         return;
       }
       if (wasPlaying) {
@@ -1422,8 +1721,10 @@ class SpotifyStore {
 
   async next() {
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.next();
+      if (!(await this.wakeOfficial())) return;
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.next();
         return;
       }
       await nextTrack();
@@ -1435,8 +1736,10 @@ class SpotifyStore {
 
   async previous() {
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.previous();
+      if (!(await this.wakeOfficial())) return;
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.previous();
         return;
       }
       await previousTrack();
@@ -1446,11 +1749,16 @@ class SpotifyStore {
     }
   }
 
+  private async applyShuffle(enabled: boolean) {
+    const player = this.controlledPlayer;
+    await (player?.setShuffle ? player.setShuffle(enabled) : setShuffle(enabled));
+  }
+
   async toggleShuffle() {
     const next = !this.shuffle;
     this.shuffle = next;
     try {
-      await setShuffle(next);
+      await this.applyShuffle(next);
       this.showToast(next ? "Karıştır açık" : "Karıştır kapalı");
     } catch (err) {
       this.shuffle = !next;
@@ -1464,7 +1772,8 @@ class SpotifyStore {
     const prev = this.repeatMode;
     this.repeatMode = next;
     try {
-      await setRepeat(next);
+      const player = this.controlledPlayer;
+      await (player?.setRepeat ? player.setRepeat(next) : setRepeat(next));
       const label =
         next === "track" ? "Tek parça tekrarı" : next === "context" ? "Liste tekrarı" : "Tekrar kapalı";
       this.showToast(label);
@@ -1474,7 +1783,8 @@ class SpotifyStore {
     }
   }
 
-  async changeVolume(percent: number) {
+  /// `remember: false` is for a volume that only passes by, such as a fade.
+  async changeVolume(percent: number, { remember = true } = {}) {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)));
     const prevMuted = this.muted;
     const prevLast = this.lastVolume;
@@ -1490,11 +1800,13 @@ class SpotifyStore {
     } else {
       this.muted = true;
     }
-    try {
-      if (clamped > 0) localStorage.setItem("spox:volume", String(clamped));
-      localStorage.setItem("spox:muted", clamped === 0 ? "1" : "0");
-    } catch {
-      // ignore
+    if (remember) {
+      try {
+        if (clamped > 0) localStorage.setItem("spox:volume", String(clamped));
+        localStorage.setItem("spox:muted", clamped === 0 ? "1" : "0");
+      } catch {
+        // ignore
+      }
     }
     if (this.playback?.device) {
       this.playback.device.volumePercent = clamped;
@@ -1504,11 +1816,12 @@ class SpotifyStore {
     }
 
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.setVolume(clamped);
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.setVolume(clamped);
         return;
       }
-      await setVolume(clamped);
+      await (remember ? setVolume(clamped) : fadeVolume(clamped));
     } catch (err) {
       if (seq !== this.volumeSeq) return;
       this.muted = prevMuted;
@@ -1573,7 +1886,8 @@ class SpotifyStore {
 
   async enqueueTrack(track: TrackItem) {
     try {
-      await addToQueue(track.uri);
+      const player = this.controlledPlayer;
+      await (player?.addToQueue ? player.addToQueue(track.uri) : addToQueue(track.uri));
       this.queueVersion += 1;
       this.showToast(`Sıraya eklendi: ${track.name}`);
     } catch (err) {
@@ -1585,15 +1899,15 @@ class SpotifyStore {
     this.errorMessage = null;
     this.showToast(`"${label}" radyosu hazırlanıyor...`);
     try {
-      const isWeb = this.audioEngineMode === "web-sdk";
-      const tracks = await startRadio(seedUri, !isWeb);
+      const usesOfficial = this.officialPlayer !== null;
+      const tracks = await startRadio(seedUri, !usesOfficial);
       if (tracks.length === 0) {
         this.showToast("Benzer parça bulunamadı");
         return;
       }
-      if (isWeb) {
-        const devId = await this.ensureWebSdkReady();
-        if (!devId) throw new Error(this.webSdkError ?? "Uyumlu ses motoru başlatılamadı.");
+      if (usesOfficial) {
+        const devId = await this.ensureOfficialReady();
+        if (!devId) throw new Error(this.officialError ?? "Ses motoru başlatılamadı.");
         await playOnDevice({
           deviceId: devId,
           uris: tracks.map((t) => t.uri),
@@ -1823,8 +2137,9 @@ class SpotifyStore {
       this.playback.progressMs = clamped;
     }
     try {
-      if (this.isControllingWebSdk) {
-        await webSdkEngine.seek(clamped);
+      const player = this.controlledPlayer;
+      if (player) {
+        await player.seek(clamped);
         return;
       }
       await seekLocal(clamped);

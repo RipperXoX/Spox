@@ -254,7 +254,7 @@
   });
 </script>
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-8">
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Header -->
   <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <div>

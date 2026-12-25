@@ -7,13 +7,15 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use thiserror::Error;
 
 pub const SETTING_SPOTIFY_CLIENT_ID: &str = "spotify_client_id";
 pub const SETTING_AUDIO_CACHE_LIMIT_MB: &str = "audio_cache_limit_mb";
+/// Set once every recorded download was looked up on disk, so a missing one is really missing.
+pub const SETTING_DOWNLOADS_CHECKED: &str = "downloads_checked_v1";
 pub const SETTING_AUDIO_OUTPUT_DEVICE: &str = "audio_output_device";
 pub const SETTING_LOCAL_MUSIC_FOLDERS: &str = "local_music_folders";
 
@@ -27,6 +29,8 @@ pub struct DownloadedTrackRecord {
     pub has_lyrics: bool,
     pub has_cover: bool,
     pub downloaded_at: i64,
+    /// `None` for downloads made before the quality was recorded.
+    pub bitrate_kbps: Option<u16>,
 }
 const COVER_CACHE_MAX_BYTES: u64 = 250 * 1024 * 1024; // 250 MB hard cap
 const COVER_CACHE_TARGET_BYTES: u64 = 220 * 1024 * 1024; // Evict down to 220 MB to avoid thrashing
@@ -65,9 +69,14 @@ pub struct CacheStore {
 
 impl CacheStore {
     pub fn open_default() -> Result<Self, CacheError> {
-        let base_dir = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("Spox");
+        Self::open(
+            &dirs::data_local_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("Spox"),
+        )
+    }
+
+    fn open(base_dir: &Path) -> Result<Self, CacheError> {
         let covers_dir = base_dir.join("covers");
         fs::create_dir_all(&covers_dir)?;
 
@@ -120,6 +129,9 @@ impl CacheStore {
              CREATE INDEX IF NOT EXISTS idx_downloaded_tracks_at
                  ON downloaded_tracks (downloaded_at DESC);",
         )?;
+
+        // Fails when the column is already there.
+        let _ = conn.execute("ALTER TABLE downloaded_tracks ADD COLUMN bitrate_kbps INTEGER", []);
 
         // Prune expired metadata rows on startup so SQLite never grows unbounded.
         let now = Utc::now().timestamp();
@@ -485,35 +497,28 @@ impl CacheStore {
             .unwrap_or_default()
     }
 
-    pub fn upsert_downloaded_track(
-        &self,
-        track_id: &str,
-        track_uri: &str,
-        track_json: &str,
-        file_size_bytes: u64,
-        has_lyrics: bool,
-        has_cover: bool,
-    ) {
+    pub fn upsert_downloaded_track(&self, record: &DownloadedTrackRecord) {
         let Ok(conn) = self.conn.lock() else { return };
-        let now = Utc::now().timestamp();
         let _ = conn.execute(
             "INSERT INTO downloaded_tracks
-                (track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                (track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at, bitrate_kbps)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(track_id) DO UPDATE SET
                 track_json = excluded.track_json,
                 file_size_bytes = excluded.file_size_bytes,
                 has_lyrics = excluded.has_lyrics,
                 has_cover = excluded.has_cover,
-                downloaded_at = excluded.downloaded_at",
+                downloaded_at = excluded.downloaded_at,
+                bitrate_kbps = excluded.bitrate_kbps",
             params![
-                track_id,
-                track_uri,
-                track_json,
-                file_size_bytes as i64,
-                i32::from(has_lyrics),
-                i32::from(has_cover),
-                now
+                record.track_id,
+                record.track_uri,
+                record.track_json,
+                record.file_size_bytes as i64,
+                i32::from(record.has_lyrics),
+                i32::from(record.has_cover),
+                record.downloaded_at,
+                record.bitrate_kbps
             ],
         );
     }
@@ -523,7 +528,7 @@ impl CacheStore {
             return Vec::new();
         };
         let Ok(mut stmt) = conn.prepare(
-            "SELECT track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at
+            "SELECT track_id, track_uri, track_json, file_size_bytes, has_lyrics, has_cover, downloaded_at, bitrate_kbps
              FROM downloaded_tracks
              ORDER BY downloaded_at DESC",
         ) else {
@@ -538,6 +543,7 @@ impl CacheStore {
                 has_lyrics: r.get::<_, i32>(4)? != 0,
                 has_cover: r.get::<_, i32>(5)? != 0,
                 downloaded_at: r.get(6)?,
+                bitrate_kbps: r.get(7)?,
             })
         })
         .ok()
@@ -570,5 +576,40 @@ impl CacheStore {
             );
             let _ = conn.execute_batch("PRAGMA shrink_memory;");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downloads_from_an_older_database_survive() {
+        let dir = std::env::temp_dir().join(format!("spox-cache-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Connection::open(dir.join("spox_cache.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE downloaded_tracks (
+                     track_id TEXT PRIMARY KEY, track_uri TEXT NOT NULL, track_json TEXT NOT NULL,
+                     file_size_bytes INTEGER NOT NULL DEFAULT 0,
+                     has_lyrics INTEGER NOT NULL DEFAULT 0, has_cover INTEGER NOT NULL DEFAULT 0,
+                     downloaded_at INTEGER NOT NULL);
+                 INSERT INTO downloaded_tracks VALUES ('old', 'u', '{}', 5, 1, 0, 1);",
+            )
+            .unwrap();
+
+        // The second start finds the new column already there.
+        drop(CacheStore::open(&dir).unwrap());
+        let store = CacheStore::open(&dir).unwrap();
+        let mut record = store.list_downloaded_tracks().remove(0);
+        assert_eq!((record.track_id.as_str(), record.bitrate_kbps), ("old", None));
+
+        record.bitrate_kbps = Some(320);
+        store.upsert_downloaded_track(&record);
+        assert_eq!(store.list_downloaded_tracks()[0].bitrate_kbps, Some(320));
+        drop(store);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
