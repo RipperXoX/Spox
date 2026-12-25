@@ -52,6 +52,7 @@
     syncOsMedia,
     toggleMiniPlayer,
     endLowMemory,
+    collectGarbage,
     freeBrowserMemory,
     isTauriRuntime,
     trimMemory,
@@ -59,6 +60,9 @@
     type SystemHealth,
     type UpdateInfo,
   } from "./lib/ipc/commands";
+
+  const BACKGROUND_CLEANUP_MS = 20_000;
+  const LEFT_PAGES_MS = 8_000;
 
   let health = $state<SystemHealth | null>(null);
   let ecoTrayEnabled = $state(true);
@@ -324,6 +328,7 @@
     const keepSearch =
       tabsStore.activeTab?.kind === "search" || tabsStore.splitTab?.kind === "search";
     spotifyStore.pruneInactiveMemory(keepPlaylists, keepSearch);
+    collectGarbage();
     // The DRM player runs inside the browser, so it is left alone while it plays.
     if (!spotifyStore.isWebSdkPlaying) {
       void trimMemory();
@@ -468,6 +473,28 @@
       onWindowHidden(now);
     });
     return () => void unlisten.then((stop) => stop()).catch(() => {});
+  });
+
+  // Most of the time Spox plays behind other windows. What it holds then for quick drawing can go:
+  // measured, 145 MB become about 50, and coming back is not slower.
+  $effect(() => {
+    if (!isTauriRuntime() || appState.autoMemoryCleanMinutes <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+      clearTimeout(timer);
+      if (!focused) timer = setTimeout(runMemoryCleanup, BACKGROUND_CLEANUP_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      void unlisten.then((stop) => stop()).catch(() => {});
+    };
+  });
+
+  // Once the user stays on a page, the ones before it are thrown away.
+  $effect(() => {
+    void tabsStore.activeTab?.id;
+    const timer = setTimeout(collectGarbage, LEFT_PAGES_MS);
+    return () => clearTimeout(timer);
   });
 
   // General automatic periodic memory cleanup (runs silently in background; even faster in Eco Mode).
@@ -1734,7 +1761,7 @@
                             {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                               {#if entry.track.albumImageUrl}
                                 <img
-                                  src={cachedCoverUrl(entry.track.albumImageUrl)}
+                                  src={cachedCoverUrl(entry.track.albumImageUrl, 32)}
                                   alt={entry.track.albumName}
                                   loading="lazy"
                                   decoding="async"
@@ -2187,7 +2214,7 @@
           title="Parça ve albüm bilgisini aç"
         >
           <img
-            src={cachedCoverUrl(currentTrack.albumImageUrl)}
+            src={cachedCoverUrl(currentTrack.albumImageUrl, 44)}
             alt={currentTrack.albumName}
             class="h-11 w-11 object-cover bg-white/[0.05]"
           />

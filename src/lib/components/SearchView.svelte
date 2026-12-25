@@ -272,7 +272,7 @@
               >
                 {#if person.imageUrl}
                   <img
-                    src={cachedCoverUrl(person.imageUrl)}
+                    src={cachedCoverUrl(person.imageUrl, 40)}
                     alt={person.name}
                     loading="lazy"
                     decoding="async"
@@ -350,7 +350,7 @@
               >
                 {#if artist.imageUrl}
                   <img
-                    src={cachedCoverUrl(artist.imageUrl)}
+                    src={cachedCoverUrl(artist.imageUrl, 40)}
                     alt={artist.name}
                     loading="lazy"
                     decoding="async"

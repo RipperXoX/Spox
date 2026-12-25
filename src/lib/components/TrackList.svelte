@@ -319,7 +319,7 @@
                 {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                   {#if track.albumImageUrl}
                     <img
-                      src={cachedCoverUrl(track.albumImageUrl)}
+                      src={cachedCoverUrl(track.albumImageUrl, 32)}
                       alt={track.albumName}
                       loading="lazy"
                       decoding="async"

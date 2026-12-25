@@ -939,6 +939,12 @@ impl LocalAudioEngine {
                         break;
                     }
                     let snapshot = status_for_events.read().await.clone();
+                    if kind == "track_changed" {
+                        tokio::spawn(add_album_uri(
+                            session_for_events.clone(),
+                            Arc::clone(&status_for_events),
+                        ));
+                    }
                     let _ = handle.emit(
                         LOCAL_PLAYER_EVENT_NAME,
                         LocalPlayerPayload {
@@ -5839,6 +5845,24 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         explicit: track.is_explicit,
         added_by: None,
         added_by_id: None,
+    }
+}
+
+/// librespot describes a playing song without its album's address. The page gets it with the next
+/// position report, at most a second later.
+async fn add_album_uri(session: Session, status: Arc<RwLock<LocalEngineStatus>>) {
+    let Some(track_uri) = status.read().await.current_track_uri.clone() else {
+        return;
+    };
+    let Ok(parsed @ SpotifyUri::Track { .. }) = SpotifyUri::from_uri(&track_uri) else {
+        return;
+    };
+    let Ok(meta) = MetaTrack::get(&session, &parsed).await else {
+        return;
+    };
+    let mut st = status.write().await;
+    if let Some(track) = st.current_track.as_mut().filter(|t| t.uri == track_uri) {
+        track.album_uri = meta.album.id.to_uri().ok();
     }
 }
 

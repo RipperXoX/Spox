@@ -143,7 +143,7 @@
             <div class="relative shrink-0">
               {#if item.userImageUrl}
                 <img
-                  src={cachedCoverUrl(item.userImageUrl)}
+                  src={cachedCoverUrl(item.userImageUrl, 36)}
                   alt={item.userName}
                   loading="lazy"
                   decoding="async"
@@ -179,7 +179,7 @@
               >
                 {#if item.trackImageUrl}
                   <img
-                    src={cachedCoverUrl(item.trackImageUrl)}
+                    src={cachedCoverUrl(item.trackImageUrl, 28)}
                     alt={item.trackName}
                     loading="lazy"
                     decoding="async"

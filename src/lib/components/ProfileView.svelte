@@ -373,7 +373,7 @@
     <div class="h-16 w-16 overflow-hidden rounded-full bg-[#111317] shadow-md ring-2 ring-white/[0.08] transition-transform duration-200 group-hover:scale-[1.05]">
       {#if person.imageUrl}
         <img
-          src={cachedCoverUrl(person.imageUrl)}
+          src={cachedCoverUrl(person.imageUrl, 68)}
           alt={person.name}
           loading="lazy"
           decoding="async"
@@ -415,7 +415,7 @@
       <div class="relative shrink-0">
         {#if avatarSrc}
           <img
-            src={cachedCoverUrl(avatarSrc)}
+            src={cachedCoverUrl(avatarSrc, 112)}
             alt={displayName}
             class="h-24 w-24 sm:h-28 sm:w-28 rounded-full object-cover shadow-xl ring-2 ring-white/[0.1]"
           />
@@ -577,7 +577,7 @@
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05] ring-1 ring-white/[0.07]">
                 {#if artist.imageUrl}
                   <img
-                    src={cachedCoverUrl(artist.imageUrl)}
+                    src={cachedCoverUrl(artist.imageUrl, 160)}
                     alt={artist.name}
                     loading="lazy"
                     decoding="async"
@@ -620,7 +620,7 @@
                 {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                   {#if track.albumImageUrl}
                     <img
-                      src={cachedCoverUrl(track.albumImageUrl)}
+                      src={cachedCoverUrl(track.albumImageUrl, 36)}
                       alt={track.albumName}
                       loading="lazy"
                       decoding="async"

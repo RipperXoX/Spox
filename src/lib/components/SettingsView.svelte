@@ -473,7 +473,7 @@
         <div>
           <div class="text-[12px] font-medium text-[#e0e3ea]">Otomatik Bellek Temizliği</div>
           <div class="text-[10.5px] text-[#727783]">
-            Arka planda inaktif önbellekleri ve kullanılmayan RAM'i temizler • Son: {formatLastCleanTime(appState.lastMemoryCleanAt)}
+            Belirli aralıklarla ve başka pencereye geçince kullanılmayan RAM'i bırakır • Son: {formatLastCleanTime(appState.lastMemoryCleanAt)}
           </div>
         </div>
         <div class="flex items-center gap-1">

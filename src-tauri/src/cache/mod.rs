@@ -383,6 +383,18 @@ impl CacheStore {
     }
 }
 
+/// The large version of a small cover, see `coverForSize` in `commands.ts`.
+pub fn full_size_cover(url: &str) -> Option<String> {
+    const SMALLER: [(&str, &str); 4] = [
+        ("ab67616d00004851", "ab67616d0000b273"),
+        ("ab67616d00001e02", "ab67616d0000b273"),
+        ("ab6761610000f178", "ab6761610000e5eb"),
+        ("ab67616100005174", "ab6761610000e5eb"),
+    ];
+    let (small, full) = SMALLER.iter().find(|(small, _)| url.contains(small))?;
+    Some(url.replace(small, full))
+}
+
 fn evict_lru_covers_locked(conn: &Connection, protected_hash: &str) {
     let total_bytes: i64 = conn
         .query_row(
@@ -582,6 +594,15 @@ impl CacheStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_cover_leads_to_the_full_one() {
+        let url = |size: &str| format!("https://i.scdn.co/image/{size}0123456789abcdef01234567");
+        let full = Some(url("ab67616d0000b273"));
+        assert_eq!(full_size_cover(&url("ab67616d00004851")), full);
+        assert_eq!(full_size_cover(&url("ab67616d00001e02")), full);
+        assert_eq!(full_size_cover(&url("ab67616d0000b273")), None);
+    }
 
     #[test]
     fn downloads_from_an_older_database_survive() {

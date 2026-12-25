@@ -143,7 +143,14 @@ pub fn run() {
                 };
 
                 let state = app_handle.state::<AppState>();
-                match state.cache.get_or_fetch_cover(&state.http, &image_url).await {
+                let mut cover = state.cache.get_or_fetch_cover(&state.http, &image_url).await;
+                if cover.is_err() {
+                    // Downloads keep the full picture only, which must also do when offline.
+                    if let Some(full) = cache::full_size_cover(&image_url) {
+                        cover = state.cache.get_or_fetch_cover(&state.http, &full).await;
+                    }
+                }
+                match cover {
                     Ok((bytes, mime)) => {
                         let resp = tauri::http::Response::builder()
                             .status(200)

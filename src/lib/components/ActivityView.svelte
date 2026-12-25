@@ -203,7 +203,7 @@
                   >
                     {#if entry.track.albumImageUrl}
                       <img
-                        src={cachedCoverUrl(entry.track.albumImageUrl)}
+                        src={cachedCoverUrl(entry.track.albumImageUrl, 40)}
                         alt={entry.track.albumName}
                         loading="lazy"
                         decoding="async"

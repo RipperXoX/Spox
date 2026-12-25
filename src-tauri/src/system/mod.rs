@@ -529,7 +529,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
 }
 
 #[cfg(target_os = "windows")]
-const WEBVIEW2_LEAN_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-sync --autoplay-policy=no-user-gesture-required --js-flags=--max-old-space-size=128";
+const WEBVIEW2_LEAN_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter --disable-sync --autoplay-policy=no-user-gesture-required --js-flags=--max-old-space-size=128,--expose-gc";
 
 /// Restores the main window if open, or recreates it fresh after Eco Tray Mode destroyed the WebView.
 /// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.

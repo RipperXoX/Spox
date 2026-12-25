@@ -394,7 +394,7 @@
               <!-- Eco draws no row covers -->
             {:else if item.track.albumImageUrl}
               <img
-                src={cachedCoverUrl(item.track.albumImageUrl)}
+                src={cachedCoverUrl(item.track.albumImageUrl, 40)}
                 alt={item.track.albumName}
                 loading="lazy"
                 decoding="async"

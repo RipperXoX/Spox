@@ -464,7 +464,7 @@
                   <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
                     {#if item.track.albumImageUrl}
                       <img
-                        src={cachedCoverUrl(item.track.albumImageUrl)}
+                        src={cachedCoverUrl(item.track.albumImageUrl, 36)}
                         alt={item.track.albumName}
                         class="h-full w-full object-cover"
                       />
@@ -523,7 +523,7 @@
                   >
                     {#if person.imageUrl}
                       <img
-                        src={cachedCoverUrl(person.imageUrl)}
+                        src={cachedCoverUrl(person.imageUrl, 36)}
                         alt={person.name}
                         class="h-9 w-9 shrink-0 rounded-full object-cover"
                       />
@@ -557,7 +557,7 @@
                     <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
                       {#if track.albumImageUrl}
                         <img
-                          src={cachedCoverUrl(track.albumImageUrl)}
+                          src={cachedCoverUrl(track.albumImageUrl, 36)}
                           alt={track.albumName}
                           class="h-full w-full object-cover"
                         />
@@ -635,7 +635,7 @@
                   >
                     {#if artist.imageUrl}
                       <img
-                        src={cachedCoverUrl(artist.imageUrl)}
+                        src={cachedCoverUrl(artist.imageUrl, 36)}
                         alt={artist.name}
                         class="h-9 w-9 shrink-0 rounded-full object-cover"
                       />

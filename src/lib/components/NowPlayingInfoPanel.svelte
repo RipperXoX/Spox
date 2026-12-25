@@ -316,7 +316,7 @@
         <div class="flex items-center gap-2.5">
           {#if nextUpTrack.albumImageUrl}
             <img
-              src={cachedCoverUrl(nextUpTrack.albumImageUrl)}
+              src={cachedCoverUrl(nextUpTrack.albumImageUrl, 36)}
               alt={nextUpTrack.albumName}
               class="h-9 w-9 shrink-0 rounded-lg object-cover"
             />
