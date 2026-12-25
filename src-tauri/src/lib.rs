@@ -355,6 +355,14 @@ pub fn run() {
                 api.prevent_exit();
             }
         }
+        // Clicking the Dock icon is how a Mac brings a closed window back.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            let handle = app_handle.clone();
+            std::thread::spawn(move || {
+                let _ = system::open_or_focus_main_window(&handle);
+            });
+        }
         RunEvent::Exit => {
             let state = app_handle.state::<AppState>();
             state.obs.stop();

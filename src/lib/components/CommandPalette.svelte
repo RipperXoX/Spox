@@ -3,6 +3,7 @@
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { toggleMiniPlayer } from "../ipc/commands";
+  import { MOD_KEY } from "../platform";
   import Icon from "./Icon.svelte";
 
   let query = $state("");
@@ -18,9 +19,9 @@
     { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
     { id: "split", label: "Sağ Paneli Aç / Kapat (Albüm Bilgisi & Sıra)", hint: "Panel", run: () => tabsStore.toggleSplit() },
     { id: "lyrics", label: "Şarkı Sözleri (Büyük Ekran)", hint: "Görünüm", run: () => tabsStore.toggleLyricsMain() },
-    { id: "zoom-in", label: "Arayüzü Büyüt (Ctrl +)", hint: "Ölçek", run: () => appState.nudgeUiScale(0.05) },
-    { id: "zoom-out", label: "Arayüzü Küçült (Ctrl -)", hint: "Ölçek", run: () => appState.nudgeUiScale(-0.05) },
-    { id: "zoom-reset", label: "Arayüz Ölçeğini Sıfırla (Ctrl 0)", hint: "Ölçek", run: () => appState.resetUiScale() },
+    { id: "zoom-in", label: `Arayüzü Büyüt (${MOD_KEY} +)`, hint: "Ölçek", run: () => appState.nudgeUiScale(0.05) },
+    { id: "zoom-out", label: `Arayüzü Küçült (${MOD_KEY} -)`, hint: "Ölçek", run: () => appState.nudgeUiScale(-0.05) },
+    { id: "zoom-reset", label: `Arayüz Ölçeğini Sıfırla (${MOD_KEY} 0)`, hint: "Ölçek", run: () => appState.resetUiScale() },
     { id: "mini", label: "Mini Oynatıcıyı Aç / Kapat", hint: "Pencere", run: () => void toggleMiniPlayer() },
     {
       id: "search",

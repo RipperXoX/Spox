@@ -13,10 +13,16 @@ jobs:
   publish-tauri:
     strategy:
       fail-fast: false
+      # One after the other: each job adds its own platform to the same latest.json.
+      max-parallel: 1
       matrix:
         include:
           - platform: windows-latest
             args: ""
+            rust-targets: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+            rust-targets: "aarch64-apple-darwin,x86_64-apple-darwin"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -32,6 +38,8 @@ jobs:
           cache: "pnpm"
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -54,7 +62,32 @@ jobs:
           Add-Content -Path $env:GITHUB_OUTPUT -Value $body
           Add-Content -Path $env:GITHUB_OUTPUT -Value $delim
 
+      # Without these secrets the app gets the ad-hoc signature from tauri.conf.json. The variables
+      # may not exist at all then: Tauri would try to import an empty certificate and fail.
+      - name: Use the Apple certificate if there is one
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "No Apple certificate, so the app is signed ad hoc and not notarized."
+            exit 0
+          fi
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::APPLE_CERTIFICATE is set, but the secret $name is missing."
+              exit 1
+            fi
+            printf '%s<<SPOX_EOF\n%s\nSPOX_EOF\n' "$name" "${!name}" >> "$GITHUB_ENV"
+          done
+
       - uses: tauri-apps/tauri-action@v0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -65,3 +98,19 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+      # scripts/install-macos.sh checks its download against this file.
+      - name: Publish macOS checksums
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.tauri.outputs.appVersion }}
+        run: |
+          mkdir "$RUNNER_TEMP/macos"
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          cp macos/Spox.app.tar.gz "$RUNNER_TEMP/macos/Spox_universal.app.tar.gz"
+          cp dmg/*.dmg "$RUNNER_TEMP/macos/"
+          cd "$RUNNER_TEMP/macos"
+          shasum -a 256 ./*.dmg ./*.tar.gz | sed 's# \./# #' > SHA256SUMS-macos.txt
+          cat SHA256SUMS-macos.txt
+          gh release upload "$TAG" SHA256SUMS-macos.txt --clobber --repo "$GITHUB_REPOSITORY"
