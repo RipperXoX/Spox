@@ -378,7 +378,7 @@
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-[#111317]">
               {#if artist.imageUrl}
                 <img
-                  src={cachedCoverUrl(artist.imageUrl)}
+                  src={cachedCoverUrl(artist.imageUrl, 160)}
                   alt={artist.name}
                   loading="lazy"
                   decoding="async"
@@ -457,7 +457,7 @@
             <div class="relative mb-2 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
               {#if entry.track.albumImageUrl}
                 <img
-                  src={cachedCoverUrl(entry.track.albumImageUrl)}
+                  src={cachedCoverUrl(entry.track.albumImageUrl, 160)}
                   alt={entry.track.albumName}
                   loading="lazy"
                   decoding="async"
@@ -539,7 +539,7 @@
             <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05] shadow-md">
               {#if artist.imageUrl}
                 <img
-                  src={cachedCoverUrl(artist.imageUrl)}
+                  src={cachedCoverUrl(artist.imageUrl, 160)}
                   alt={artist.name}
                   loading="lazy"
                   decoding="async"
@@ -665,7 +665,7 @@
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
               {#if alb.imageUrl}
                 <img
-                  src={cachedCoverUrl(alb.imageUrl)}
+                  src={cachedCoverUrl(alb.imageUrl, 160)}
                   alt={alb.name}
                   loading="lazy"
                   decoding="async"

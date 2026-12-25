@@ -108,7 +108,7 @@
             >
               {#if item.imageUrl}
                 <img
-                  src={cachedCoverUrl(item.imageUrl)}
+                  src={cachedCoverUrl(item.imageUrl, 44)}
                   alt={item.title}
                   loading="lazy"
                   class="h-11 w-11 shrink-0 rounded-lg bg-white/[0.05] object-cover"

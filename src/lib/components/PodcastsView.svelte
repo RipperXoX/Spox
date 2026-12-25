@@ -171,7 +171,7 @@
           >
             {#if ep.imageUrl}
               <img
-                src={cachedCoverUrl(ep.imageUrl)}
+                src={cachedCoverUrl(ep.imageUrl, 48)}
                 alt={ep.name}
                 loading="lazy"
                 decoding="async"
@@ -215,7 +215,7 @@
           >
             {#if show.imageUrl}
               <img
-                src={cachedCoverUrl(show.imageUrl)}
+                src={cachedCoverUrl(show.imageUrl, 48)}
                 alt={show.name}
                 loading="lazy"
                 decoding="async"

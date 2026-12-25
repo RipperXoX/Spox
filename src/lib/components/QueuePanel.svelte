@@ -139,7 +139,7 @@
       <div class="mb-1.5 text-[11px] font-medium text-[#727783]">Şimdi Çalıyor</div>
       <div class="flex items-center gap-2.5 rounded-xl bg-white/[0.05] p-2">
         {#if cur.albumImageUrl}
-          <img src={cachedCoverUrl(cur.albumImageUrl)} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
+          <img src={cachedCoverUrl(cur.albumImageUrl, 36)} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
         {:else}
           <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.06] text-[#727783]">
             <Icon name="music" size={14} />
@@ -204,7 +204,7 @@
             {#if !ecoHideCovers}
               {#if track.albumImageUrl}
                 <img
-                  src={cachedCoverUrl(track.albumImageUrl)}
+                  src={cachedCoverUrl(track.albumImageUrl, 32)}
                   alt={track.albumName}
                   loading="lazy"
                   decoding="async"

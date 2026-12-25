@@ -127,7 +127,7 @@
   <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
 
   <!-- Top Track Header -->
-  <div class="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-7 py-4">
+  <div class="@container relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-7 py-4">
     {#if track}
       <div class="flex min-w-0 items-center gap-3.5">
         {#if track.albumImageUrl}
@@ -142,15 +142,15 @@
             title="Albüme git"
           >
             <img
-              src={cachedCoverUrl(track.albumImageUrl)}
+              src={cachedCoverUrl(track.albumImageUrl, 48)}
               alt={track.albumName}
               class="h-12 w-12 object-cover"
             />
           </button>
         {/if}
         <div class="min-w-0">
-          <h1 class="truncate text-lg font-semibold tracking-tight text-[#eceef2]">{track.name}</h1>
-          <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#a2a7b2]">
+          <h1 class="truncate text-lg font-semibold tracking-tight text-[#eceef2]" title={track.name}>{track.name}</h1>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-[#a2a7b2]">
             {#if track.artistUris?.[0]}
               <button
                 type="button"
@@ -223,7 +223,7 @@
       {/if}
       {#if lyrics && (lyrics.synced.length > 0 || lyrics.plain)}
         {#if lyrics.synced.length > 0}
-          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] md:flex" title="Senkron zaman kaydırma">
+          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title="Senkron zaman kaydırma">
             <button
               type="button"
               onclick={() => (syncOffsetMs -= 500)}
@@ -255,7 +255,7 @@
           title="Şarkı sözlerini panoya kopyala"
         >
           <Icon name="link" size={13} />
-          <span class="hidden lg:inline">Kopyala</span>
+          <span class="hidden @5xl:inline">Kopyala</span>
         </button>
       {/if}
       <button
@@ -267,7 +267,7 @@
         title="Albüm rengi temasını aç/kapat"
       >
         <Icon name="disc" size={14} />
-        <span class="hidden sm:inline">Albüm Teması</span>
+        <span class="hidden @5xl:inline">Albüm Teması</span>
       </button>
 
       <button
@@ -280,7 +280,7 @@
         title="Sağ panelde albüm ve parça bilgisini aç"
       >
         <Icon name="info" size={14} />
-        <span class="hidden sm:inline">Albüm Bilgisi</span>
+        <span class="hidden @5xl:inline">Albüm Bilgisi</span>
       </button>
 
       <button

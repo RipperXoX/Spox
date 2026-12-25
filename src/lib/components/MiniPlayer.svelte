@@ -189,7 +189,7 @@
     <div data-tauri-drag-region class="flex min-h-0 flex-1 items-center gap-2.5 px-3">
       {#if track?.albumImageUrl}
         <img
-          src={cachedCoverUrl(track.albumImageUrl)}
+          src={cachedCoverUrl(track.albumImageUrl, 48)}
           alt={track.albumName}
           class="pointer-events-none h-12 w-12 shrink-0 rounded-xl bg-white/[0.05] object-cover shadow-sm"
         />
@@ -335,7 +335,7 @@
       <div data-tauri-drag-region class="flex items-start gap-3">
         {#if track?.albumImageUrl}
           <img
-            src={cachedCoverUrl(track.albumImageUrl)}
+            src={cachedCoverUrl(track.albumImageUrl, 64)}
             alt={track.albumName}
             class="pointer-events-none h-16 w-16 shrink-0 rounded-xl bg-white/[0.05] object-cover shadow-md"
           />

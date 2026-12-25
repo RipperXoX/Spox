@@ -22,6 +22,9 @@
 
   let singleFailed = $state(false);
 
+  // Fixed boxes name their size ("h-10"); the others are cards of up to 200 px.
+  const boxPx = $derived(Number(sizeClass.match(/\bh-(\d+)\b/)?.[1] ?? 50) * 4);
+
   $effect(() => {
     const _u = imageUrl;
     void _u;
@@ -31,12 +34,12 @@
   const resolvedMosaic = $derived(
     mosaicUrls
       .slice(0, 4)
-      .map((u) => cachedCoverUrl(u))
+      .map((u) => cachedCoverUrl(u, boxPx / 2))
       .filter((u): u is string => Boolean(u))
   );
   const resolvedSingle = $derived(
     !singleFailed
-      ? (cachedCoverUrl(imageUrl) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null))
+      ? (cachedCoverUrl(imageUrl, boxPx) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null))
       : resolvedMosaic.length === 1
         ? resolvedMosaic[0]
         : null

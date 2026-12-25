@@ -242,8 +242,27 @@ export function isTauriRuntime(): boolean {
 /**
  * Routes Spotify cover images through Spox's 250 MB Rust LRU disk cache (`spox-cover://`).
  */
-export function cachedCoverUrl(rawUrl: string | null | undefined): string | null {
+// Spotify keeps every album cover and artist photo in three sizes that differ in this prefix only.
+const COVER_SIZES: { full: string; smaller: [number, string][] }[] = [
+  { full: "ab67616d0000b273", smaller: [[64, "ab67616d00004851"], [300, "ab67616d00001e02"]] },
+  { full: "ab6761610000e5eb", smaller: [[160, "ab6761610000f178"], [320, "ab67616100005174"]] },
+];
+
+/** The smallest cover that still looks sharp in a box of `cssPx` pixels. */
+function coverForSize(rawUrl: string, cssPx: number): string {
+  const wanted = cssPx * (globalThis.devicePixelRatio || 1);
+  for (const { full, smaller } of COVER_SIZES) {
+    if (!rawUrl.includes(`/image/${full}`)) continue;
+    const fit = smaller.find(([size]) => size >= wanted);
+    return fit ? rawUrl.replace(full, fit[1]) : rawUrl;
+  }
+  return rawUrl;
+}
+
+/** `cssPx` is the size the picture is shown at. Without it the picture comes in full size. */
+export function cachedCoverUrl(rawUrl: string | null | undefined, cssPx?: number): string | null {
   if (!rawUrl) return null;
+  if (cssPx) rawUrl = coverForSize(rawUrl, cssPx);
   if (!isTauriRuntime() || !rawUrl.startsWith("https://")) return rawUrl;
   try {
     const encoded = btoa(rawUrl).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -547,6 +566,13 @@ export function freeBrowserMemory(hold = document.hidden) {
   clearTimeout(lowMemoryTimer);
   void setLowMemory(true);
   if (!hold) lowMemoryTimer = setTimeout(endLowMemory, 4_000);
+}
+
+/** Frees the pages the user has left. The browser would keep them for minutes (about 20 MB).
+ *  `gc` exists because Spox starts WebView2 with `--expose-gc`; elsewhere this does nothing. */
+export function collectGarbage() {
+  const { gc } = globalThis as { gc?: (options: object) => unknown };
+  void gc?.({ type: "major", execution: "async" });
 }
 
 export function endLowMemory() {

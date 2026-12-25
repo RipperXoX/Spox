@@ -125,7 +125,7 @@
     <div class="flex flex-wrap items-end gap-5">
       {#if artist.imageUrl}
         <img
-          src={cachedCoverUrl(artist.imageUrl)}
+          src={cachedCoverUrl(artist.imageUrl, 112)}
           alt={artist.name}
           class="h-28 w-28 shrink-0 rounded-full bg-white/[0.04] object-cover ring-1 ring-white/[0.08]"
         />
@@ -257,7 +257,7 @@
             >
               {#if rel.imageUrl}
                 <img
-                  src={cachedCoverUrl(rel.imageUrl)}
+                  src={cachedCoverUrl(rel.imageUrl, 36)}
                   alt={rel.name}
                   loading="lazy"
                   decoding="async"
