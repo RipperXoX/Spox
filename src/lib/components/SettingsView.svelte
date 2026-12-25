@@ -31,6 +31,7 @@
   import EqualizerPanel from "./EqualizerPanel.svelte";
   import GlobalShortcutsPanel from "./GlobalShortcutsPanel.svelte";
   import Icon from "./Icon.svelte";
+  import { IS_MAC, MOD_KEY, WEB_SDK_SUPPORTED } from "../platform";
 
   interface Props {
     health: SystemHealth | null;
@@ -369,7 +370,7 @@
             onclick={() => void handleTrimMemory()}
             disabled={trimmingMemory}
             class="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#c5c9d2] transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-50"
-            title="Kullanılmayan WebView2 ve çekirdek belleğini Windows'a geri bırak"
+            title="Kullanılmayan arayüz ve çekirdek belleğini sisteme geri bırak"
           >
             <Icon name="leaf" size={11} />
             <span>{trimmingMemory ? "Temizleniyor..." : "Belleği Temizle"}</span>
@@ -380,8 +381,9 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-2.5">
-        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04]">
+      <!-- macOS does not tell which WebKit processes belong to Spox, so only the core is shown. -->
+      <div class="grid gap-2.5 {IS_MAC ? 'grid-cols-1' : 'grid-cols-3'}">
+        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04] {IS_MAC ? 'hidden' : ''}">
           <div class="text-[11px] text-[#7d828e]">Toplam RAM (Pencere Açık)</div>
           <div class="mt-1 text-lg font-semibold tabular-nums text-[#5eead4]">
             {usage ? `${usage.totalRamMb.toFixed(1)} MB` : "—"}
@@ -399,7 +401,7 @@
           <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Eco Tray'de sadece bu kalır</div>
         </div>
 
-        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04]">
+        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04] {IS_MAC ? 'hidden' : ''}">
           <div class="text-[11px] text-[#7d828e]">Arayüz (WebView2)</div>
           <div class="mt-1 text-lg font-semibold tabular-nums text-[#eceef2]">
             {usage ? `${usage.uiRamMb.toFixed(1)} MB` : "—"}
@@ -409,7 +411,7 @@
       </div>
 
       <!-- Visual comparison bar vs official Spotify (~480 MB) -->
-      <div class="mt-3.5">
+      <div class="mt-3.5 {IS_MAC ? 'hidden' : ''}">
         <div class="mb-1 flex items-center justify-between text-[11px] text-[#7d828e]">
           <span>Spox ({usage ? `${Math.round(usage.totalRamMb)} MB` : "—"})</span>
           <span>Resmi Spotify (~480 MB)</span>
@@ -533,7 +535,7 @@
           <div>
             <div class="text-[13px] font-medium text-[#eceef2]">Arayüz Ölçeği (Zoom)</div>
             <div class="text-[11.5px] text-[#787d89]">
-              Tüm yazı, simge ve panelleri ölçekler (Ctrl + / Ctrl - / Ctrl 0).
+              Tüm yazı, simge ve panelleri ölçekler ({MOD_KEY} + / {MOD_KEY} - / {MOD_KEY} 0).
             </div>
           </div>
           <div class="flex flex-wrap justify-end gap-1 rounded-xl bg-[#111214] p-1">
@@ -590,7 +592,7 @@
       <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.06]">
         <div class="flex items-center justify-between gap-4 px-4 py-3.5">
           <div>
-            <div class="text-[13px] font-medium text-[#eceef2]">Windows ile Başlat</div>
+            <div class="text-[13px] font-medium text-[#eceef2]">Bilgisayarla Birlikte Başlat</div>
             <div class="text-[11.5px] text-[#787d89]">
               Bilgisayar açıldığında Spox otomatik olarak başlar.
             </div>
@@ -598,7 +600,7 @@
           {@render toggleSwitch(
             autostartEnabled,
             () => void handleToggleAutostart(),
-            "Windows ile Başlat"
+            "Bilgisayarla Birlikte Başlat"
           )}
         </div>
 
@@ -925,7 +927,7 @@
             <div>
               <div class="text-[13px] font-medium text-[#eceef2]">Ses Çıkış Cihazı (Yerel Motor)</div>
               <div class="text-[11.5px] text-[#787d89]">
-                Windows varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
+                Sistem varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
               </div>
             </div>
             <div class="relative">
@@ -1011,6 +1013,7 @@
             </div>
           </div>
 
+          {#if WEB_SDK_SUPPORTED}
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
               <div class="flex items-center gap-2">
@@ -1049,6 +1052,7 @@
               </button>
             </div>
           </div>
+          {/if}
 
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
@@ -1135,6 +1139,7 @@
             </div>
           </div>
 
+          {#if WEB_SDK_SUPPORTED}
           <div class="px-4 py-3.5">
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -1213,6 +1218,7 @@
               </div>
             {/if}
           </div>
+          {/if}
 
           <div class="flex items-center justify-between gap-4 px-4 py-3.5">
             <div>

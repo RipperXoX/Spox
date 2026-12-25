@@ -17,6 +17,8 @@
   </p>
   <p>
     <a href="https://github.com/RipperXoX/Spox/releases/latest"><strong>Windows Kurulumunu İndir (.exe)</strong></a>
+    &nbsp;•&nbsp;
+    <a href="#macos-kurulumu"><strong>macOS Kurulumu</strong></a>
   </p>
 </div>
 
@@ -35,7 +37,40 @@
 
 ---
 
+## macOS Kurulumu
+
+macOS 13.3 veya üzeri gerekir. Aynı paket hem Apple Silicon (M1 ve sonrası) hem Intel Mac'lerde çalışır.
+
+### Tek komutla (önerilen)
+
+**Terminal** uygulamasını aç, şu satırı yapıştır ve Enter'a bas:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RipperXoX/Spox/main/scripts/install-macos.sh | bash
+```
+
+Komut son sürümü indirir, dosyanın SHA-256 özetini sürümdeki listeyle karşılaştırır ve Spox'u Uygulamalar klasörüne koyar. Güncellemek için aynı komutu yeniden çalıştırabilirsin. Ne yaptığını önce görmek istersen: [`scripts/install-macos.sh`](scripts/install-macos.sh).
+
+### `.dmg` ile
+
+1. [Son sürümden](https://github.com/RipperXoX/Spox/releases/latest) `universal.dmg` ile biten dosyayı indir, aç ve Spox'u Uygulamalar klasörüne sürükle.
+2. Spox'u bir kez aç. macOS geliştiriciyi doğrulayamadığını söyleyip uygulamayı engeller, pencereyi kapat.
+3. Elma menüsü > **Sistem Ayarları** > **Gizlilik ve Güvenlik** bölümüne gir ve aşağıdaki **Güvenlik** başlığına in.
+4. Spox'un yanındaki **Yine de Aç** düğmesine bas, Mac parolanı gir ve onayla. Düğme, uygulamayı açmayı denedikten sonra yaklaşık bir saat görünür.
+
+Bu adım yalnızca ilk açılışta gerekir. Apple'ın kendi anlatımı: [Mac'inizde uygulamaları güvenle açma](https://support.apple.com/tr-tr/102445).
+
+### Bilmen gerekenler
+
+- Spox, Apple'ın ücretli geliştirici sertifikasıyla imzalı değildir. Terminal komutuyla kurulumda macOS bu uyarıyı göstermez; bu yüzden komutu yalnızca bu sayfadan kopyala.
+- Bir güncellemeden sonra macOS, Spox'un Anahtar Zinciri'ndeki oturum bilgisine erişmesi için parolanı sorabilir. **Her Zaman İzin Ver**'i seç.
+- **Uyumlu (Resmi DRM)** ses modu macOS'ta yoktur, müzik yalnızca yerel motorla çalar.
+
+---
+
 ## Klavye Kısayolları
+
+Mac'te `Ctrl` yerine `⌘` kullanılır (global kısayollar hariç). Tam ekran oynatıcı Windows'ta `F11`, Mac'te `⌘ + Shift + F` ile açılır.
 
 | Kısayol | İşlev |
 | :--- | :--- |
