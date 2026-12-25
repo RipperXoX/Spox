@@ -34,9 +34,11 @@
 
   interface Props {
     userId?: string;
+    /** The name the profile was opened with, for when Spotify cannot be reached. */
+    name?: string;
   }
 
-  let { userId }: Props = $props();
+  let { userId, name }: Props = $props();
   const isOtherUser = $derived(Boolean(userId && userId !== spotifyStore.user?.id));
 
   let loading = $state(false);
@@ -185,7 +187,7 @@
   );
   const displayName = $derived(
     isOtherUser
-      ? (profileView?.name ?? (profileError ? cleanTargetUserId : "Spotify Kullanıcısı"))
+      ? (profileView?.name ?? name ?? (profileError ? cleanTargetUserId : "Spotify Kullanıcısı"))
       : (profileView?.name ?? user?.displayName ?? "Spotify Kullanıcısı")
   );
 
@@ -400,7 +402,7 @@
   </button>
 {/snippet}
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-8">
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Elevated Profile Hero Banner -->
   <div
     class="relative mb-7 overflow-hidden rounded-2xl bg-[#15171c] p-5 sm:p-6 ring-1 ring-white/[0.06]"
@@ -563,7 +565,7 @@
         <div
           bind:this={topArtistsRowEl}
           onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
-          class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+          class="no-scrollbar -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
         >
           {#each topArtists as artist (artist.id)}
             <button
@@ -682,7 +684,7 @@
         <div
           bind:this={publicPlaylistsRowEl}
           onwheel={(e) => handleRowWheel(e, publicPlaylistsRowEl)}
-          class="no-scrollbar flex gap-3.5 overflow-x-auto scroll-smooth pb-1"
+          class="no-scrollbar -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
         >
           {#each displayPublicPlaylists as pl (pl.id)}
             <div
@@ -813,7 +815,7 @@
           <div
             bind:this={followingRowEl}
             onwheel={(e) => handleRowWheel(e, followingRowEl)}
-            class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1 pt-0.5"
+            class="no-scrollbar -mt-1 -ml-px flex gap-3 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
           >
             {#each filteredFollowing as person (person.uri)}
               {@render accountCard(person, person.isArtist ? "Sanatçı" : "Kullanıcı", false)}
@@ -860,7 +862,7 @@
           <div
             bind:this={followersRowEl}
             onwheel={(e) => handleRowWheel(e, followersRowEl)}
-            class="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth pb-1 pt-0.5"
+            class="no-scrollbar -mt-1 -ml-px flex gap-3 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
           >
             {#each displayFollowers as person (person.uri)}
               {@render accountCard(person, "Takipçi", false)}

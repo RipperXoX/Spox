@@ -1,6 +1,7 @@
 <script lang="ts">
   import { spotifyStore } from "../stores/spotify.svelte";
   import type { TrackItem } from "../ipc/commands";
+  import { portal } from "../portal";
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
 
@@ -127,6 +128,7 @@
 {#if open}
   <div
     bind:this={popEl}
+    use:portal
     role="dialog"
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}

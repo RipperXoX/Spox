@@ -1,175 +1,171 @@
 <script lang="ts">
-  import { openExternalUrl } from "../ipc/commands";
+  import { onMount } from "svelte";
+  import { openExternalUrl, readCopiedClientId } from "../ipc/commands";
   import Icon from "./Icon.svelte";
 
   interface Props {
-    value: string;
     redirectUri: string;
-    onChange: (nextValue: string) => void;
-    actionLabel?: string;
-    actionBusy?: boolean;
-    onAction?: () => void | Promise<void>;
+    connectedId?: string | null;
+    busy?: boolean;
+    onConnect: (clientId: string) => void | Promise<void>;
+    onRemove: () => void | Promise<void>;
   }
 
-  let {
-    value,
-    redirectUri,
-    onChange,
-    actionLabel,
-    actionBusy = false,
-    onAction,
-  }: Props = $props();
+  let { redirectUri, connectedId = null, busy = false, onConnect, onRemove }: Props = $props();
 
-  let copiedRedirect = $state(false);
-  let pasteError = $state<string | null>(null);
+  const CREATE_URL = "https://developer.spotify.com/dashboard/create";
+  const CLIENT_ID = /\b[a-f0-9]{32}\b/i;
 
-  const DASHBOARD_CREATE_URL = "https://developer.spotify.com/dashboard/create";
+  const formFields = $derived([
+    { label: "App name", value: "Spox" },
+    { label: "App description", value: "Kişisel kullanım" },
+    { label: "Redirect URIs", value: redirectUri },
+  ]);
 
-  const trimmed = $derived(value.trim());
-  const isValidFormat = $derived(/^[a-f0-9]{32}$/i.test(trimmed));
+  let input = $state("");
+  let pageOpened = $state(false);
+  let copiedField = $state<string | null>(null);
 
-  function extractClientId(raw: string): string {
-    const match = raw.match(/\b[a-f0-9]{32}\b/i);
-    return match ? match[0].toLowerCase() : raw.trim();
+  const clientId = $derived(input.match(CLIENT_ID)?.[0].toLowerCase() ?? null);
+  const step = $derived(clientId ? 3 : pageOpened ? 2 : 1);
+
+  async function openSpotify() {
+    pageOpened = true;
+    await openExternalUrl(CREATE_URL).catch(() => {});
   }
 
-  async function openDashboard() {
-    await openExternalUrl(DASHBOARD_CREATE_URL).catch(() => {});
+  async function copyField(field: { label: string; value: string }) {
+    await navigator.clipboard.writeText(field.value).catch(() => {});
+    copiedField = field.label;
   }
 
-  async function copyRedirect() {
-    try {
-      await navigator.clipboard.writeText(redirectUri);
-      copiedRedirect = true;
-      setTimeout(() => (copiedRedirect = false), 1800);
-    } catch {
-      copiedRedirect = false;
-    }
-  }
-
-  async function pasteFromClipboard() {
-    pasteError = null;
-    try {
-      const text = await navigator.clipboard.readText();
-      const extracted = extractClientId(text);
-      if (!extracted) {
-        pasteError = "Panoda metin bulunamadı.";
-        return;
-      }
-      onChange(extracted);
-      if (!/^[a-f0-9]{32}$/i.test(extracted)) {
-        pasteError = "Panodaki metin 32 karakterlik Client ID formatında görünmüyor.";
-      }
-    } catch {
-      pasteError = "Pano okunamadı; kutuya Ctrl+V ile yapıştırabilirsin.";
-    }
-  }
+  // The user copies the ID in the browser and comes back: nothing left to paste.
+  onMount(() => {
+    const onFocus = async () => {
+      if (clientId || busy) return;
+      const copied = await readCopiedClientId();
+      if (copied && copied !== connectedId && !clientId) input = copied;
+    };
+    window.addEventListener("focus", onFocus);
+    void onFocus();
+    return () => window.removeEventListener("focus", onFocus);
+  });
 </script>
 
-<div class="space-y-3 rounded-xl bg-[#151619] p-4 text-left ring-1 ring-white/[0.06]">
-  <div class="text-[11.5px] leading-relaxed text-[#989da8]">
-    Kendi ücretsiz Spotify geliştirici anahtarını 30 saniyede eklersen public API hız limitine (429) hiç takılmazsın; liste oluşturma, düzenleme ve beğenme anında çalışır.
-  </div>
-
-  <!-- Step 1 -->
-  <div class="flex items-start gap-2.5">
-    <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-[11px] font-medium text-[#eceef2]">
-      1
+{#snippet heading(number: number, title: string)}
+  <div class="flex items-center gap-2.5">
+    <span
+      class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold {step > number
+        ? 'bg-[#38d9e8]/18 text-[#5eead4]'
+        : step === number
+          ? 'bg-[#38d9e8] text-[#111214]'
+          : 'bg-white/[0.07] text-[#8b909c]'}"
+    >
+      {#if step > number}<Icon name="check" size={11} />{:else}{number}{/if}
     </span>
-    <div class="min-w-0 flex-1 space-y-1.5">
-      <div class="text-xs text-[#d8dce3]">Spotify Developer Panelinde yeni uygulama oluştur</div>
+    <span class="text-[12.5px] font-medium {step >= number ? 'text-[#eceef2]' : 'text-[#8b909c]'}">{title}</span>
+  </div>
+{/snippet}
+
+<div class="space-y-4 rounded-xl bg-[#111214] p-4 text-left text-[11.5px] leading-relaxed text-[#989da8] ring-1 ring-white/[0.06]">
+  <p>
+    Resmi DRM motoru, sana ait ücretsiz bir Spotify kimliğiyle çalışır. Bunu bir kez yapman yeterli.
+    Spotify Premium gerekir.
+  </p>
+
+  <section class="space-y-2.5">
+    {@render heading(1, "Spotify'da uygulama oluştur")}
+    <div class="space-y-2.5 pl-[30px]">
+      <p>Açılan sayfada giriş yap ve formu şu bilgilerle doldur:</p>
+      <dl class="divide-y divide-white/[0.05] rounded-lg bg-white/[0.03] ring-1 ring-white/[0.06]">
+        {#each formFields as field (field.label)}
+          <div class="flex items-center gap-3 py-1 pr-1.5 pl-3">
+            <dt class="w-28 shrink-0 text-[#8b909c]">{field.label}</dt>
+            <dd class="min-w-0 flex-1 truncate font-mono text-[11px] text-[#d5d8e0]">{field.value}</dd>
+            <button
+              type="button"
+              onclick={() => void copyField(field)}
+              aria-label="{field.label} değerini kopyala"
+              class="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#b7bcc6] transition-colors hover:bg-white/[0.08] hover:text-white"
+            >
+              <Icon name={copiedField === field.label ? "check" : "copy"} size={12} />
+              {copiedField === field.label ? "Kopyalandı" : "Kopyala"}
+            </button>
+          </div>
+        {/each}
+      </dl>
+      <p>
+        Hangi API'yi kullanacağın sorulursa <strong class="font-medium text-[#d5d8e0]">Web API</strong> ve
+        <strong class="font-medium text-[#d5d8e0]">Web Playback SDK</strong>'yı işaretle. Şartları onaylayıp
+        <strong class="font-medium text-[#d5d8e0]">Save</strong>'e bas.
+      </p>
       <button
         type="button"
-        onclick={openDashboard}
-        class="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[11.5px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.13]"
+        onclick={() => void openSpotify()}
+        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold transition-colors {step === 1
+          ? 'bg-[#38d9e8] text-[#111214] hover:bg-[#5eead4]'
+          : 'bg-white/[0.07] text-[#d5d8e0] hover:bg-white/[0.12]'}"
       >
         <Icon name="link" size={12} />
-        <span>Spotify Developer Panelini Aç</span>
+        Spotify sayfasını aç
       </button>
     </div>
-  </div>
+  </section>
 
-  <!-- Step 2 -->
-  <div class="flex items-start gap-2.5">
-    <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-[11px] font-medium text-[#eceef2]">
-      2
-    </span>
-    <div class="min-w-0 flex-1 space-y-1.5">
-      <div class="text-xs text-[#d8dce3]">
-        App Name: <span class="font-medium text-[#eceef2]">Spox</span> yaz, aşağıdaki Redirect URI'yi ekle ve <span class="font-medium text-[#eceef2]">Web API</span> kutusunu işaretleyip <span class="font-medium text-[#eceef2]">Save</span>'e bas.
-      </div>
-      <div class="flex items-center gap-2 rounded-lg bg-[#111214] px-2.5 py-1.5 ring-1 ring-white/[0.06]">
-        <code class="flex-1 truncate text-[11px] text-[#b4b9c4]">{redirectUri}</code>
-        <button
-          type="button"
-          onclick={copyRedirect}
-          class="inline-flex shrink-0 items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-[#d5d8e0] transition-colors hover:bg-white/[0.1] hover:text-white"
-        >
-          <Icon name={copiedRedirect ? "check" : "copy"} size={12} />
-          <span>{copiedRedirect ? "Kopyalandı" : "Kopyala"}</span>
-        </button>
+  <section class="space-y-2.5">
+    {@render heading(2, "Client ID'yi kopyala ve Spox'a dön")}
+    <div class="space-y-2 pl-[30px]">
+      <p>
+        Kaydedince açılan sayfada <strong class="font-medium text-[#d5d8e0]">Client ID</strong> yazar. Kopyalayıp
+        Spox'a dön, buraya kendiliğinden gelir. Client secret gerekmez, onu kimseyle paylaşma.
+      </p>
+      <input
+        type="text"
+        bind:value={input}
+        aria-label="Client ID"
+        placeholder="32 karakterlik Client ID"
+        spellcheck="false"
+        class="w-full rounded-lg bg-[#181a1e] px-2.5 py-1.5 font-mono text-[11.5px] text-[#eceef2] ring-1 ring-white/[0.08] placeholder:text-[#5c616d] focus:ring-[#38d9e8]/50 focus:outline-none"
+      />
+      <div role="status">
+        {#if clientId}
+          <span class="text-[#5eead4]">Client ID bulundu.</span>
+        {:else if input.trim()}
+          <span class="text-amber-300/90">Bu bir Client ID değil. 32 harf ve rakamdan oluşur.</span>
+        {/if}
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- Step 3 -->
-  <div class="flex items-start gap-2.5">
-    <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-[11px] font-medium text-[#eceef2]">
-      3
-    </span>
-    <div class="min-w-0 flex-1 space-y-1.5">
-      <div class="text-xs text-[#d8dce3]">
-        Açılan sayfada <span class="font-medium text-[#eceef2]">Settings</span> → <span class="font-medium text-[#eceef2]">Client ID</span> değerini kopyalayıp buraya yapıştır:
-      </div>
-      <div class="flex gap-1.5">
-        <input
-          type="text"
-          value={value}
-          oninput={(e) => {
-            pasteError = null;
-            onChange(extractClientId((e.currentTarget as HTMLInputElement).value));
-          }}
-          placeholder="32 karakterlik Client ID..."
-          class="min-w-0 flex-1 rounded-lg bg-[#111214] px-2.5 py-1.5 font-mono text-[11.5px] text-[#eceef2] placeholder-[#555a64] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
-        />
+  <section class="space-y-2.5">
+    {@render heading(3, "Hesabını bağla")}
+    <div class="space-y-2 pl-[30px]">
+      <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onclick={pasteFromClipboard}
-          class="shrink-0 rounded-lg bg-white/[0.06] px-2.5 py-1.5 text-[11.5px] text-[#c7cbd4] transition-colors hover:bg-white/[0.11] hover:text-white"
+          disabled={busy || !clientId}
+          onclick={() => clientId && void onConnect(clientId)}
+          class="rounded-lg bg-[#38d9e8] px-3 py-1.5 text-[11.5px] font-semibold text-[#111214] transition-colors hover:bg-[#5eead4] disabled:opacity-40"
         >
-          Yapıştır
+          {busy ? "Tarayıcıda onayını bekliyor..." : "Spotify'a bağlan"}
         </button>
-      </div>
-
-      {#if trimmed}
-        {#if isValidFormat}
-          <div class="flex items-center gap-1 text-[11px] text-[#6ed494]">
-            <Icon name="check" size={12} />
-            <span>Geçerli Client ID algılandı</span>
-          </div>
-        {:else}
-          <div class="text-[11px] text-amber-300/90">
-            Spotify Client ID 32 karakterli harf/rakamdan (hex) oluşur.
-          </div>
-        {/if}
-      {/if}
-
-      {#if pasteError}
-        <div class="text-[11px] text-amber-300/90">{pasteError}</div>
-      {/if}
-
-      {#if actionLabel && onAction}
-        <div class="pt-1">
+        {#if connectedId}
           <button
             type="button"
-            disabled={actionBusy || (trimmed.length > 0 && !isValidFormat)}
-            onclick={() => void onAction()}
-            class="rounded-xl bg-[#eceef2] px-3.5 py-1.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-45"
+            disabled={busy}
+            onclick={() => void onRemove()}
+            class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11.5px] font-medium text-[#d5d8e0] transition-colors hover:bg-white/[0.12] disabled:opacity-50"
           >
-            {actionLabel}
+            Bağlı kimliği kaldır
           </button>
-        </div>
+        {/if}
+      </div>
+      {#if busy}
+        <p>
+          Tarayıcıda "Invalid redirect URI" yazarsa, 1. adımdaki Redirect URIs değerini uygulamanın Settings
+          sayfasına ekle.
+        </p>
       {/if}
     </div>
-  </div>
+  </section>
 </div>

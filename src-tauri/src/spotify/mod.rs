@@ -515,13 +515,14 @@ impl SpotifyClient {
         context_uri: Option<&str>,
         track_uri: Option<&str>,
         device_id: Option<&str>,
+        position_ms: Option<u32>,
     ) -> Result<(), SpotifyError> {
         let mut path = "/me/player/play".to_string();
         if let Some(id) = device_id {
             path.push_str(&format!("?device_id={id}"));
         }
 
-        let body = match (context_uri, track_uri) {
+        let mut body = match (context_uri, track_uri) {
             (Some(ctx), Some(track)) => Some(serde_json::json!({
                 "context_uri": ctx,
                 "offset": { "uri": track }
@@ -530,6 +531,9 @@ impl SpotifyClient {
             (None, Some(track)) => Some(serde_json::json!({ "uris": [track] })),
             (None, None) => None,
         };
+        if let (Some(body), Some(position)) = (body.as_mut(), position_ms) {
+            body["position_ms"] = position.into();
+        }
 
         self.send_command(Method::PUT, &path, body).await
     }

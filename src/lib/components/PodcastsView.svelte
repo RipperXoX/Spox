@@ -117,7 +117,7 @@
   });
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+<div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-5 flex shrink-0 items-center justify-between">
     <div>
       {#if selectedShow}
@@ -162,7 +162,7 @@
         Bölüm bulunamadı.
       </div>
     {:else}
-      <div class="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+      <div class="spox-page-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
         {#each episodes as ep (ep.id)}
           <button
             type="button"
@@ -205,7 +205,7 @@
       Takip ettiğin bir podcast görünmüyor.
     </div>
   {:else}
-    <div class="min-h-0 flex-1 overflow-y-auto">
+    <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {#each shows as show (show.id)}
           <button

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Added to the Info.plist of the Mac app: the reasons macOS shows when it asks for permission. -->
+<plist version="1.0">
+<dict>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Spox, indirdiğin Soloist dosyasını buradan kurar.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Resmi Spotify uygulaması, Spox'u aynı ağdaki bir cihaz olarak bulur.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_spotify-connect._tcp</string>
+  </array>
+</dict>
+</plist>

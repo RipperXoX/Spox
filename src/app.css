@@ -79,6 +79,41 @@ body {
   height: 0;
 }
 
+/* Pages scroll up to the edges of their panel. Inside its padding, the scroll area would cut
+   off the outlines of cards at the sides and end in a hard line above the bottom. */
+.spox-page {
+  --page-x: 28px;
+  --page-y: 24px;
+}
+
+.spox-page.spox-panel-enter {
+  --page-x: 20px;
+  --page-y: 20px;
+}
+
+.spox-page-scroll {
+  margin-inline: calc(-1 * var(--page-x, 0px));
+  padding-inline: var(--page-x, 0px);
+}
+
+.spox-page-scroll,
+.spox-page .spox-track-scroll {
+  margin-bottom: calc(-1 * var(--page-y, 0px));
+  padding-bottom: var(--page-y, 0px);
+}
+
+/* A short list inside a page that scrolls as a whole. */
+.spox-page .spox-page-scroll .spox-track-scroll {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* Nothing above the page, such as a warning: scroll under the top edge too. */
+.spox-page > .spox-view-enter:first-child > .spox-page-scroll:first-child {
+  margin-top: calc(-1 * var(--page-y));
+  padding-top: var(--page-y);
+}
+
 /* Native GPU-accelerated layered diagonal theme sweep (Dark <-> Light) */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -165,12 +200,13 @@ body {
   }
 }
 
+/* Not "both": a transform that stays would clip every fixed menu inside the view. */
 .spox-view-enter {
-  animation: spox-view-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: spox-view-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .spox-panel-enter {
-  animation: spox-panel-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: spox-panel-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .spox-pop-enter {

@@ -158,7 +158,7 @@
   }
 </script>
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Header -->
   <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
     <div>
@@ -285,7 +285,7 @@
       <div
         bind:this={topRowEl}
         onwheel={(e) => handleRowWheel(e, topRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each mostPlayedPlaylists as pl (pl.id)}
           <div
@@ -366,7 +366,7 @@
       <div
         bind:this={mixesRowEl}
         onwheel={(e) => handleRowWheel(e, mixesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each topArtists.slice(0, 6) as artist, i (artist.id)}
           {@const accent = MIX_ACCENTS[i % MIX_ACCENTS.length]}
@@ -445,7 +445,7 @@
       <div
         bind:this={recentRowEl}
         onwheel={(e) => handleRowWheel(e, recentRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-3 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-3 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each spotifyStore.recentTracks.slice(0, 16) as entry (entry.track.id + ":" + entry.playedAt)}
           {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
@@ -527,7 +527,7 @@
       <div
         bind:this={artistRowEl}
         onwheel={(e) => handleRowWheel(e, artistRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each topArtists as artist (artist.id)}
           <button
@@ -595,7 +595,7 @@
       <div
         bind:this={allRowEl}
         onwheel={(e) => handleRowWheel(e, allRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-2.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-2.5 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each spotifyStore.playlists as pl (pl.id)}
           <button
@@ -651,7 +651,7 @@
       <div
         bind:this={releasesRowEl}
         onwheel={(e) => handleRowWheel(e, releasesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask flex gap-3.5 overflow-x-auto scroll-smooth pr-6 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pr-6 pb-1"
       >
         {#each newReleases as alb (alb.id)}
           <div

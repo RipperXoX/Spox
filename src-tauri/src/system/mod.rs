@@ -8,7 +8,6 @@
 
 pub mod shortcuts;
 
-use crate::audio::LocalAudioEngine;
 use serde::Serialize;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const SETTING_ECO_TRAY: &str = "eco_tray_enabled";
 pub const POWER_CHANGED_EVENT: &str = "spox://power-changed";
@@ -36,7 +35,9 @@ pub struct MediaKeyPayload {
 
 pub struct SystemManager {
     eco_tray_enabled: AtomicBool,
-    web_sdk_active: AtomicBool,
+    web_sdk_playing: AtomicBool,
+    /// The main window was closed to the tray but lives on, because it plays the DRM audio.
+    hidden_for_web_sdk: AtomicBool,
     quitting: AtomicBool,
     media_controls: Mutex<Option<MediaControls>>,
 }
@@ -45,7 +46,8 @@ impl SystemManager {
     pub fn new(eco_tray_initial: bool) -> Self {
         Self {
             eco_tray_enabled: AtomicBool::new(eco_tray_initial),
-            web_sdk_active: AtomicBool::new(false),
+            web_sdk_playing: AtomicBool::new(false),
+            hidden_for_web_sdk: AtomicBool::new(false),
             quitting: AtomicBool::new(false),
             media_controls: Mutex::new(None),
         }
@@ -59,12 +61,22 @@ impl SystemManager {
         self.eco_tray_enabled.store(enabled, Ordering::Relaxed);
     }
 
-    pub fn is_web_sdk_active(&self) -> bool {
-        self.web_sdk_active.load(Ordering::Relaxed)
+    pub fn is_web_sdk_playing(&self) -> bool {
+        self.web_sdk_playing.load(Ordering::Relaxed)
     }
 
-    pub fn set_web_sdk_active(&self, active: bool) {
-        self.web_sdk_active.store(active, Ordering::Relaxed);
+    pub fn set_hidden_for_web_sdk(&self, hidden: bool) {
+        self.hidden_for_web_sdk.store(hidden, Ordering::Relaxed);
+    }
+
+    pub fn set_web_sdk_state(&self, app: &AppHandle, loaded: bool, playing: bool) {
+        self.web_sdk_playing.store(playing, Ordering::Relaxed);
+        // The player closed itself after a long pause, so nothing needs the hidden window.
+        if !loaded && self.hidden_for_web_sdk.swap(false, Ordering::Relaxed) {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.destroy();
+            }
+        }
     }
 
     pub fn is_quitting(&self) -> bool {
@@ -79,7 +91,6 @@ impl SystemManager {
         &self,
         app: AppHandle,
         window: &WebviewWindow,
-        audio: Arc<LocalAudioEngine>,
     ) {
         #[cfg(target_os = "windows")]
         set_windows_smtc_app_name("Spox");
@@ -118,43 +129,9 @@ impl SystemManager {
                 _ => return,
             };
 
-            let audio_ref = Arc::clone(&audio);
             let app_for_task = app_clone.clone();
-            let action_str = action.to_string();
             tauri::async_runtime::spawn(async move {
-                // Execute locally ONLY when Spox is the active playback device, and do NOT emit
-                // MEDIA_KEY_EVENT (prevents double-execution; spox://local-player syncs UI).
-                if audio_ref.is_active_playback().await {
-                    match action_str.as_str() {
-                        "play" => {
-                            let _ = audio_ref.play().await;
-                        }
-                        "pause" => {
-                            let _ = audio_ref.pause().await;
-                        }
-                        "toggle" => {
-                            let _ = audio_ref.play_pause().await;
-                        }
-                        "next" => {
-                            let _ = audio_ref.next().await;
-                        }
-                        "previous" => {
-                            let _ = audio_ref.prev().await;
-                        }
-                        _ => {}
-                    }
-                    return;
-                }
-
-                // Remote Spotify Connect mode: delegate to main window if open, else execute via Web API.
-                if app_for_task.get_webview_window("main").is_some() {
-                    let _ = app_for_task.emit(
-                        MEDIA_KEY_EVENT,
-                        MediaKeyPayload { action: action_str },
-                    );
-                } else {
-                    dispatch_remote_media_action(&app_for_task, &action_str).await;
-                }
+                dispatch_playback_action(&app_for_task, action).await;
             });
         });
 
@@ -239,6 +216,87 @@ pub fn is_on_battery() -> bool {
 #[cfg(not(target_os = "windows"))]
 pub fn is_on_battery() -> bool {
     false
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct NowPlaying {
+    title: String,
+    artist: String,
+    album: String,
+    cover_url: Option<String>,
+    duration_ms: Option<u64>,
+    is_playing: bool,
+}
+
+impl NowPlaying {
+    /// Reads the events of the local engine and of Soloist.
+    fn from_event(event: &serde_json::Value) -> Option<Self> {
+        let status = &event["status"];
+        let track = &status["currentTrack"];
+        if track.is_object() {
+            let artists = track["artists"].as_array().into_iter().flatten();
+            return Some(Self {
+                title: track["name"].as_str()?.to_string(),
+                artist: join(artists.map(|a| a.as_str())),
+                album: track["albumName"].as_str().unwrap_or_default().to_string(),
+                cover_url: track["albumImageUrl"].as_str().map(String::from),
+                duration_ms: track["durationMs"].as_u64(),
+                is_playing: status["isPlaying"].as_bool()?,
+            });
+        }
+        if event["type"] != "playback_state" || event["is_active"] != true {
+            return None;
+        }
+        let song = &event["item"]["decorations"];
+        let album = &song["parent"]["entity"]["decorations"]["identity"]["name"];
+        let creators = song["creators"].as_array().into_iter().flatten();
+        let covers = song["visual_identity"]["cover"].as_array().into_iter().flatten();
+        Some(Self {
+            title: song["identity"]["name"].as_str()?.to_string(),
+            artist: join(creators.map(|c| c["entity"]["decorations"]["identity"]["name"].as_str())),
+            album: album.as_str().unwrap_or_default().to_string(),
+            cover_url: covers.last().and_then(|c| c["url"].as_str()).map(String::from),
+            duration_ms: song["playback"]["duration_ms"].as_u64(),
+            is_playing: matches!(status.as_str(), Some("playing" | "buffering")),
+        })
+    }
+}
+
+fn join<'a>(names: impl Iterator<Item = Option<&'a str>>) -> String {
+    names.flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// Keeps the media display and keys of the system right while the window is closed. While it is
+/// open, the page does that. Without this, a second press of the play key pauses again.
+pub fn follow_playback_in_tray(app: &AppHandle) {
+    for event in ["spox://local-player", crate::soloist::EVENT] {
+        let handle = app.clone();
+        let shown = Mutex::new(None);
+        app.listen_any(event, move |event| {
+            let Ok(mut shown) = shown.lock() else {
+                return;
+            };
+            if handle.get_webview_window("main").is_some() {
+                *shown = None;
+                return;
+            }
+            let playing = serde_json::from_str(event.payload())
+                .ok()
+                .and_then(|event| NowPlaying::from_event(&event));
+            let Some(playing) = playing.filter(|playing| shown.as_ref() != Some(playing)) else {
+                return;
+            };
+            handle.state::<crate::commands::AppState>().system.update_os_media(
+                Some(&playing.title),
+                Some(&playing.artist),
+                Some(&playing.album),
+                playing.cover_url.as_deref(),
+                playing.duration_ms,
+                playing.is_playing,
+            );
+            *shown = Some(playing);
+        });
+    }
 }
 
 /// Periodically checks power source every 30s and emits `spox://power-changed` only on change.
@@ -366,6 +424,10 @@ static WINDOW_OP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Executes a playback action cleanly in ONE place (local engine when active, remote Web API otherwise).
 pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
     let state = app.state::<crate::commands::AppState>();
+    if state.soloist.is_active() {
+        state.soloist.media_key(action).await;
+        return;
+    }
     if state.audio.is_active_playback().await {
         match action {
             "play" => {
@@ -388,6 +450,17 @@ pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
         return;
     }
 
+    // Applies to the song waiting for the connection to come back.
+    let handled = match action {
+        "play" => state.audio.control_pending(Some(true)).await,
+        "pause" => state.audio.control_pending(Some(false)).await,
+        "toggle" => state.audio.control_pending(None).await,
+        _ => state.audio.has_pending_song(),
+    };
+    if handled {
+        return;
+    }
+
     if app.get_webview_window("main").is_some() {
         let _ = app.emit(
             MEDIA_KEY_EVENT,
@@ -405,7 +478,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
     match action {
         "play" => {
             if state.audio.spclient_device_command(None, "resume", None).await.is_err() {
-                let _ = state.spotify.play(None, None, None).await;
+                let _ = state.spotify.play(None, None, None, None).await;
             }
         }
         "pause" => {
@@ -421,7 +494,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
                 if pb.is_playing {
                     let _ = state.spotify.pause(None).await;
                 } else {
-                    let _ = state.spotify.play(None, None, None).await;
+                    let _ = state.spotify.play(None, None, None, None).await;
                 }
             }
         }
@@ -450,6 +523,9 @@ const WEBVIEW2_LEAN_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmart
 /// Must be called off the main Win32 UI thread on Windows to avoid WebView2 creation deadlock.
 pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
     let _guard = WINDOW_OP_LOCK.lock().ok();
+    app.state::<crate::commands::AppState>()
+        .system
+        .set_hidden_for_web_sdk(false);
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
@@ -476,7 +552,7 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
     let state = app.state::<crate::commands::AppState>();
     state
         .system
-        .attach_media_controls(app.clone(), &win, Arc::clone(&state.audio));
+        .attach_media_controls(app.clone(), &win);
 
     Ok(())
 }
@@ -707,6 +783,39 @@ fn measure_process_tree_bytes() -> (u64, u64, u32) {
 fn measure_process_tree_bytes() -> (u64, u64, u32) {
     (0, 0, 1)
 }
+
+/// `low` makes the browser behind the page give back what it can. This also ends the DRM process
+/// of a player that was closed, which otherwise stays for up to a minute.
+#[cfg(target_os = "windows")]
+pub fn set_low_memory(window: &WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: `with_webview` runs this on the thread that owns the WebView2 objects.
+        let result = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_19>())
+                .and_then(|core| core.SetMemoryUsageTargetLevel(level))
+        };
+        if let Err(e) = result {
+            log::warn!("could not change the browser's memory level: {e}");
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_low_memory(_window: &WebviewWindow, _low: bool) {}
 
 /// Ask Windows to trim unused working-set pages from Spox and its WebView2 child processes.
 /// Returns the number of processes successfully trimmed.
@@ -964,5 +1073,40 @@ fn set_windows_smtc_app_name(name: &str) {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NowPlaying;
+    use serde_json::json;
+
+    #[test]
+    fn reads_the_song_of_the_local_engine() {
+        let event = json!({ "eventType": "playing", "status": { "isPlaying": true, "currentTrack": {
+            "name": "Song", "artists": ["A", "B"], "albumName": "Album", "albumImageUrl": null,
+            "durationMs": 1000 } } });
+        let playing = NowPlaying::from_event(&event).unwrap();
+        assert_eq!((playing.title.as_str(), playing.artist.as_str()), ("Song", "A, B"));
+        assert!(playing.is_playing);
+        let stopped = json!({ "status": { "isPlaying": false, "currentTrack": null } });
+        assert_eq!(NowPlaying::from_event(&stopped), None);
+    }
+
+    #[test]
+    fn reads_the_song_of_soloist_only_while_it_plays_here() {
+        let mut event = json!({ "type": "playback_state", "status": "paused", "is_active": true,
+            "item": { "decorations": { "identity": { "name": "Song" },
+                "visual_identity": { "cover": [{ "url": "small" }, { "url": "large" }] },
+                "parent": { "entity": { "decorations": { "identity": { "name": "Album" } } } },
+                "creators": [{ "entity": { "decorations": { "identity": { "name": "A" } } } }],
+                "playback": { "duration_ms": 1000 } } } });
+        let playing = NowPlaying::from_event(&event).unwrap();
+        assert_eq!((playing.title.as_str(), playing.album.as_str()), ("Song", "Album"));
+        assert_eq!(playing.cover_url.as_deref(), Some("large"));
+        assert!(!playing.is_playing);
+        event["is_active"] = false.into();
+        assert_eq!(NowPlaying::from_event(&event), None);
+        assert_eq!(NowPlaying::from_event(&json!({ "type": "position_sync" })), None);
     }
 }

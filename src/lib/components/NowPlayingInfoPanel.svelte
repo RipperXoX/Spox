@@ -153,7 +153,7 @@
     </p>
   </div>
 {:else}
-  <div class="no-scrollbar min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto pr-0.5">
+  <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto">
     <!-- Large Album Cover -->
     <button
       type="button"

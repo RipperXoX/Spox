@@ -1,13 +1,24 @@
-## Spox v__VERSION__ — Yenilenen F11 Sinema Modu ve Şarkı Sözleri Deneyimi
+## Spox v__VERSION__ — Soloist, Kesintisiz Bağlantı ve Yeni Kurulum
 
 ### Yeni Özellikler
-- **Ortalı Sinema Şarkı Sözleri ve Yumuşak Animasyon:** F11 tam ekran modunda şarkı sözleri ekranın ortasında akıcı geçişlerle öne çıkıyor; anlık çalan satır daha büyük, kalın ve göz yormayan mat kırık beyaz tonla vurgulanıyor.
-- **Albüm Kapağını Gizleme (C) ve Eco Modunda Sözler (L):** F11 üst çubuğundaki **Kapak** butonuyla albüm kapağını gizleyip tam ekran sade şarkı sözleri görünümüne geçebilir, **Eco Modu** açıkken bile **Sözler** butonuyla şarkı sözlerini istediğin an açabilirsin.
-- **Akıllı Gizlenen Kontroller ve Kompakt Ses Barı:** Üst menü (**Kapak**, **Sözler**, **Eco**, **Kapat**) ve alt oynatma çubuğu (süre, oynatma, beğeni ve yeni kompakt ses seviyesi barı) fare pencere dışına çıktığında veya hareketsiz kaldığında otomatik gizlenir, fareyi üzerine getirdiğinde anında görünür.
+- **Soloist Ses Motoru:** Spotify'ın kendi küçük oynatıcısı artık Spox'un içinden kullanılabiliyor. Ayarlar'daki **İndir ve kur** düğmesi onu doğrudan Spotify'dan indirir, rehber gerisini adım adım gösterir. Spotify Premium ve sana ait bir API anahtarı gerekir.
+- **Yeni Kurulum Ekranı:** Kurulum, güncelleme ve kaldırma tek sayfalık, koyu ve sade bir pencerede.
+- **İndirmeyi Durdurma:** Süren indirmeyi istediğin an durdurabilirsin. Zaten indirilmiş şarkılar yeniden indirilmez, dosyası eksik olanlar işaretlenir.
+- **Adım Adım Client ID Rehberi:** Uyumlu (Resmi DRM) motorunu bağlamak için gereken adımlar uygulamanın içinde.
 
 ### İyileştirmeler
-- **Kısa Pencere Uyumluluğu:** Geniş ama kısa pencerelerde kapak ve sözlerin alt kontrollerin üstüne binmesi düzeltildi; kapak boyutu pencere yüksekliğine göre dinamik ölçekleniyor.
-- **Pürüzsüz Mat Arka Plan ve Temiz Düzen:** Arka plandaki radyal şeritlenme ve söz arkasındaki parlama kaldırıldı; beğeni butonu alt kontrol satırına taşındı.
+- **Kopan Bağlantı Kendini Onarıyor:** İnternet kesilince veya bilgisayar uykudan uyanınca Spox yeniden bağlanır ve şarkı kaldığı yerden sürer.
+- **Daha Az Bellek:** Pencereyi küçültünce bellek boşaltılır. DRM motorundan çıkınca belleği geri verilir.
+- **Arama Sırası:** Önce şarkılar, sonra çalma listeleri gösterilir.
+- **Çevrimdışı Adlar:** İnternet yokken profil adları kimlik numarasına dönüşmez.
+- **Eco Modu:** Pilde kendiliğinden açılır, şarjda kapanır ve kendi ayarlarını değiştirmez.
+
+### Düzeltmeler
+- Yumuşak geçişten sonra sesin kısık kalması düzeltildi.
+- Yumuşak geçiş artık Spotify'a gereksiz istek göndermiyor.
+- Pencere tepsideyken medya tuşları doğru çalışıyor.
+- İndirilenler sayfasındaki kesik kutular ve taşan menüler düzeltildi.
+- Kaldırırken "verileri sil" seçeneği artık indirilen şarkıları ve önbelleği de siliyor.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

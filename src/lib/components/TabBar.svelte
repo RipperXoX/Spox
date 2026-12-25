@@ -69,9 +69,9 @@
 
   const quickNavItems = $derived<QuickNavItem[]>([
     ...quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile })),
-    ...quickArtists.map((artist) => ({ kind: "artist" as const, key: `a:${artist.id}`, artist })),
-    ...quickPlaylists.map((playlist) => ({ kind: "playlist" as const, key: `p:${playlist.id}`, playlist })),
     ...quickTracks.map((track) => ({ kind: "track" as const, key: `t:${track.id}`, track })),
+    ...quickPlaylists.map((playlist) => ({ kind: "playlist" as const, key: `p:${playlist.id}`, playlist })),
+    ...quickArtists.map((artist) => ({ kind: "artist" as const, key: `a:${artist.id}`, artist })),
   ]);
 
   const hasQuickResults = $derived(
@@ -532,77 +532,12 @@
                 {/each}
               {/if}
 
-              {#if quickArtists.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
-                  Sanatçılar
-                </div>
-                {#each quickArtists as artist, aIdx (artist.id)}
-                  {@const navIdx = quickProfiles.length + aIdx}
-                  <button
-                    type="button"
-                    onmouseenter={() => (activeIdx = navIdx)}
-                    onclick={() => openQuickArtist(artist)}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
-                      ? 'bg-white/[0.08]'
-                      : 'hover:bg-white/[0.06]'}"
-                  >
-                    {#if artist.imageUrl}
-                      <img
-                        src={cachedCoverUrl(artist.imageUrl)}
-                        alt={artist.name}
-                        class="h-9 w-9 shrink-0 rounded-full object-cover"
-                      />
-                    {:else}
-                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-[#6d727e]">
-                        <Icon name="music" size={14} />
-                      </div>
-                    {/if}
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">Sanatçı</div>
-                    </div>
-                  </button>
-                {/each}
-              {/if}
-
-              {#if quickPlaylists.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
-                  Çalma Listeleri
-                </div>
-                {#each quickPlaylists as pl, pIdx (pl.id)}
-                  {@const navIdx = quickProfiles.length + quickArtists.length + pIdx}
-                  <button
-                    type="button"
-                    onmouseenter={() => (activeIdx = navIdx)}
-                    onclick={() => openQuickPlaylist(pl)}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
-                      ? 'bg-white/[0.08]'
-                      : 'hover:bg-white/[0.06]'}"
-                  >
-                    <PlaylistCover
-                      imageUrl={pl.imageUrl}
-                      mosaicUrls={pl.mosaicUrls}
-                      alt={pl.name}
-                      sizeClass="h-9 w-9"
-                      roundedClass="rounded-lg"
-                      iconSize={14}
-                    />
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">
-                        Çalma Listesi • {pl.ownerName}
-                      </div>
-                    </div>
-                  </button>
-                {/each}
-              {/if}
-
               {#if quickTracks.length > 0}
                 <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
                   Şarkılar
                 </div>
                 {#each quickTracks as track, idx (track.id)}
-                  {@const navIdx = quickProfiles.length + quickArtists.length + quickPlaylists.length + idx}
+                  {@const navIdx = quickProfiles.length + idx}
                   <button
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -640,6 +575,71 @@
                     <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
                       {formatDuration(track.durationMs)}
                     </span>
+                  </button>
+                {/each}
+              {/if}
+
+              {#if quickPlaylists.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Çalma Listeleri
+                </div>
+                {#each quickPlaylists as pl, pIdx (pl.id)}
+                  {@const navIdx = quickProfiles.length + quickTracks.length + pIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickPlaylist(pl)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    <PlaylistCover
+                      imageUrl={pl.imageUrl}
+                      mosaicUrls={pl.mosaicUrls}
+                      alt={pl.name}
+                      sizeClass="h-9 w-9"
+                      roundedClass="rounded-lg"
+                      iconSize={14}
+                    />
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">
+                        Çalma Listesi • {pl.ownerName}
+                      </div>
+                    </div>
+                  </button>
+                {/each}
+              {/if}
+
+              {#if quickArtists.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Sanatçılar
+                </div>
+                {#each quickArtists as artist, aIdx (artist.id)}
+                  {@const navIdx = quickProfiles.length + quickTracks.length + quickPlaylists.length + aIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickArtist(artist)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    {#if artist.imageUrl}
+                      <img
+                        src={cachedCoverUrl(artist.imageUrl)}
+                        alt={artist.name}
+                        class="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    {:else}
+                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-[#6d727e]">
+                        <Icon name="music" size={14} />
+                      </div>
+                    {/if}
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">Sanatçı</div>
+                    </div>
                   </button>
                 {/each}
               {/if}

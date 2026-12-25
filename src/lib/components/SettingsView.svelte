@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import {
     clearDiagnosticLogs,
     clearWebsdkClient,
+    removeSoloist,
     getAudioOutputDevice,
     getAutostartEnabled,
     getDiagnosticLogs,
@@ -27,10 +28,13 @@
     type LayoutProfile,
   } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import ClientIdGuide from "./ClientIdGuide.svelte";
+  import SoloistGuide from "./SoloistGuide.svelte";
   import ColorPicker from "./ColorPicker.svelte";
   import EqualizerPanel from "./EqualizerPanel.svelte";
   import GlobalShortcutsPanel from "./GlobalShortcutsPanel.svelte";
   import Icon from "./Icon.svelte";
+  import { IS_MAC, MOD_KEY, WEB_SDK_SUPPORTED } from "../platform";
 
   interface Props {
     health: SystemHealth | null;
@@ -204,34 +208,76 @@
     { id: "zen", label: "Zen" },
   ];
 
-  let customClientIdInput = $state(spotifyStore.authStatus?.websdkClientId ?? "");
   let showClientIdEditor = $state(false);
-  let redirectCopied = $state(false);
+  let clientIdGuideEl = $state<HTMLElement | null>(null);
   let websdkLoginBusy = $state(false);
 
-  async function copyRedirectUri() {
-    const uri = spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login";
-    try {
-      await navigator.clipboard.writeText(uri);
-      redirectCopied = true;
-      spotifyStore.showToast("Redirect URI kopyalandı");
-      setTimeout(() => {
-        redirectCopied = false;
-      }, 2000);
-    } catch {
-      spotifyStore.showToast("Kopyalanamadı");
+  let soloistGuide = $state<"setup" | "update" | null>(null);
+  let soloistGuideEl = $state<HTMLElement | null>(null);
+  let confirmRemoveSoloist = $state(false);
+  const soloistDays = $derived(spotifyStore.soloist?.expiresInDays ?? null);
+  const soloistInstalled = $derived(
+    Boolean(spotifyStore.soloist?.installed && spotifyStore.soloist.keySaved)
+  );
+
+  const soloistSignedOut = $derived(
+    soloistInstalled &&
+      !spotifyStore.soloistExpired &&
+      spotifyStore.audioEngineMode === "soloist" &&
+      !spotifyStore.officialReady &&
+      !spotifyStore.officialBusy &&
+      spotifyStore.officialError !== null
+  );
+
+  onMount(() => void spotifyStore.refreshSoloist());
+
+  async function openSoloistGuide(kind: "setup" | "update") {
+    soloistGuide = kind;
+    await tick();
+    soloistGuideEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function useSoloistEngine() {
+    if (!soloistInstalled) return openSoloistGuide("setup");
+    if (spotifyStore.soloistExpired) return openSoloistGuide("update");
+    await spotifyStore.setAudioEngineMode("soloist");
+    if (spotifyStore.audioEngineMode === "soloist" && !spotifyStore.officialReady) {
+      await openSoloistGuide("setup");
     }
   }
 
-  async function saveCustomClientId() {
-    const trimmed = customClientIdInput.trim();
-    if (!trimmed) {
-      spotifyStore.showToast("Geçerli bir Spotify Developer Client ID girin");
-      return;
+  async function onSoloistReady() {
+    soloistGuide = null;
+    await spotifyStore.setAudioEngineMode("soloist");
+    if (!spotifyStore.officialReady) return;
+    spotifyStore.errorMessage = null;
+    spotifyStore.showToast("Soloist hazır, şarkılar artık onunla çalıyor");
+  }
+
+  async function deleteSoloist() {
+    confirmRemoveSoloist = false;
+    soloistGuide = null;
+    try {
+      if (spotifyStore.audioEngineMode === "soloist") await spotifyStore.setAudioEngineMode("native");
+      spotifyStore.soloist = await removeSoloist();
+      spotifyStore.showToast("Soloist kaldırıldı");
+    } catch (e) {
+      spotifyStore.showToast(String(e));
     }
+  }
+
+  async function useDrmEngine() {
+    await spotifyStore.setAudioEngineMode("web-sdk");
+    if (!spotifyStore.officialError || spotifyStore.authStatus?.websdkClientId) return;
+    showClientIdEditor = true;
+    await tick();
+    clientIdGuideEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function connectClientId(clientId: string) {
     websdkLoginBusy = true;
     try {
-      const nextStatus = await loginWebsdkClient(trimmed);
+      const nextStatus = await loginWebsdkClient(clientId);
       spotifyStore.authStatus = nextStatus;
       showClientIdEditor = false;
       spotifyStore.showToast("Web SDK kimliği bağlandı");
@@ -246,7 +292,6 @@
   async function resetToDefaultClientId() {
     websdkLoginBusy = true;
     try {
-      customClientIdInput = "";
       const nextStatus = await clearWebsdkClient();
       spotifyStore.authStatus = nextStatus;
       showClientIdEditor = false;
@@ -345,7 +390,7 @@
   </button>
 {/snippet}
 
-<div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mx-auto w-full max-w-2xl space-y-6 pb-8">
     <div>
       <h1 class="text-xl font-semibold tracking-tight text-[#eceef2]">Ayarlar</h1>
@@ -369,7 +414,7 @@
             onclick={() => void handleTrimMemory()}
             disabled={trimmingMemory}
             class="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#c5c9d2] transition-colors hover:bg-white/[0.11] hover:text-white disabled:opacity-50"
-            title="Kullanılmayan WebView2 ve çekirdek belleğini Windows'a geri bırak"
+            title="Kullanılmayan arayüz ve çekirdek belleğini sisteme geri bırak"
           >
             <Icon name="leaf" size={11} />
             <span>{trimmingMemory ? "Temizleniyor..." : "Belleği Temizle"}</span>
@@ -380,8 +425,9 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-2.5">
-        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04]">
+      <!-- macOS does not tell which WebKit processes belong to Spox, so only the core is shown. -->
+      <div class="grid gap-2.5 {IS_MAC ? 'grid-cols-1' : 'grid-cols-3'}">
+        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04] {IS_MAC ? 'hidden' : ''}">
           <div class="text-[11px] text-[#7d828e]">Toplam RAM (Pencere Açık)</div>
           <div class="mt-1 text-lg font-semibold tabular-nums text-[#5eead4]">
             {usage ? `${usage.totalRamMb.toFixed(1)} MB` : "—"}
@@ -399,7 +445,7 @@
           <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Eco Tray'de sadece bu kalır</div>
         </div>
 
-        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04]">
+        <div class="rounded-xl bg-white/[0.03] p-3 ring-1 ring-white/[0.04] {IS_MAC ? 'hidden' : ''}">
           <div class="text-[11px] text-[#7d828e]">Arayüz (WebView2)</div>
           <div class="mt-1 text-lg font-semibold tabular-nums text-[#eceef2]">
             {usage ? `${usage.uiRamMb.toFixed(1)} MB` : "—"}
@@ -409,7 +455,7 @@
       </div>
 
       <!-- Visual comparison bar vs official Spotify (~480 MB) -->
-      <div class="mt-3.5">
+      <div class="mt-3.5 {IS_MAC ? 'hidden' : ''}">
         <div class="mb-1 flex items-center justify-between text-[11px] text-[#7d828e]">
           <span>Spox ({usage ? `${Math.round(usage.totalRamMb)} MB` : "—"})</span>
           <span>Resmi Spotify (~480 MB)</span>
@@ -533,7 +579,7 @@
           <div>
             <div class="text-[13px] font-medium text-[#eceef2]">Arayüz Ölçeği (Zoom)</div>
             <div class="text-[11.5px] text-[#787d89]">
-              Tüm yazı, simge ve panelleri ölçekler (Ctrl + / Ctrl - / Ctrl 0).
+              Tüm yazı, simge ve panelleri ölçekler ({MOD_KEY} + / {MOD_KEY} - / {MOD_KEY} 0).
             </div>
           </div>
           <div class="flex flex-wrap justify-end gap-1 rounded-xl bg-[#111214] p-1">
@@ -590,7 +636,7 @@
       <div class="divide-y divide-white/[0.06] rounded-2xl bg-[#15161a] ring-1 ring-white/[0.06]">
         <div class="flex items-center justify-between gap-4 px-4 py-3.5">
           <div>
-            <div class="text-[13px] font-medium text-[#eceef2]">Windows ile Başlat</div>
+            <div class="text-[13px] font-medium text-[#eceef2]">Bilgisayarla Birlikte Başlat</div>
             <div class="text-[11.5px] text-[#787d89]">
               Bilgisayar açıldığında Spox otomatik olarak başlar.
             </div>
@@ -598,7 +644,7 @@
           {@render toggleSwitch(
             autostartEnabled,
             () => void handleToggleAutostart(),
-            "Windows ile Başlat"
+            "Bilgisayarla Birlikte Başlat"
           )}
         </div>
 
@@ -733,7 +779,8 @@
                   <div class="min-w-0">
                     <div class="text-[12px] font-medium text-[#e0e3ea]">Ses Kalitesini 160k'ya Düşür</div>
                     <div class="text-[11px] text-[#727783]">
-                      Eco açıkken ağ ve dekoder yükünü azaltır, kapanınca eski kaliteye döner.
+                      Eco açıkken ağ yükünü azaltır. İndirilmiş parçan varsa kalite düşmez, çünkü
+                      indirilenler yalnızca indikleri kalitede diskten çalabilir.
                     </div>
                   </div>
                   {@render toggleSwitch(
@@ -925,7 +972,7 @@
             <div>
               <div class="text-[13px] font-medium text-[#eceef2]">Ses Çıkış Cihazı (Yerel Motor)</div>
               <div class="text-[11.5px] text-[#787d89]">
-                Windows varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
+                Sistem varsayılanını değiştirmeden Spox sesini belirli kulaklık veya hoparlöre yönlendir.
               </div>
             </div>
             <div class="relative">
@@ -1011,21 +1058,34 @@
             </div>
           </div>
 
+          {#if WEB_SDK_SUPPORTED || spotifyStore.soloist?.supported}
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
               <div class="flex items-center gap-2">
                 <span class="text-[13px] font-medium text-[#eceef2]">Ses Motoru Modu</span>
                 {#if spotifyStore.audioEngineMode === "web-sdk"}
                   <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
-                    {spotifyStore.webSdkReady ? "Resmi DRM Hazır" : spotifyStore.webSdkBusy ? "Bağlanıyor..." : "Web SDK"}
+                    {spotifyStore.officialReady ? "Resmi DRM Hazır" : spotifyStore.officialBusy ? "Bağlanıyor..." : "Çalınca yüklenir"}
+                  </span>
+                {:else if spotifyStore.audioEngineMode === "soloist"}
+                  <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] font-medium text-[#5eead4]">
+                    {spotifyStore.officialReady
+                      ? "Soloist hazır"
+                      : spotifyStore.officialBusy
+                        ? "Bağlanıyor..."
+                        : spotifyStore.officialError
+                          ? "Bağlı değil"
+                          : "Çalınca başlar"}
                   </span>
                 {/if}
               </div>
               <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                Spotify bazı hesaplarda yerel motora ses anahtarı vermediğinde Uyumlu (Resmi DRM) mod otomatik devreye girer.
+                {WEB_SDK_SUPPORTED
+                  ? "Spotify bazı hesaplarda yerel motora ses anahtarı vermediğinde Uyumlu (Resmi DRM) mod otomatik devreye girer."
+                  : "Spotify bazı hesaplarda yerel motora ses anahtarı vermez. O zaman Soloist'i seç."}
               </div>
-              {#if spotifyStore.webSdkError && spotifyStore.audioEngineMode === "web-sdk"}
-                <div class="mt-1 text-[11px] text-amber-300/90">{spotifyStore.webSdkError}</div>
+              {#if spotifyStore.officialError && spotifyStore.audioEngineMode !== "native"}
+                <div class="mt-1 text-[11px] text-amber-300/90">{spotifyStore.officialError}</div>
               {/if}
             </div>
             <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
@@ -1038,23 +1098,38 @@
               >
                 Yerel (librespot)
               </button>
-              <button
-                type="button"
-                onclick={() => void spotifyStore.setAudioEngineMode("web-sdk")}
-                class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {spotifyStore.audioEngineMode === 'web-sdk'
-                  ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
-                  : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
-              >
-                Uyumlu (Resmi DRM)
-              </button>
+              {#if spotifyStore.soloist?.supported}
+                <button
+                  type="button"
+                  onclick={() => void useSoloistEngine()}
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {spotifyStore.audioEngineMode === 'soloist'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                    : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                >
+                  Soloist
+                </button>
+              {/if}
+              {#if WEB_SDK_SUPPORTED}
+                <button
+                  type="button"
+                  onclick={() => void useDrmEngine()}
+                  class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {spotifyStore.audioEngineMode === 'web-sdk'
+                    ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+                    : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                >
+                  Uyumlu (Resmi DRM)
+                </button>
+              {/if}
             </div>
           </div>
+          {/if}
 
           <div class="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
             <div>
               <div class="text-[13px] font-medium text-[#eceef2]">Ses Kalitesi (Akış Bitrate)</div>
               <div class="text-[11.5px] text-[#787d89]">
-                Yerel ses motorunun akış kalitesi (değiştirince motor anında yenilenir).
+                Yerel ses motorunun akış kalitesi (değiştirince motor anında yenilenir). Başka kalitede
+                indirdiklerini yeniden indirmen gerekir.
               </div>
             </div>
             <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
@@ -1091,8 +1166,8 @@
                 </span>
               </div>
               <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                {spotifyStore.audioEngineMode === "web-sdk"
-                  ? "Uyumlu (Resmi DRM) modunda ses Web SDK'dan çalar; bu motor listeler/arama için 429'suz açık kalmalıdır."
+                {spotifyStore.audioEngineMode !== "native"
+                  ? `Ses şu an ${spotifyStore.audioEngineMode === "soloist" ? "Soloist" : "Web SDK"} ile çalar; bu motor listeler/arama için 429'suz açık kalmalıdır.`
                   : spotifyStore.localEngine?.running
                     ? "Resmi Spotify kapalıyken doğrudan çalar."
                     : "Spotify Premium gerektirir."}
@@ -1135,6 +1210,92 @@
             </div>
           </div>
 
+          {#if spotifyStore.soloist?.supported}
+            <div class="px-4 py-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[13px] font-medium text-[#eceef2]">Soloist</span>
+                    <span
+                      class="rounded-full px-2 py-0.5 text-[10.5px] font-medium {!soloistInstalled
+                        ? 'bg-white/[0.06] text-[#7c818d]'
+                        : soloistDays !== null && soloistDays <= 7
+                          ? 'bg-amber-400/15 text-amber-300'
+                          : 'bg-[#38d9e8]/15 text-[#5eead4]'}"
+                    >
+                      {!soloistInstalled
+                        ? "Kurulu değil"
+                        : soloistDays === null
+                          ? "Kurulu"
+                          : spotifyStore.soloistExpired
+                            ? "Süresi doldu"
+                            : `${soloistDays} gün geçerli`}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 text-[11.5px] text-[#787d89]">
+                    {confirmRemoveSoloist
+                      ? "Soloist ve kaydettiğin anahtar bu bilgisayardan silinsin mi?"
+                      : `Spotify'ın kendi küçük oynatıcısı${WEB_SDK_SUPPORTED ? ", Resmi DRM'den daha az bellek kullanır" : ""}. Spotify Premium ve sana ait bir API anahtarı gerekir.`}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  {#if confirmRemoveSoloist}
+                    <button
+                      type="button"
+                      onclick={() => (confirmRemoveSoloist = false)}
+                      class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
+                    >
+                      Vazgeç
+                    </button>
+                    <button
+                      type="button"
+                      onclick={() => void deleteSoloist()}
+                      class="rounded-xl bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-300 ring-1 ring-red-400/25 hover:bg-red-500/25"
+                    >
+                      Sil
+                    </button>
+                  {:else}
+                    {#if soloistInstalled && !soloistGuide}
+                      <button
+                        type="button"
+                        onclick={() => (confirmRemoveSoloist = true)}
+                        class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
+                      >
+                        Kaldır
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      onclick={() =>
+                        soloistGuide
+                          ? (soloistGuide = null)
+                          : void openSoloistGuide(soloistInstalled ? "update" : "setup")}
+                      class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
+                    >
+                      {soloistGuide ? "Kapat" : soloistInstalled ? "Yenisini kur" : "Adım adım kur"}
+                    </button>
+                    {#if soloistSignedOut && !soloistGuide}
+                      <button
+                        type="button"
+                        onclick={() => void openSoloistGuide("setup")}
+                        class="rounded-xl bg-[#38d9e8] px-3 py-1.5 text-xs font-semibold text-[#111214] hover:bg-[#5eead4]"
+                      >
+                        Hesabı bağla
+                      </button>
+                    {/if}
+                  {/if}
+                </div>
+              </div>
+
+              {#if soloistGuide}
+                <div class="spox-view-enter mt-3" bind:this={soloistGuideEl}>
+                  <SoloistGuide update={soloistGuide === "update"} onReady={onSoloistReady} />
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          {#if WEB_SDK_SUPPORTED}
           <div class="px-4 py-3.5">
             <div class="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -1145,7 +1306,7 @@
                   </span>
                 </div>
                 <div class="mt-0.5 text-[11.5px] text-[#787d89]">
-                  Ana Spox oturumu yerleşik kimlikle 429'suz çalışır. Yalnızca Uyumlu (Resmi DRM) motoru için ayrı bir Developer Client ID bağlayabilirsiniz.
+                  Yalnızca Uyumlu (Resmi DRM) motoru için gerekir. Spox'un geri kalanı kendi kimliğiyle çalışır.
                 </div>
               </div>
               <div class="flex items-center gap-2">
@@ -1159,60 +1320,24 @@
                   onclick={() => (showClientIdEditor = !showClientIdEditor)}
                   class="rounded-xl bg-white/[0.07] px-3 py-1.5 text-xs font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
                 >
-                  {showClientIdEditor ? "Kapat" : "Web SDK ID"}
+                  {showClientIdEditor ? "Kapat" : spotifyStore.authStatus?.websdkClientId ? "Değiştir" : "Adım adım bağla"}
                 </button>
               </div>
             </div>
 
-            {#if showClientIdEditor || Boolean(spotifyStore.webSdkError && spotifyStore.webSdkError.includes("Client ID"))}
-              <div class="spox-view-enter mt-3 space-y-2.5 rounded-xl bg-[#111214] p-3 ring-1 ring-white/[0.06]">
-                <div class="text-[11px] text-[#8b909c]">
-                  <span class="text-[#d5d8e0] font-medium">developer.spotify.com</span> → Create App → Web Playback SDK seçin ve şu Redirect URI'yi ekleyin:
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    readonly
-                    value={spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login"}
-                    class="flex-1 rounded-lg bg-[#181a1e] px-2.5 py-1.5 font-mono text-[11px] text-[#9a9fa8] ring-1 ring-white/[0.06]"
-                  />
-                  <button
-                    type="button"
-                    onclick={() => void copyRedirectUri()}
-                    class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-[#d5d8e0] hover:bg-white/[0.12]"
-                  >
-                    {redirectCopied ? "Kopyalandı" : "Kopyala"}
-                  </button>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    bind:value={customClientIdInput}
-                    placeholder="32 karakterli Spotify Developer Client ID..."
-                    class="min-w-[220px] flex-1 rounded-lg bg-[#181a1e] px-2.5 py-1.5 font-mono text-[11.5px] text-[#eceef2] placeholder:text-[#5c616d] ring-1 ring-white/[0.08] focus:outline-none focus:ring-[#38d9e8]/50"
-                  />
-                  <button
-                    type="button"
-                    disabled={websdkLoginBusy}
-                    onclick={() => void saveCustomClientId()}
-                    class="rounded-lg bg-[#38d9e8] px-3 py-1.5 text-[11.5px] font-semibold text-[#111214] hover:bg-[#5eead4] disabled:opacity-50"
-                  >
-                    {websdkLoginBusy ? "Bağlanıyor..." : "Web SDK'ya Bağlan"}
-                  </button>
-                  {#if spotifyStore.authStatus?.websdkClientId}
-                    <button
-                      type="button"
-                      disabled={websdkLoginBusy}
-                      onclick={() => void resetToDefaultClientId()}
-                      class="rounded-lg bg-white/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-[#d5d8e0] hover:bg-white/[0.12] disabled:opacity-50"
-                    >
-                      Kaldır
-                    </button>
-                  {/if}
-                </div>
+            {#if showClientIdEditor || (spotifyStore.audioEngineMode === "web-sdk" && spotifyStore.officialError?.includes("Client ID"))}
+              <div class="spox-view-enter mt-3" bind:this={clientIdGuideEl}>
+                <ClientIdGuide
+                  redirectUri={spotifyStore.authStatus?.redirectUri ?? "http://127.0.0.1:8898/login"}
+                  connectedId={spotifyStore.authStatus?.websdkClientId}
+                  busy={websdkLoginBusy}
+                  onConnect={connectClientId}
+                  onRemove={resetToDefaultClientId}
+                />
               </div>
             {/if}
           </div>
+          {/if}
 
           <div class="flex items-center justify-between gap-4 px-4 py-3.5">
             <div>

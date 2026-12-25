@@ -1,6 +1,6 @@
 [package]
 name = "spox"
-version = "0.1.15"
+version = "0.2.0"
 description = "Ultra-lightweight, low-power Spotify desktop client"
 authors = ["Melih Eroglu"]
 license = "MIT"
@@ -16,12 +16,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+arboard = { version = "3", default-features = false }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
 dirs = "5"
 discord-rich-presence = "1.1"
-futures-util = { version = "0.3", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 librespot-audio = { version = "0.8", default-features = false }
@@ -45,11 +46,16 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "time", "sync"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# The versions tauri itself uses.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Security", "Win32_System_JobObjects"] }
+windows-core = "0.62"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
