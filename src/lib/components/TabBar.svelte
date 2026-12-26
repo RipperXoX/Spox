@@ -7,33 +7,38 @@
   import {
     cachedCoverUrl,
     isTauriRuntime,
+    searchProfiles,
     searchSpotify,
     type ArtistSummary,
     type PlaylistSummary,
     type ProfilePerson,
     type TrackItem,
+    type UpdateInfo,
   } from "../ipc/commands";
   import { IS_MAC } from "../platform";
+  import { hasSpotifyLink } from "../spotifyLink";
   import Icon from "./Icon.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import NotificationsPopover from "./NotificationsPopover.svelte";
 
   type RecentSearchEntry = { kind: "track"; key: string; track: TrackItem };
 
+  interface Props {
+    update: UpdateInfo | null;
+    onInstallUpdate: () => void;
+  }
+
+  let { update, onInstallUpdate }: Props = $props();
+
+  const friendsOpen = $derived(
+    tabsStore.splitTabId === "now-playing" && appState.rightPaneMode === "friends"
+  );
+
   type QuickNavItem =
     | { kind: "profile"; key: string; profile: ProfilePerson }
     | { kind: "artist"; key: string; artist: ArtistSummary }
     | { kind: "playlist"; key: string; playlist: PlaylistSummary }
     | { kind: "track"; key: string; track: TrackItem };
-
-  function isProfileLink(raw: string): boolean {
-    const trimmed = raw.trim();
-    if (!trimmed) return false;
-    return (
-      /^spotify:user:[^\s/?#]+/i.test(trimmed) ||
-      /(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z-]+\/)?user\/[^/?#\s]+/i.test(trimmed)
-    );
-  }
 
   const RECENT_SEARCH_KEY = "spox:recent-searches:v1";
   const MAX_RECENT_SEARCHES = 20;
@@ -69,10 +74,10 @@
   let recentSearches = $state<RecentSearchEntry[]>(loadRecentSearches());
 
   const quickNavItems = $derived<QuickNavItem[]>([
-    ...quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile })),
     ...quickTracks.map((track) => ({ kind: "track" as const, key: `t:${track.id}`, track })),
     ...quickPlaylists.map((playlist) => ({ kind: "playlist" as const, key: `p:${playlist.id}`, playlist })),
     ...quickArtists.map((artist) => ({ kind: "artist" as const, key: `a:${artist.id}`, artist })),
+    ...quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile })),
   ]);
 
   const hasQuickResults = $derived(
@@ -107,7 +112,13 @@
   }
 
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let peopleTimer: ReturnType<typeof setTimeout> | null = null;
   let requestSeq = 0;
+
+  function clearTimers() {
+    if (searchTimer) clearTimeout(searchTimer);
+    if (peopleTimer) clearTimeout(peopleTimer);
+  }
 
   onMount(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -167,7 +178,7 @@
 
     return () => {
       disposed = true;
-      if (searchTimer) clearTimeout(searchTimer);
+      clearTimers();
       window.removeEventListener("keydown", onGlobalKey);
       window.removeEventListener("pointerdown", onOutsidePointerDown, true);
       unlisten?.();
@@ -176,7 +187,7 @@
 
   $effect(() => {
     if (!spotifyStore.isAuthenticated) {
-      if (searchTimer) clearTimeout(searchTimer);
+      clearTimers();
       requestSeq += 1;
       quickQuery = "";
       quickArtists = [];
@@ -192,7 +203,7 @@
   function handleQuickInput(val: string) {
     quickQuery = val;
     activeIdx = -1;
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimers();
     const seq = ++requestSeq;
 
     const trimmed = val.trim();
@@ -216,7 +227,15 @@
       return;
     }
 
-    const profileLink = isProfileLink(trimmed);
+    if (hasSpotifyLink(trimmed)) {
+      clearAndCloseSearch();
+      // The field never re-rendered with the link in it, so it has to be emptied by hand.
+      if (searchInputEl) searchInputEl.value = "";
+      appState.linkModal = { link: trimmed };
+      return;
+    }
+
+    quickProfiles = [];
     quickLoading = true;
     searchTimer = setTimeout(() => {
       void searchSpotify(trimmed, 10)
@@ -225,23 +244,29 @@
           quickArtists = res.artists.slice(0, 4);
           quickPlaylists = res.playlists.slice(0, 4);
           quickTracks = res.tracks.slice(0, 5);
-          quickProfiles = profileLink ? (res.profiles ?? []).slice(0, 4) : [];
         })
         .catch(() => {
           if (seq !== requestSeq) return;
           quickArtists = [];
           quickPlaylists = [];
           quickTracks = [];
-          quickProfiles = [];
         })
         .finally(() => {
           if (seq === requestSeq) quickLoading = false;
         });
     }, 220);
+    // People come after the songs, below them.
+    peopleTimer = setTimeout(() => {
+      void searchProfiles(trimmed)
+        .then((people) => {
+          if (seq === requestSeq) quickProfiles = people.slice(0, 3);
+        })
+        .catch(() => {});
+    }, 600);
   }
 
   function openFullSearch() {
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimers();
     requestSeq += 1;
     quickLoading = false;
     const trimmed = quickQuery.trim();
@@ -255,7 +280,7 @@
   }
 
   function clearAndCloseSearch() {
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimers();
     requestSeq += 1;
     quickQuery = "";
     quickArtists = [];
@@ -350,6 +375,18 @@
     if (isTauriRuntime()) await getCurrentWindow().close();
   }
 </script>
+
+{#snippet queueButton(track: TrackItem)}
+  <button
+    type="button"
+    onclick={() => void spotifyStore.enqueueTrack(track)}
+    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.1] hover:text-[#5eead4]"
+    title="Sıraya ekle"
+    aria-label={`${track.name} şarkısını sıraya ekle`}
+  >
+    <Icon name="queue" size={14} />
+  </button>
+{/snippet}
 
 <!-- On macOS the system draws its own window buttons over the left end of this bar. -->
 <header
@@ -482,6 +519,7 @@
                   </div>
                 </button>
 
+                {@render queueButton(item.track)}
                 <button
                   type="button"
                   onclick={() => removeRecentSearch(item.key)}
@@ -507,52 +545,23 @@
             </div>
           {:else if hasQuickResults}
             <div class="no-scrollbar max-h-[min(520px,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
-              {#if quickProfiles.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
-                  Profiller
-                </div>
-                {#each quickProfiles as person, uIdx (person.uri)}
-                  {@const navIdx = uIdx}
-                  <button
-                    type="button"
-                    onmouseenter={() => (activeIdx = navIdx)}
-                    onclick={() => openQuickProfile(person)}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
-                      ? 'bg-white/[0.08]'
-                      : 'hover:bg-white/[0.06]'}"
-                  >
-                    {#if person.imageUrl}
-                      <img
-                        src={cachedCoverUrl(person.imageUrl, 36)}
-                        alt={person.name}
-                        class="h-9 w-9 shrink-0 rounded-full object-cover"
-                      />
-                    {:else}
-                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
-                        {person.name.slice(0, 1).toUpperCase()}
-                      </div>
-                    {/if}
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">Profil</div>
-                    </div>
-                  </button>
-                {/each}
-              {/if}
-
               {#if quickTracks.length > 0}
                 <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
                   Şarkılar
                 </div>
                 {#each quickTracks as track, idx (track.id)}
-                  {@const navIdx = quickProfiles.length + idx}
-                  <button
-                    type="button"
+                  {@const navIdx = idx}
+                  <div
+                    role="presentation"
                     onmouseenter={() => (activeIdx = navIdx)}
-                    onclick={() => void playQuickTrack(track)}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                    class="group flex items-center rounded-xl pr-2 transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
+                  >
+                  <button
+                    type="button"
+                    onclick={() => void playQuickTrack(track)}
+                    class="flex min-w-0 flex-1 items-center gap-3 py-2 pr-2 pl-2.5 text-left"
                   >
                     <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
                       {#if track.albumImageUrl}
@@ -584,6 +593,8 @@
                       {formatDuration(track.durationMs)}
                     </span>
                   </button>
+                  {@render queueButton(track)}
+                  </div>
                 {/each}
               {/if}
 
@@ -592,7 +603,7 @@
                   Çalma Listeleri
                 </div>
                 {#each quickPlaylists as pl, pIdx (pl.id)}
-                  {@const navIdx = quickProfiles.length + quickTracks.length + pIdx}
+                  {@const navIdx = quickTracks.length + pIdx}
                   <button
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -624,7 +635,7 @@
                   Sanatçılar
                 </div>
                 {#each quickArtists as artist, aIdx (artist.id)}
-                  {@const navIdx = quickProfiles.length + quickTracks.length + quickPlaylists.length + aIdx}
+                  {@const navIdx = quickTracks.length + quickPlaylists.length + aIdx}
                   <button
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -647,6 +658,40 @@
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
                       <div class="truncate text-[11.5px] text-[#838894]">Sanatçı</div>
+                    </div>
+                  </button>
+                {/each}
+              {/if}
+
+              {#if quickProfiles.length > 0}
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                  Profiller
+                </div>
+                {#each quickProfiles as person, uIdx (person.uri)}
+                  {@const navIdx =
+                    quickTracks.length + quickPlaylists.length + quickArtists.length + uIdx}
+                  <button
+                    type="button"
+                    onmouseenter={() => (activeIdx = navIdx)}
+                    onclick={() => openQuickProfile(person)}
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                      ? 'bg-white/[0.08]'
+                      : 'hover:bg-white/[0.06]'}"
+                  >
+                    {#if person.imageUrl}
+                      <img
+                        src={cachedCoverUrl(person.imageUrl, 36)}
+                        alt={person.name}
+                        class="h-9 w-9 shrink-0 rounded-full object-cover"
+                      />
+                    {:else}
+                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
+                        {person.name.slice(0, 1).toUpperCase()}
+                      </div>
+                    {/if}
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
+                      <div class="truncate text-[11.5px] text-[#838894]">Profil</div>
                     </div>
                   </button>
                 {/each}
@@ -678,12 +723,31 @@
   <!-- Right actions -->
   <div class="flex shrink-0 items-center gap-1 pr-2">
     {#if spotifyStore.isAuthenticated}
-      <NotificationsPopover />
+      <button
+        type="button"
+        onclick={() => {
+          if (friendsOpen) {
+            tabsStore.toggleSplit();
+          } else {
+            appState.rightPaneMode = "friends";
+            tabsStore.openNowPlayingSplit();
+          }
+        }}
+        class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {friendsOpen
+          ? 'bg-white/[0.1] text-[#eceef2]'
+          : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+        title="Arkadaş Etkinliği"
+        aria-label="Arkadaş Etkinliği"
+        aria-pressed={friendsOpen}
+      >
+        <Icon name="users" size={14} />
+      </button>
+      <NotificationsPopover {update} {onInstallUpdate} />
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
         class="flex h-8 items-center gap-2 rounded-full pl-1 pr-2.5 text-[12px] font-medium transition-colors {tabsStore.activeTab?.kind === 'profile'
-          ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
+          ? 'bg-white/[0.1] text-[#eceef2]'
           : 'bg-white/[0.045] text-[#c5c9d2] ring-1 ring-white/[0.06] hover:bg-white/[0.09] hover:text-white'}"
         title={spotifyStore.user?.displayName ? `Profil (${spotifyStore.user.displayName})` : "Profil"}
         aria-label="Profil"

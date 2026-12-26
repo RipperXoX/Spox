@@ -205,18 +205,18 @@
 
     {#if artist.albums.length > 0}
       <div>
-        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Albümler</h2>
-        <div class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Albümler</h2>
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.albums as album (album.id)}
             <button
               type="button"
               onclick={() => tabsStore.openAlbumTab(album)}
-              class="flex flex-col gap-2 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
             >
               <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
                 <div class="truncate text-xs font-medium text-[#eceef2]">{album.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{album.releaseDate || "Albüm"}</div>
+                <div class="text-[11px] text-[#7d828e]">{album.releaseDate.slice(0, 4) || "Albüm"}</div>
               </div>
             </button>
           {/each}
@@ -226,18 +226,18 @@
 
     {#if artist.singles.length > 0}
       <div>
-        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Tekliler &amp; EP'ler</h2>
-        <div class="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Tekliler &amp; EP'ler</h2>
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.singles as single (single.id)}
             <button
               type="button"
               onclick={() => tabsStore.openAlbumTab(single)}
-              class="flex flex-col gap-2 rounded-xl bg-white/[0.03] p-2.5 text-left transition-colors hover:bg-white/[0.065]"
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
             >
               <PlaylistCover imageUrl={single.imageUrl} alt={single.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
                 <div class="truncate text-xs font-medium text-[#eceef2]">{single.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{single.releaseDate || "Tekli"}</div>
+                <div class="text-[11px] text-[#7d828e]">{single.releaseDate.slice(0, 4) || "Tekli"}</div>
               </div>
             </button>
           {/each}
@@ -247,13 +247,13 @@
 
     {#if artist.relatedArtists.length > 0}
       <div>
-        <h2 class="mb-3 text-xs font-medium text-[#7d828e]">Benzer Sanatçılar</h2>
-        <div class="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Benzer Sanatçılar</h2>
+        <div class="-mx-2 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
           {#each artist.relatedArtists as rel (rel.id)}
             <button
               type="button"
               onclick={() => tabsStore.openArtistTab(rel)}
-              class="flex items-center gap-2.5 rounded-xl bg-white/[0.03] p-2 text-left transition-colors hover:bg-white/[0.065]"
+              class="flex items-center gap-2.5 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]"
             >
               {#if rel.imageUrl}
                 <img

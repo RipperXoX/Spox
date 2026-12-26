@@ -93,14 +93,7 @@
       if (e.key === "spox:ui-settings:v1" && e.newValue) {
         appState.reloadSaved();
       } else if (e.key === "spox:likeSync" && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue) as { id?: string; liked?: boolean };
-          if (parsed.id && typeof parsed.liked === "boolean") {
-            spotifyStore.likedIds = { ...spotifyStore.likedIds, [parsed.id]: parsed.liked };
-          }
-        } catch {
-          // ignore
-        }
+        spotifyStore.applyLikeSync(e.newValue);
       }
     };
     window.addEventListener("storage", onStorage);

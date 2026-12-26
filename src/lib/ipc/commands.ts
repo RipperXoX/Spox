@@ -32,6 +32,8 @@ export interface PagedTracks {
   total: number;
   offset: number;
   hasMore: boolean;
+  /** Where the next page starts. Not the number of songs: episodes and local files are left out. */
+  nextOffset: number;
 }
 
 export interface LocalPlayerPayload {
@@ -92,8 +94,9 @@ export interface PodcastEpisode {
 }
 
 export interface QueueState {
-  currentlyPlaying: TrackItem | null;
   queue: TrackItem[];
+  /** How many of them, from the first on, the user added. */
+  queued: number;
 }
 
 export interface SystemHealth {
@@ -170,8 +173,11 @@ export interface NotificationItem {
   subtitle: string;
   kind: string;
   uri: string;
-  imageUrl?: string | null;
-  releaseDate?: string | null;
+  imageUrl: string | null;
+  releaseDate: string | null;
+  /** The podcast an episode belongs to. */
+  parentUri: string | null;
+  isNew: boolean;
 }
 
 export interface ArtistDetail {
@@ -344,7 +350,7 @@ export async function getLikedTracks(
   offset = 0,
   forceRefresh = false
 ): Promise<PagedTracks> {
-  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false };
+  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false, nextOffset: 0 };
   return invoke<PagedTracks>("get_liked_tracks", { limit, offset, forceRefresh });
 }
 
@@ -354,7 +360,7 @@ export async function getPlaylistTracks(
   offset = 0,
   forceRefresh = false
 ): Promise<PagedTracks> {
-  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false };
+  if (!isTauriRuntime()) return { items: [], total: 0, offset: 0, hasMore: false, nextOffset: 0 };
   return invoke<PagedTracks>("get_playlist_tracks", { playlistId, limit, offset, forceRefresh });
 }
 
@@ -379,6 +385,8 @@ export async function playSpotify(options?: {
   deviceId?: string;
   shuffle?: boolean;
   positionMs?: number;
+  /** The song shown while resuming. It starts here when Spotify has no active device any more. */
+  onScreen?: { trackUri: string; contextUri: string | null; positionMs: number };
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_spotify", {
@@ -387,6 +395,7 @@ export async function playSpotify(options?: {
     trackUri: options?.trackUri ?? null,
     deviceId: options?.deviceId ?? null,
     shuffle: options?.shuffle ?? null,
+    onScreen: options?.onScreen ?? null,
   });
 }
 
@@ -752,9 +761,10 @@ export async function getShowEpisodes(
   return invoke<PodcastEpisode[]>("get_show_episodes", { showId, limit, offset, forceRefresh });
 }
 
-export async function getQueue(): Promise<QueueState> {
-  if (!isTauriRuntime()) return { currentlyPlaying: null, queue: [] };
-  return invoke<QueueState>("get_queue");
+/** `playing` is the song on screen. Spotify may need a moment to know it. */
+export async function getQueue(playing: string | null): Promise<QueueState> {
+  if (!isTauriRuntime()) return { queue: [], queued: 0 };
+  return invoke<QueueState>("get_queue", { playing });
 }
 
 export async function getArtistDetail(
@@ -799,20 +809,27 @@ export interface ObsOverlayStatus {
   running: boolean;
   port: number;
   baseUrl: string;
+  /** How the card looks, as a query string. */
+  options: string;
 }
 
 export async function getObsOverlayStatus(): Promise<ObsOverlayStatus> {
   if (!isTauriRuntime()) {
-    return { enabled: false, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492" };
+    return { enabled: false, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "" };
   }
   return invoke<ObsOverlayStatus>("get_obs_overlay_status");
 }
 
 export async function setObsOverlayEnabled(enabled: boolean): Promise<ObsOverlayStatus> {
   if (!isTauriRuntime()) {
-    return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492" };
+    return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "" };
   }
   return invoke<ObsOverlayStatus>("set_obs_overlay_enabled", { enabled });
+}
+
+export async function setObsWidgetOptions(options: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("set_obs_widget_options", { options });
 }
 
 export interface SoloistStatus {
@@ -943,14 +960,18 @@ export async function addToQueue(trackUri: string): Promise<void> {
   return invoke("add_to_queue", { trackUri });
 }
 
-export async function moveQueueTrack(fromIndex: number, toIndex: number): Promise<void> {
+export async function moveQueueTrack(
+  trackUri: string,
+  fromIndex: number,
+  toIndex: number
+): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("move_queue_track", { fromIndex, toIndex });
+  return invoke("move_queue_track", { trackUri, fromIndex, toIndex });
 }
 
-export async function removeQueueTrack(index: number): Promise<void> {
+export async function removeQueueTrack(trackUri: string, index: number): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("remove_queue_track", { index });
+  return invoke("remove_queue_track", { trackUri, index });
 }
 
 export async function clearQueue(): Promise<void> {
@@ -968,14 +989,24 @@ export async function removeSavedTrack(trackId: string): Promise<void> {
   return invoke("remove_saved_track", { trackId });
 }
 
-export async function addTrackToPlaylist(playlistId: string, trackUri: string): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke("add_track_to_playlist", { playlistId, trackUri });
+/** False when the song is in the list already and `allowRepeat` is not set. */
+export async function addTrackToPlaylist(
+  playlistId: string,
+  trackUri: string,
+  options: { position?: number; allowRepeat?: boolean } = {}
+): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  return invoke<boolean>("add_track_to_playlist", { playlistId, trackUri, ...options });
 }
 
-export async function removeTrackFromPlaylist(playlistId: string, trackUri: string): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke("remove_track_from_playlist", { playlistId, trackUri });
+/** `index` is where the song is shown. Returns its place in the whole list. */
+export async function removeTrackFromPlaylist(
+  playlistId: string,
+  trackUri: string,
+  index: number
+): Promise<number> {
+  if (!isTauriRuntime()) return index;
+  return invoke<number>("remove_track_from_playlist", { playlistId, trackUri, index });
 }
 
 export async function createPlaylist(
@@ -1002,9 +1033,37 @@ export async function updatePlaylistDetails(
 export async function uploadPlaylistCover(
   playlistId: string,
   imageBase64: string
-): Promise<void> {
+): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string | null>("upload_playlist_cover", { playlistId, imageBase64 });
+}
+
+export async function removePlaylistCover(playlistId: string): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("upload_playlist_cover", { playlistId, imageBase64 });
+  return invoke("remove_playlist_cover", { playlistId });
+}
+
+/** What a link shared from Spotify points to. */
+export interface LinkTarget {
+  kind: "track" | "album" | "artist" | "playlist" | "user" | "show" | "episode";
+  id: string;
+  uri: string;
+  name: string;
+  subtitle: string;
+  imageUrl: string | null;
+  playlist: PlaylistSummary | null;
+  track: TrackItem | null;
+  show: PodcastShow | null;
+}
+
+export async function resolveSpotifyLink(link: string): Promise<LinkTarget> {
+  if (!isTauriRuntime()) throw new Error("Bağlantılar yalnızca masaüstü uygulamasında açılır.");
+  return invoke<LinkTarget>("resolve_spotify_link", { link });
+}
+
+export async function searchProfiles(query: string): Promise<ProfilePerson[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<ProfilePerson[]>("search_profiles", { query });
 }
 
 export async function setPlaylistCollaborative(
@@ -1015,13 +1074,38 @@ export async function setPlaylistCollaborative(
   return invoke("set_playlist_collaborative", { playlistId, collaborative });
 }
 
+/** Moves a song to where `targetUri` is. */
 export async function movePlaylistTrack(
   playlistId: string,
+  trackUri: string,
   fromIndex: number,
+  targetUri: string,
   toIndex: number
 ): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("move_playlist_track", { playlistId, fromIndex, toIndex });
+  return invoke("move_playlist_track", { playlistId, trackUri, fromIndex, targetUri, toIndex });
+}
+
+/** Stops the music after some minutes, also when the window is closed. 0 turns it off. Returns
+ *  when it ends, in Unix milliseconds. */
+export async function setSleepTimer(minutes: number): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<number | null>("set_sleep_timer", { minutes });
+}
+
+export async function getSleepTimer(): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<number | null>("get_sleep_timer");
+}
+
+export async function listenSleepTimer(onEnd: () => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen("spox://sleep-timer", onEnd);
+}
+
+export async function setShowFollowed(showId: string, followed: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_show_followed", { showId, followed });
 }
 
 export async function getNotifications(forceRefresh = false): Promise<NotificationItem[]> {
@@ -1158,6 +1242,7 @@ export interface ResourceUsage {
 
 export interface FriendActivityItem {
   timestampMs: number;
+  isPlaying: boolean;
   userName: string;
   userUri: string;
   userImageUrl: string | null;
@@ -1170,11 +1255,6 @@ export interface FriendActivityItem {
   albumUri: string | null;
   contextName: string | null;
   contextUri: string | null;
-}
-
-export interface FriendActivityResponse {
-  items: FriendActivityItem[];
-  note: string | null;
 }
 
 export async function getResourceUsage(): Promise<ResourceUsage> {
@@ -1201,9 +1281,9 @@ export async function getFollowedArtists(limit = 20): Promise<ArtistSummary[]> {
   return invoke<ArtistSummary[]>("get_followed_artists", { limit });
 }
 
-export async function getFriendActivity(): Promise<FriendActivityResponse> {
-  if (!isTauriRuntime()) return { items: [], note: null };
-  return invoke<FriendActivityResponse>("get_friend_activity");
+export async function getFriendActivity(): Promise<FriendActivityItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<FriendActivityItem[]>("get_friend_activity");
 }
 
 export interface ProfilePerson {
@@ -1228,14 +1308,10 @@ export async function getUserProfileView(
   userId?: string
 ): Promise<UserProfileView | null> {
   if (!isTauriRuntime()) return null;
-  try {
-    return await invoke<UserProfileView>("get_user_profile_view", {
-      forceRefresh,
-      userId: userId ?? null,
-    });
-  } catch {
-    return null;
-  }
+  return invoke<UserProfileView>("get_user_profile_view", {
+    forceRefresh,
+    userId: userId ?? null,
+  });
 }
 
 export async function loginWebsdkClient(clientId: string): Promise<AuthStatus> {
@@ -1267,11 +1343,7 @@ export async function getSavedAlbums(
   forceRefresh = false
 ): Promise<AlbumSummary[]> {
   if (!isTauriRuntime()) return [];
-  try {
-    return await invoke<AlbumSummary[]>("get_saved_albums", { limit, offset, forceRefresh });
-  } catch {
-    return [];
-  }
+  return invoke<AlbumSummary[]>("get_saved_albums", { limit, offset, forceRefresh });
 }
 
 export async function startRadio(seedUri: string, playLocally = true): Promise<TrackItem[]> {
@@ -1279,13 +1351,20 @@ export async function startRadio(seedUri: string, playLocally = true): Promise<T
   return invoke<TrackItem[]>("start_radio", { seedUri, playLocally });
 }
 
+export interface MixGroup {
+  kind: "genre" | "mood" | "decade" | "artist" | "daily" | "discover" | "friends" | "niche";
+  mixes: PlaylistSummary[];
+}
+
+/** The mixes Spotify makes for the account. */
+export async function getMixes(): Promise<MixGroup[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<MixGroup[]>("get_mixes");
+}
+
 export async function getNewReleases(forceRefresh = false): Promise<AlbumSummary[]> {
   if (!isTauriRuntime()) return [];
-  try {
-    return await invoke<AlbumSummary[]>("get_new_releases", { forceRefresh });
-  } catch {
-    return [];
-  }
+  return invoke<AlbumSummary[]>("get_new_releases", { forceRefresh });
 }
 
 export interface UpdateProgressPayload {

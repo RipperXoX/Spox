@@ -3,7 +3,10 @@
 
   let memShows: PodcastShow[] = [];
   let memShowsLoadedWithEngine = false;
-  const memEpisodesByShow = new Map<string, PodcastEpisode[]>();
+  let memSession = -1;
+  const memEpisodesByShow = new Map<string, { episodes: PodcastEpisode[]; hasMore: boolean }>();
+  const SHOW_PAGE = 50;
+  const EPISODE_PAGE = 30;
 </script>
 
 <script lang="ts">
@@ -12,19 +15,40 @@
     cachedCoverUrl,
     getSavedShows,
     getShowEpisodes,
-    playSpotify,
+    setShowFollowed,
   } from "../ipc/commands";
+  import { episodeProgress } from "../episodeProgress";
+  import { errorMessage } from "../errorMessage";
+  import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
+
+  // Another account may have signed in since this page was last open.
+  if (memSession !== spotifyStore.sessionEpoch) {
+    memSession = spotifyStore.sessionEpoch;
+    memShows = [];
+    memShowsLoadedWithEngine = false;
+  }
 
   let shows = $state<PodcastShow[]>(memShows);
   let selectedShow = $state<PodcastShow | null>(null);
   let episodes = $state<PodcastEpisode[]>([]);
   let loadingShows = $state(false);
   let loadingEpisodes = $state(false);
+  let hasMoreEpisodes = $state(false);
+  let loadingMore = $state(false);
+  let changingFollow = $state(false);
   let errorText = $state<string | null>(null);
   let loadedWithEngine = $state(memShowsLoadedWithEngine);
   let episodesReqSeq = 0;
+
+  const following = $derived(shows.some((s) => s.id === selectedShow?.id));
+  // Read again whenever another song or episode plays, or it stops.
+  const progress = $derived.by(() => {
+    void spotifyStore.playback?.track?.uri;
+    void spotifyStore.playback?.isPlaying;
+    return episodeProgress();
+  });
 
   const engineRunning = $derived(Boolean(spotifyStore.localEngine?.running));
 
@@ -45,14 +69,19 @@
     errorText = null;
     const withEngine = Boolean(spotifyStore.localEngine?.running);
     try {
-      const res = await getSavedShows(30, 0, force);
-      shows = res;
-      memShows = res;
+      const all: PodcastShow[] = [];
+      for (let offset = 0; offset < 500; offset += SHOW_PAGE) {
+        const page = await getSavedShows(SHOW_PAGE, offset, force);
+        all.push(...page.filter((s) => !all.some((known) => known.id === s.id)));
+        if (page.length < SHOW_PAGE) break;
+      }
+      shows = all;
+      memShows = all;
       loadedWithEngine = withEngine;
       memShowsLoadedWithEngine = withEngine;
     } catch (err) {
       loadedWithEngine = withEngine;
-      errorText = String(err);
+      errorText = errorMessage(err);
     } finally {
       loadingShows = false;
     }
@@ -62,8 +91,9 @@
     const seq = ++episodesReqSeq;
     selectedShow = show;
     const cached = !force ? memEpisodesByShow.get(show.id) : undefined;
-    if (cached && cached.length > 0) {
-      episodes = cached;
+    if (cached && cached.episodes.length > 0) {
+      episodes = cached.episodes;
+      hasMoreEpisodes = cached.hasMore;
       loadingEpisodes = false;
       errorText = null;
       return;
@@ -71,20 +101,57 @@
     loadingEpisodes = true;
     errorText = null;
     try {
-      const res = await getShowEpisodes(show.id, 30, 0, force);
-      memEpisodesByShow.set(show.id, res);
+      const res = await getShowEpisodes(show.id, EPISODE_PAGE, 0, force);
+      const hasMore = res.length === EPISODE_PAGE;
+      memEpisodesByShow.set(show.id, { episodes: res, hasMore });
       if (seq === episodesReqSeq && selectedShow?.id === show.id) {
         episodes = res;
+        hasMoreEpisodes = hasMore;
       }
     } catch (err) {
       if (seq === episodesReqSeq && selectedShow?.id === show.id) {
-        errorText = String(err);
+        errorText = errorMessage(err);
         episodes = [];
       }
     } finally {
       if (seq === episodesReqSeq && selectedShow?.id === show.id) {
         loadingEpisodes = false;
       }
+    }
+  }
+
+  async function loadMoreEpisodes() {
+    const show = selectedShow;
+    if (!show || loadingMore) return;
+    const seq = episodesReqSeq;
+    loadingMore = true;
+    try {
+      const page = await getShowEpisodes(show.id, EPISODE_PAGE, episodes.length);
+      if (seq !== episodesReqSeq) return;
+      episodes = [...episodes, ...page.filter((e) => !episodes.some((known) => known.id === e.id))];
+      hasMoreEpisodes = page.length === EPISODE_PAGE;
+      memEpisodesByShow.set(show.id, { episodes, hasMore: hasMoreEpisodes });
+    } catch (err) {
+      errorText = errorMessage(err);
+    } finally {
+      loadingMore = false;
+    }
+  }
+
+  async function toggleFollow() {
+    const show = selectedShow;
+    if (!show || changingFollow) return;
+    const follow = !following;
+    changingFollow = true;
+    try {
+      await setShowFollowed(show.id, follow);
+      shows = follow ? [show, ...shows] : shows.filter((s) => s.id !== show.id);
+      memShows = shows;
+      spotifyStore.showToast(follow ? `"${show.name}" takip ediliyor` : `"${show.name}" takipten çıkarıldı`);
+    } catch (err) {
+      spotifyStore.showToast(`Takip değiştirilemedi: ${errorMessage(err)}`);
+    } finally {
+      changingFollow = false;
     }
   }
 
@@ -101,7 +168,7 @@
         albumImageUrl: ep.imageUrl ?? selectedShow?.imageUrl ?? null,
         durationMs: ep.durationMs,
         explicit: false,
-      });
+      }, undefined, episodeProgress()[ep.id]?.positionMs ?? 0);
     } catch (err) {
       errorText = String(err);
     }
@@ -111,6 +178,16 @@
     const mins = Math.max(1, Math.round(ms / 60000));
     return `${mins} dk`;
   }
+
+  // Asked for by a pasted link.
+  $effect(() => {
+    const show = appState.showToOpen;
+    if (!show) return;
+    untrack(() => {
+      appState.showToOpen = null;
+      void openShow(show);
+    });
+  });
 
   onMount(() => {
     void loadShows(false);
@@ -128,14 +205,29 @@
         >
           ← Tüm Podcastler
         </button>
-        <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">{selectedShow.name}</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{selectedShow.name}</h1>
         <p class="mt-0.5 text-xs text-[#7d828e]">{selectedShow.publisher}</p>
       {:else}
-        <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Podcastler</h1>
+        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Podcastler</h1>
         <p class="mt-0.5 text-xs text-[#7d828e]">Takip ettiğin programlar ve bölümler</p>
       {/if}
     </div>
 
+    <div class="flex shrink-0 items-center gap-2">
+    {#if selectedShow}
+      <button
+        type="button"
+        disabled={changingFollow}
+        onclick={() => void toggleFollow()}
+        aria-pressed={following}
+        class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors disabled:opacity-50 {following
+          ? 'bg-white/[0.05] text-[#b7bcc6] hover:bg-white/[0.09]'
+          : 'bg-white/[0.1] text-[#eceef2] hover:bg-white/[0.08]'}"
+      >
+        <Icon name={following ? "check" : "plus"} size={13} />
+        <span>{following ? "Takip Ediliyor" : "Takip Et"}</span>
+      </button>
+    {/if}
     <button
       type="button"
       onclick={() => (selectedShow ? openShow(selectedShow, true) : loadShows(true))}
@@ -144,6 +236,7 @@
       <Icon name="refresh" size={13} />
       <span>Yenile</span>
     </button>
+    </div>
   </div>
 
   {#if errorText}
@@ -158,16 +251,18 @@
         Bölümler yükleniyor...
       </div>
     {:else if episodes.length === 0}
-      <div class="rounded-xl bg-white/[0.02] p-8 text-center text-xs text-[#727783]">
-        Bölüm bulunamadı.
+      <div class="p-8 text-center text-xs text-[#727783]">
+        {errorText ? "Bölümler yüklenemedi. Yenile ile tekrar dene." : "Bölüm bulunamadı."}
       </div>
     {:else}
-      <div class="spox-page-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
+      <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
+        <div class="-mx-3 space-y-0.5">
         {#each episodes as ep (ep.id)}
+          {@const left = progress[ep.id]}
           <button
             type="button"
             onclick={() => playEpisode(ep)}
-            class="flex w-full items-start gap-3.5 rounded-xl bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]"
+            class="flex w-full items-start gap-3.5 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.06]"
           >
             {#if ep.imageUrl}
               <img
@@ -189,11 +284,39 @@
                 {ep.description}
               </p>
               <div class="mt-1.5 text-[11px] text-[#6d727e]">
-                {ep.releaseDate} • {formatMinutes(ep.durationMs)}
+                {ep.releaseDate} •
+                {#if left?.done}
+                  {formatMinutes(ep.durationMs)} • Dinlendi
+                {:else if left}
+                  {formatMinutes(ep.durationMs - left.positionMs)} kaldı
+                {:else}
+                  {formatMinutes(ep.durationMs)}
+                {/if}
               </div>
+              {#if left && !left.done}
+                <div class="mt-1.5 h-1 max-w-56 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    class="h-full rounded-full bg-[#38d9e8]"
+                    style="width: {Math.min(100, (left.positionMs / ep.durationMs) * 100)}%"
+                  ></div>
+                </div>
+              {/if}
             </div>
           </button>
         {/each}
+        </div>
+        {#if hasMoreEpisodes}
+          <div class="flex justify-center py-3">
+            <button
+              type="button"
+              disabled={loadingMore}
+              onclick={() => void loadMoreEpisodes()}
+              class="rounded-xl bg-white/[0.05] px-4 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] disabled:opacity-50"
+            >
+              {loadingMore ? "Yükleniyor..." : "Daha Eski Bölümler"}
+            </button>
+          </div>
+        {/if}
       </div>
     {/if}
   {:else if loadingShows}
@@ -201,17 +324,19 @@
       Podcastler yükleniyor...
     </div>
   {:else if shows.length === 0}
-    <div class="rounded-xl bg-white/[0.02] p-10 text-center text-xs text-[#727783]">
-      Takip ettiğin bir podcast görünmüyor.
+    <div class="p-10 text-center text-xs text-[#727783]">
+      {errorText
+        ? "Podcastlerin yüklenemedi. Yenile ile tekrar dene."
+        : "Takip ettiğin bir podcast görünmüyor."}
     </div>
   {:else}
     <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="-mx-3 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
         {#each shows as show (show.id)}
           <button
             type="button"
             onclick={() => openShow(show)}
-            class="flex items-center gap-3 rounded-xl bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.065]"
+            class="flex items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.06]"
           >
             {#if show.imageUrl}
               <img

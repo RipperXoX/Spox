@@ -210,6 +210,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                let audio = Arc::clone(&window.app_handle().state::<AppState>().audio);
+                tauri::async_runtime::spawn(async move { audio.end_fade().await });
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let state = window.app_handle().state::<AppState>();
@@ -279,11 +283,15 @@ pub fn run() {
             commands::set_discord_rpc_paused,
             commands::get_obs_overlay_status,
             commands::set_obs_overlay_enabled,
+            commands::set_obs_widget_options,
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_artist_detail,
             commands::get_album_detail,
             commands::get_queue,
+            commands::set_sleep_timer,
+            commands::get_sleep_timer,
+            commands::set_show_followed,
             commands::set_shuffle,
             commands::set_repeat,
             commands::add_to_queue,
@@ -297,6 +305,9 @@ pub fn run() {
             commands::create_playlist,
             commands::update_playlist_details,
             commands::upload_playlist_cover,
+            commands::remove_playlist_cover,
+            commands::resolve_spotify_link,
+            commands::search_profiles,
             commands::set_playlist_collaborative,
             commands::move_playlist_track,
             commands::get_notifications,
@@ -326,6 +337,7 @@ pub fn run() {
             commands::set_album_saved,
             commands::get_saved_albums,
             commands::start_radio,
+            commands::get_mixes,
             commands::get_new_releases,
             commands::set_playlist_followed,
             commands::get_downloads_state,

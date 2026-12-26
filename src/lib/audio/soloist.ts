@@ -101,7 +101,7 @@ class SoloistEngine implements OfficialPlayer {
       const timeout = setTimeout(
         () =>
           this.cancelStart?.(
-            new Error("Soloist Spotify hesabına bağlanamadı. İnternetini kontrol et veya Ayarlar'da \"Hesabı bağla\"ya bas.")
+            new Error("Soloist Spotify hesabına bağlanamadı. İnternetini kontrol et veya Ayarlar > Gelişmiş'te \"Hesabı bağla\"ya bas.")
           ),
         SIGN_IN_TIMEOUT_MS
       );

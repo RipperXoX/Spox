@@ -1,23 +1,27 @@
 use tauri::Emitter;
+use crate::audio::mixes::MixGroup;
 use crate::audio::eq::{AudioLevels, EqConfig};
+use crate::audio::links::LinkTarget;
+use crate::audio::people::{merge_people, person_matches};
 use crate::audio::reconnect::ResumePoint;
 use crate::audio::{AudioError, LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
-use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED};
+use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED, SETTING_OBS_OPTIONS};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::soloist::{Soloist, SoloistStatus};
 use crate::spotify::{
-    AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityResponse, HistoryEntry,
+    AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityItem, HistoryEntry,
     ListeningActivity, NotificationItem, PagedTracks, PlaybackState, PlaylistSummary,
-    PodcastEpisode, PodcastShow, QueueState, SearchResults, SpotifyClient, SpotifyDevice,
+    PodcastEpisode, PodcastShow, ProfilePerson, QueueState, SearchResults, SpotifyClient, SpotifyDevice,
     SpotifyUser, TrackItem, UserProfileView,
 };
 use crate::system::shortcuts::{
     apply_global_shortcuts, apply_global_shortcuts_best_effort, GlobalShortcutsConfig,
     SETTING_GLOBAL_SHORTCUTS,
 };
+use crate::system::sleep_timer::SleepTimer;
 use crate::system::{self, ResourceUsage, SystemManager, SETTING_ECO_TRAY};
 use chrono::Datelike;
 use serde::Serialize;
@@ -40,6 +44,7 @@ pub struct AppState {
     pub discord: Arc<DiscordRpcManager>,
     pub obs: Arc<ObsOverlayManager>,
     pub soloist: Arc<Soloist>,
+    sleep_timer: SleepTimer,
     discord_paused: AtomicBool,
     /// One batch of downloads runs at a time; the next one waits here.
     download_queue: tokio::sync::Mutex<()>,
@@ -102,7 +107,8 @@ impl AppState {
             .flatten()
             .map(|v| v == "true")
             .unwrap_or(false);
-        let obs = Arc::new(ObsOverlayManager::new(obs_initial));
+        let obs_options = cache.get_setting(SETTING_OBS_OPTIONS).ok().flatten().unwrap_or_default();
+        let obs = Arc::new(ObsOverlayManager::new(obs_initial, obs_options));
         let soloist_dir = dirs::data_local_dir()
             .unwrap_or_else(std::env::temp_dir)
             .join("Spox")
@@ -118,6 +124,7 @@ impl AppState {
             discord,
             obs,
             soloist: Arc::new(Soloist::new(soloist_dir)),
+            sleep_timer: SleepTimer::default(),
             discord_paused: AtomicBool::new(false),
             download_queue: tokio::sync::Mutex::new(()),
             download_stop: tokio::sync::watch::Sender::new(0),
@@ -367,6 +374,12 @@ pub fn set_obs_overlay_enabled(
 }
 
 #[tauri::command]
+pub fn set_obs_widget_options(state: State<'_, AppState>, options: String) -> Result<(), String> {
+    state.obs.set_options(&options)?;
+    state.cache.set_setting(SETTING_OBS_OPTIONS, &options).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn set_discord_rpc_enabled(
     state: State<'_, AppState>,
     enabled: bool,
@@ -513,7 +526,7 @@ pub async fn get_artist_detail(
 ) -> Result<ArtistDetail, String> {
     let force = force_refresh.unwrap_or(false);
     let clean_id = artist_id.rsplit(':').next().unwrap_or(&artist_id);
-    let cache_key = format!("artist_v1:{clean_id}");
+    let cache_key = format!("artist_v2:{clean_id}");
     if !force {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<ArtistDetail>(&cache_key) {
             return Ok(cached);
@@ -543,30 +556,13 @@ pub async fn get_album_detail(
     Ok(detail)
 }
 
+/// `playing` is the song on screen.
 #[tauri::command]
-pub async fn get_queue(state: State<'_, AppState>) -> Result<QueueState, String> {
-    let (currently_playing, local_upcoming) = if state.audio.is_active_playback().await {
-        state.audio.local_queue_snapshot().await
-    } else {
-        (None, Vec::new())
-    };
-    if !local_upcoming.is_empty() {
-        return Ok(QueueState {
-            currently_playing,
-            queue: local_upcoming,
-        });
-    }
-    if let Ok((cluster_pb, cluster_queue)) = state.audio.spclient_get_cluster_playback_and_queue().await {
-        let current = currently_playing.or_else(|| cluster_pb.and_then(|p| p.track));
-        return Ok(QueueState {
-            currently_playing: current,
-            queue: cluster_queue,
-        });
-    }
-    Ok(QueueState {
-        currently_playing,
-        queue: Vec::new(),
-    })
+pub async fn get_queue(
+    state: State<'_, AppState>,
+    playing: Option<String>,
+) -> Result<QueueState, String> {
+    state.audio.fetch_queue(playing.as_deref()).await
 }
 
 #[tauri::command]
@@ -607,36 +603,39 @@ pub async fn set_repeat(state: State<'_, AppState>, mode: String) -> Result<(), 
 
 #[tauri::command]
 pub async fn add_to_queue(state: State<'_, AppState>, track_uri: String) -> Result<(), String> {
-    if state.audio.enqueue_local_track(&track_uri).await.is_ok() {
+    let Err(direct) = state.audio.add_to_play_queue(&track_uri).await else {
         return Ok(());
-    }
+    };
+    log::warn!("queue: {direct}");
     state
         .spotify
         .add_to_queue(&track_uri)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|_| format!("Sıraya eklenemedi: {direct}"))
 }
 
 #[tauri::command]
 pub async fn move_queue_track(
     state: State<'_, AppState>,
+    track_uri: String,
     from_index: usize,
     to_index: usize,
 ) -> Result<(), String> {
-    state.audio.move_local_queue_track(from_index, to_index).await;
-    Ok(())
+    state.audio.move_in_queue(from_index, to_index, &track_uri).await
 }
 
 #[tauri::command]
-pub async fn remove_queue_track(state: State<'_, AppState>, index: usize) -> Result<(), String> {
-    state.audio.remove_local_queue_track(index).await;
-    Ok(())
+pub async fn remove_queue_track(
+    state: State<'_, AppState>,
+    track_uri: String,
+    index: usize,
+) -> Result<(), String> {
+    state.audio.remove_from_queue(index, &track_uri).await
 }
 
 #[tauri::command]
 pub async fn clear_queue(state: State<'_, AppState>) -> Result<(), String> {
-    state.audio.clear_local_queue().await;
-    Ok(())
+    state.audio.clear_play_queue().await
 }
 
 #[tauri::command]
@@ -679,62 +678,58 @@ pub async fn remove_saved_track(state: State<'_, AppState>, track_id: String) ->
     Ok(())
 }
 
+fn forget_playlist_songs(state: &AppState, playlist_id: &str) {
+    for prefix in [
+        format!("playlist_tracks_v4:{playlist_id}:"),
+        format!("playlist_tracks:{playlist_id}:"),
+        "playlists_v2:".to_string(),
+        "playlists:".to_string(),
+    ] {
+        let _ = state.cache.delete_by_prefix(&prefix);
+    }
+}
+
+/// Returns false when the song is in the list already and `allow_repeat` is not set. `position`
+/// puts it at a place in the whole list instead of at the end.
 #[tauri::command]
 pub async fn add_track_to_playlist(
     state: State<'_, AppState>,
     playlist_id: String,
     track_uri: String,
-) -> Result<(), String> {
-    if state
+    position: Option<usize>,
+    allow_repeat: Option<bool>,
+) -> Result<bool, String> {
+    let added = state
         .audio
-        .spclient_modify_playlist_track(&playlist_id, &track_uri, true)
-        .await
-        .is_err()
-    {
-        state
-            .spotify
-            .add_track_to_playlist(&playlist_id, &track_uri)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
-    let _ = state.cache.delete_by_prefix("playlists_v2:");
-    let _ = state.cache.delete_by_prefix("playlists:");
-    Ok(())
+        .add_playlist_track(&playlist_id, &track_uri, position, allow_repeat.unwrap_or(false))
+        .await;
+    let added = match added {
+        Ok(added) => added,
+        Err(direct) => {
+            log::warn!("add to playlist: {direct}");
+            state
+                .spotify
+                .add_track_to_playlist(&playlist_id, &track_uri)
+                .await
+                .map_err(|_| format!("Şarkı listeye eklenemedi: {direct}"))?;
+            true
+        }
+    };
+    forget_playlist_songs(&state, &playlist_id);
+    Ok(added)
 }
 
+/// Takes one song out and returns the place it had in the whole list. `index` is where it is shown.
 #[tauri::command]
 pub async fn remove_track_from_playlist(
     state: State<'_, AppState>,
     playlist_id: String,
     track_uri: String,
-) -> Result<(), String> {
-    if state
-        .audio
-        .spclient_modify_playlist_track(&playlist_id, &track_uri, false)
-        .await
-        .is_err()
-    {
-        state
-            .spotify
-            .remove_track_from_playlist(&playlist_id, &track_uri)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
-    let _ = state.cache.delete_by_prefix("playlists_v2:");
-    let _ = state.cache.delete_by_prefix("playlists:");
-    Ok(())
+    index: usize,
+) -> Result<usize, String> {
+    let place = state.audio.remove_playlist_track(&playlist_id, &track_uri, index).await?;
+    forget_playlist_songs(&state, &playlist_id);
+    Ok(place)
 }
 
 #[tauri::command]
@@ -798,10 +793,15 @@ pub async fn update_playlist_details(
         .is_ok()
     {
         if is_public.is_some() {
-            let _ = state
+            let shared = state
                 .spotify
                 .update_playlist_details(&playlist_id, trimmed, desc, is_public)
                 .await;
+            if let Err(e) = shared {
+                log::warn!("playlist visibility: {e}");
+                let _ = state.cache.delete_by_prefix("playlists_v2:");
+                return Err("Ad ve açıklama kaydedildi, ama Spotify gizlilik ayarını değiştirmedi. Biraz sonra yeniden dene.".to_string());
+            }
         }
     } else {
         state
@@ -820,7 +820,7 @@ pub async fn upload_playlist_cover(
     state: State<'_, AppState>,
     playlist_id: String,
     image_base64: String,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use image::codecs::jpeg::JpegEncoder;
 
@@ -862,23 +862,110 @@ pub async fn upload_playlist_cover(
     .await
     .map_err(|e| e.to_string())??;
 
-    if state
+    let cover = match state
         .audio
         .spclient_upload_playlist_cover(&playlist_id, &jpeg_bytes)
         .await
-        .is_err()
     {
-        let encoded_b64 = STANDARD.encode(&jpeg_bytes);
-        state
-            .spotify
-            .upload_playlist_cover_jpeg(&playlist_id, &encoded_b64)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
+        Ok(url) => Some(url),
+        Err(direct) => {
+            log::warn!("playlist cover: {direct}");
+            // This way does not tell the new address.
+            state
+                .spotify
+                .upload_playlist_cover_jpeg(&playlist_id, &STANDARD.encode(&jpeg_bytes))
+                .await
+                .map_err(|_| format!("Kapak kaydedilemedi: {direct}"))?;
+            None
+        }
+    };
 
     let _ = state.cache.delete_by_prefix("playlists_v2:");
     let _ = state.cache.delete_by_prefix("playlists:");
+    Ok(cover)
+}
+
+#[tauri::command]
+pub async fn remove_playlist_cover(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    state.audio.spclient_remove_playlist_cover(&playlist_id).await?;
+    let _ = state.cache.delete_by_prefix("playlists_v2:");
+    let _ = state.cache.delete_by_prefix("playlists:");
     Ok(())
+}
+
+/// Shows what a pasted Spotify link points to.
+#[tauri::command]
+pub async fn resolve_spotify_link(
+    state: State<'_, AppState>,
+    link: String,
+) -> Result<LinkTarget, String> {
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    state.audio.resolve_link(&link).await
+}
+
+/// Finds people by name or account id.
+#[tauri::command]
+pub async fn search_profiles(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<ProfilePerson>, String> {
+    let query = query.trim();
+    if query.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let cache_key = format!("people_v2:{}", query.to_lowercase());
+    if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<ProfilePerson>>(&cache_key) {
+        return Ok(cached);
+    }
+
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    // Spotify's search misses people at times, so known people and an exact account id count too.
+    let exact = async {
+        if query.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        match state.audio.fetch_spclient_profile_for(Some(query)).await {
+            Ok(profile) => vec![ProfilePerson {
+                uri: format!("spotify:user:{query}"),
+                name: profile.name,
+                image_url: profile.image_url,
+                is_artist: false,
+            }],
+            Err(_) => Vec::new(),
+        }
+    };
+    let known = async {
+        let own = get_user_profile_view(state.clone(), None, None).await;
+        own.map_or_else(
+            |_| Vec::new(),
+            |own| {
+                own.following
+                    .into_iter()
+                    .chain(own.followers)
+                    .filter(|person| person_matches(person, query))
+                    .collect()
+            },
+        )
+    };
+    let (known, exact, found) = tokio::join!(known, exact, state.audio.search_people(query));
+    let search_error = found.as_ref().err().cloned();
+    let people = merge_people([known, exact, found.unwrap_or_default()]);
+    match search_error {
+        Some(e) => {
+            log::warn!("people search failed: {e}");
+            if people.is_empty() {
+                return Err("Profil araması şu anda yanıt vermiyor. Kişinin profil bağlantısını yapıştırabilirsin.".to_string());
+            }
+        }
+        None if people.is_empty() => {}
+        None => {
+            let _ = state.cache.set_cached_json(&cache_key, &people, 300);
+        }
+    }
+    Ok(people)
 }
 
 #[tauri::command]
@@ -896,24 +983,49 @@ pub async fn set_playlist_collaborative(
     Ok(())
 }
 
+/// Moves a song to where another one is. The indexes tell which one is meant when a song is in the
+/// list more than once.
 #[tauri::command]
 pub async fn move_playlist_track(
     state: State<'_, AppState>,
     playlist_id: String,
-    from_index: i32,
-    to_index: i32,
+    track_uri: String,
+    from_index: usize,
+    target_uri: String,
+    to_index: usize,
 ) -> Result<(), String> {
-    state
+    let moved = state
         .audio
-        .spclient_move_playlist_track(&playlist_id, from_index, to_index)
-        .await?;
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks_v4:{playlist_id}:"));
-    let _ = state
-        .cache
-        .delete_by_prefix(&format!("playlist_tracks:{playlist_id}:"));
-    Ok(())
+        .move_playlist_track(&playlist_id, &track_uri, from_index, &target_uri, to_index)
+        .await;
+    forget_playlist_songs(&state, &playlist_id);
+    moved
+}
+
+/// The music stops after this many minutes. 0 turns the timer off. Returns when it ends.
+#[tauri::command]
+pub fn set_sleep_timer(app: AppHandle, state: State<'_, AppState>, minutes: u32) -> Option<i64> {
+    if minutes == 0 {
+        state.sleep_timer.stop();
+        return None;
+    }
+    let ends_at = state.sleep_timer.start(
+        std::time::Duration::from_secs(u64::from(minutes.min(24 * 60)) * 60),
+        async move {
+            let state = app.state::<AppState>();
+            if let Err(e) = pause_spotify(state, None).await {
+                log::warn!("sleep timer: {e}");
+            }
+            // The DRM player lives in the page, which pauses it.
+            let _ = app.emit("spox://sleep-timer", ());
+        },
+    );
+    Some(ends_at)
+}
+
+#[tauri::command]
+pub fn get_sleep_timer(state: State<'_, AppState>) -> Option<i64> {
+    state.sleep_timer.ends_at()
 }
 
 #[tauri::command]
@@ -921,13 +1033,14 @@ pub async fn get_notifications(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<NotificationItem>, String> {
-    let cache_key = "notifications_v1:latest";
+    let cache_key = "notifications_v2:latest";
     if !force_refresh.unwrap_or(false) {
         if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<NotificationItem>>(cache_key) {
             return Ok(cached);
         }
     }
-    let items = state.audio.fetch_spclient_notifications().await?;
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    let items = state.audio.fetch_whats_new().await?;
     if !items.is_empty() {
         let _ = state.cache.set_cached_json(cache_key, &items, 1800);
     }
@@ -1096,6 +1209,7 @@ pub async fn login_spotify(
 
 #[tauri::command]
 pub async fn logout_spotify(state: State<'_, AppState>) -> Result<(), String> {
+    state.sleep_timer.stop();
     state.audio.shutdown().await;
     state.soloist.stop().await;
     state.system.update_os_media(None, None, None, None, None, false);
@@ -1264,34 +1378,6 @@ pub async fn get_playlist_tracks(
         .map_err(|e| e.to_string())
 }
 
-fn extract_profile_link_user_id(trimmed: &str) -> Option<&str> {
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("spotify:user:") {
-        let rest = &trimmed["spotify:user:".len()..];
-        let uid = rest
-            .split(&['?', '/', '#', ' '][..])
-            .next()
-            .unwrap_or("")
-            .trim();
-        if !uid.is_empty() {
-            return Some(uid);
-        }
-    } else if lower.contains("open.spotify.com/") {
-        if let Some(idx) = lower.find("/user/") {
-            let after = &trimmed[idx + "/user/".len()..];
-            let uid = after
-                .split(&['?', '/', '#', ' '][..])
-                .next()
-                .unwrap_or("")
-                .trim();
-            if !uid.is_empty() {
-                return Some(uid);
-            }
-        }
-    }
-    None
-}
-
 #[tauri::command]
 pub async fn search_spotify(
     state: State<'_, AppState>,
@@ -1301,31 +1387,6 @@ pub async fn search_spotify(
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(SearchResults::default());
-    }
-
-    // Only resolve user profiles when an explicit Spotify profile link / URI is pasted.
-    if let Some(uid) = extract_profile_link_user_id(trimmed) {
-        let profile_uri = format!("spotify:user:{uid}");
-        let mut person = crate::spotify::ProfilePerson {
-            uri: profile_uri.clone(),
-            name: uid.to_string(),
-            image_url: None,
-            is_artist: false,
-        };
-        if state.audio.is_running().await {
-            if let Ok(pv) = state.audio.fetch_spclient_profile_for(Some(uid)).await {
-                if !pv.name.is_empty() {
-                    person.name = pv.name;
-                }
-                if pv.image_url.is_some() {
-                    person.image_url = pv.image_url;
-                }
-            }
-        }
-        return Ok(SearchResults {
-            profiles: vec![person],
-            ..Default::default()
-        });
     }
 
     let lim = limit.unwrap_or(20).clamp(1, 30);
@@ -1382,7 +1443,7 @@ pub async fn search_spotify(
             .map_err(|e| e.to_string())?,
     };
 
-    // Profiles are only returned for explicit profile links, never for regular searches.
+    // People come from `search_profiles`.
     final_res.profiles.clear();
 
     // 2.5 Last-resort playlist fallback: match against user's own cached library playlists
@@ -1498,14 +1559,26 @@ pub async fn get_playback_state(
     }
 
     // Read active remote Connect device state (e.g. phone/speaker) via zero-429 SpClient cluster.
-    if let Ok((Some(cluster_pb), _)) = state.audio.spclient_get_cluster_playback_and_queue().await {
-        return Ok(Some(cluster_pb));
-    }
+    // An error is passed on: "unknown" is not the same as "no device is active".
+    let (playback, _) = state.audio.spclient_get_cluster_playback_and_queue().await?;
+    Ok(playback.filter(|pb| {
+        !pb.device
+            .as_ref()
+            .is_some_and(|device| state.audio.is_own_idle_device(device, pb.is_playing))
+    }))
+}
 
-    Ok(None)
+/// The song the page shows, sent along with a plain "play".
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnScreenSong {
+    track_uri: String,
+    context_uri: Option<String>,
+    position_ms: u32,
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn play_spotify(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1514,28 +1587,70 @@ pub async fn play_spotify(
     device_id: Option<String>,
     shuffle: Option<bool>,
     position_ms: Option<u32>,
+    on_screen: Option<OnScreenSong>,
 ) -> Result<(), String> {
-    let starting_new_item = context_uri.is_some() || track_uri.is_some();
-
-    // The connection dropped: play the interrupted song as soon as it is back.
-    if device_id.is_none() && !starting_new_item && state.audio.control_pending(Some(true)).await {
-        return Ok(());
+    if context_uri.is_none() && track_uri.is_none() {
+        let on_screen = on_screen.map(|song| ResumePoint {
+            context_uri: song.context_uri,
+            uris: vec![song.track_uri.clone()],
+            track_uri: Some(song.track_uri),
+            position_ms: song.position_ms,
+            playing: true,
+        });
+        return resume_playback(&app, &state, device_id.as_deref(), on_screen).await;
     }
 
-    // If no external device is specified and local engine isn't running yet, auto-start it
-    // so playback goes directly through zero-rate-limit librespot instead of Web API.
-    if device_id.is_none() && starting_new_item && !state.audio.is_running().await {
-        // Kept as the song to play in case the connection only comes back later. Nothing is asked
-        // of Spotify's Web API then: without an engine it could only answer "no active device".
-        let point = ResumePoint {
-            context_uri: context_uri.clone(),
-            uris: track_uri.iter().cloned().collect(),
-            track_uri: track_uri.clone(),
-            position_ms: position_ms.unwrap_or(0),
-            playing: true,
-        };
-        state.audio.play_when_connected(point, shuffle).await;
-        match state.audio.connect_only(&state.auth, &app).await {
+    if let Some(target) = device_id.as_deref() {
+        let uris = track_uri.clone().filter(|_| context_uri.is_none()).map(|uri| vec![uri]);
+        let sent = state
+            .audio
+            .spclient_play_on_device(
+                target,
+                context_uri.as_deref(),
+                uris.as_deref(),
+                track_uri.as_deref().filter(|_| context_uri.is_some()),
+                position_ms,
+            )
+            .await;
+        if sent.is_ok() {
+            return Ok(());
+        }
+        if let Some(sh) = shuffle {
+            let _ = state.spotify.set_shuffle(sh).await;
+        }
+        return state
+            .spotify
+            .play(
+                context_uri.as_deref(),
+                track_uri.as_deref(),
+                Some(target),
+                position_ms,
+            )
+            .await
+            .map_err(|e| play_error(&e.to_string()));
+    }
+
+    let song = ResumePoint {
+        context_uri,
+        uris: track_uri.iter().cloned().collect(),
+        track_uri,
+        position_ms: position_ms.unwrap_or(0),
+        playing: true,
+    };
+    play_here(&app, &state, song, shuffle).await
+}
+
+/// Plays a song on this computer, and as soon as the connection is back when there is none.
+/// Spotify's Web API is never asked: without an engine it could only answer "no active device".
+async fn play_here(
+    app: &AppHandle,
+    state: &AppState,
+    song: ResumePoint,
+    shuffle: Option<bool>,
+) -> Result<(), String> {
+    if !state.audio.is_running().await {
+        state.audio.play_when_connected(song.clone(), shuffle).await;
+        match state.audio.connect_only(&state.auth, app).await {
             Ok(()) => state.audio.forget_pending(),
             Err(AudioError::SignedOut) => {
                 state.audio.forget_pending();
@@ -1544,77 +1659,68 @@ pub async fn play_spotify(
             Err(_) => return Ok(()),
         }
     }
+    let loaded = state
+        .audio
+        .load_and_play(
+            song.context_uri.as_deref(),
+            song.track_uri.as_deref(),
+            shuffle,
+            Some(song.position_ms),
+        )
+        .await;
+    if let Err(e) = loaded {
+        // The session is just ending. The next one plays the song.
+        log::warn!("could not load on the current session: {e}");
+        state.audio.play_when_connected(song, shuffle).await;
+    }
+    Ok(())
+}
 
-    let route_local = device_id.is_none()
-        && ((starting_new_item && state.audio.is_running().await)
-            || state.audio.is_active_playback().await);
-
-    if route_local
-        && state
-            .audio
-            .load_and_play(
-                context_uri.as_deref(),
-                track_uri.as_deref(),
-                shuffle,
-                position_ms,
-            )
-            .await
-            .is_ok()
+/// A plain "play": goes to the device that holds the song, and otherwise starts it here.
+pub(crate) async fn resume_playback(
+    app: &AppHandle,
+    state: &AppState,
+    device_id: Option<&str>,
+    on_screen: Option<ResumePoint>,
+) -> Result<(), String> {
+    if device_id.is_none() {
+        // The connection dropped: play the interrupted song as soon as it is back.
+        if state.audio.control_pending(Some(true)).await {
+            return Ok(());
+        }
+        if state.audio.is_active_playback().await && state.audio.resume_or_reload().await.is_ok() {
+            return Ok(());
+        }
+    }
+    if state
+        .audio
+        .spclient_device_command(device_id, "resume", None)
+        .await
+        .is_ok()
     {
         return Ok(());
     }
-
-    // Zero-429 SpClient remote device play/resume.
-    if !starting_new_item {
-        if state
-            .audio
-            .spclient_device_command(device_id.as_deref(), "resume", None)
-            .await
-            .is_ok()
-        {
-            return Ok(());
-        }
-    } else if let Some(ref tid) = device_id {
-        let uris_vec = track_uri.as_ref().map(|u| vec![u.clone()]);
-        if state
-            .audio
-            .spclient_play_on_device(
-                tid,
-                context_uri.as_deref(),
-                if context_uri.is_none() { uris_vec.as_deref() } else { None },
-                if context_uri.is_some() { track_uri.as_deref() } else { None },
-                position_ms,
-            )
-            .await
-            .is_ok()
-        {
-            return Ok(());
+    if device_id.is_none() {
+        // Spotify forgets the active device after a while without music.
+        if let Some(song) = state.audio.song_to_wake(on_screen) {
+            return play_here(app, state, song, None).await;
         }
     }
-
-    if let Some(sh) = shuffle {
-        let _ = state.spotify.set_shuffle(sh).await;
-    }
-
     state
         .spotify
-        .play(
-            context_uri.as_deref(),
-            track_uri.as_deref(),
-            device_id.as_deref(),
-            position_ms,
-        )
+        .play(None, None, device_id, None)
         .await
-        .map_err(|e| {
-            let msg = e.to_string();
-            if msg.contains("404") || msg.contains("NO_ACTIVE_DEVICE") {
-                "Aktif çalma cihazı bulunamadı. Yerel ses motoru için Spotify Premium gerekir veya başka bir cihazda Spotify açık olmalıdır.".to_string()
-            } else if msg.contains("403") || msg.contains("PREMIUM_REQUIRED") {
-                "Doğrudan çalma kontrolü için Spotify Premium hesabı gereklidir.".to_string()
-            } else {
-                msg
-            }
-        })
+        .map_err(|e| play_error(&e.to_string()))
+}
+
+fn play_error(message: &str) -> String {
+    if message.contains("404") || message.contains("NO_ACTIVE_DEVICE") {
+        "Çalacak bir şarkı seçili değil. Bir şarkı veya liste seçip yeniden dene.".to_string()
+    } else if message.contains("403") || message.contains("PREMIUM_REQUIRED") {
+        "Doğrudan çalma kontrolü için Spotify Premium hesabı gereklidir.".to_string()
+    } else {
+        message.to_string()
+    }
 }
 
 #[tauri::command]
@@ -1665,6 +1771,7 @@ pub async fn next_track(
         .spclient_device_command(device_id.as_deref(), "next", None)
         .await
         .is_ok()
+        || (device_id.is_none() && state.audio.wake_and_skip(true).await)
     {
         return Ok(());
     }
@@ -1672,7 +1779,7 @@ pub async fn next_track(
         .spotify
         .next_track(device_id.as_deref())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| play_error(&e.to_string()))
 }
 
 #[tauri::command]
@@ -1694,6 +1801,7 @@ pub async fn previous_track(
         .spclient_device_command(device_id.as_deref(), "prev", None)
         .await
         .is_ok()
+        || (device_id.is_none() && state.audio.wake_and_skip(false).await)
     {
         return Ok(());
     }
@@ -1701,7 +1809,7 @@ pub async fn previous_track(
         .spotify
         .previous_track(device_id.as_deref())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| play_error(&e.to_string()))
 }
 
 #[tauri::command]
@@ -1780,6 +1888,7 @@ pub async fn clear_websdk_client(state: State<'_, AppState>) -> Result<AuthStatu
 }
 
 const PLAY_ON_NEW_DEVICE_RETRIES: u32 = 8;
+const SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[tauri::command]
 pub async fn play_on_device(
@@ -1799,6 +1908,8 @@ pub async fn play_on_device(
             position_ms,
         )
     };
+    // The command goes through the local session, which a reconnect takes away for a few seconds.
+    state.audio.wait_until_running(SESSION_WAIT).await;
     let mut sent = send().await;
     // A player that has only just started is unknown to Spotify's servers (404) or not ready to
     // take a song (502) for a moment.
@@ -2257,7 +2368,7 @@ pub async fn get_followed_artists(
     state: State<'_, AppState>,
     limit: Option<u32>,
 ) -> Result<Vec<ArtistSummary>, String> {
-    let max = limit.unwrap_or(20).clamp(1, 50) as usize;
+    let max = limit.unwrap_or(20).clamp(1, 500) as usize;
     // Prefer zero-429 SpClient user-profile-view/v3 following list.
     if let Ok(profile) = state.audio.fetch_spclient_profile_for(None).await {
         let artists: Vec<ArtistSummary> = profile
@@ -2281,7 +2392,7 @@ pub async fn get_followed_artists(
     }
     Ok(state
         .spotify
-        .get_followed_artists(max as u32)
+        .get_followed_artists(max.min(50) as u32)
         .await
         .unwrap_or_default())
 }
@@ -2289,28 +2400,9 @@ pub async fn get_followed_artists(
 #[tauri::command]
 pub async fn get_friend_activity(
     state: State<'_, AppState>,
-) -> Result<FriendActivityResponse, String> {
-    let token = state.auth.get_valid_access_token().await.ok();
-    match state
-        .audio
-        .fetch_spclient_friend_activity(&state.http, token.as_deref())
-        .await
-    {
-        Ok(items) => {
-            let note = if items.is_empty() {
-                Some("Spotify'da dinleme etkinliğini paylaşan takip ettiğin arkadaş bulunamadı.".to_string())
-            } else {
-                None
-            };
-            Ok(FriendActivityResponse { items, note })
-        }
-        Err(err) => Ok(FriendActivityResponse {
-            items: Vec::new(),
-            note: Some(format!(
-                "Arkadaş etkinliği Spotify tarafından sınırlandırıldı veya henüz erişilemiyor ({err})."
-            )),
-        }),
-    }
+) -> Result<Vec<FriendActivityItem>, String> {
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    state.audio.fetch_friend_activity().await
 }
 
 #[tauri::command]
@@ -2347,7 +2439,9 @@ pub async fn set_artist_followed(
         .audio
         .spclient_set_collection_item("artist", &uri, followed)
         .await?;
-    let _ = state.cache.delete_by_prefix("user_profile_view_v1");
+    for prefix in ["user_profile_view_v1", "notifications_v2:", "new_releases_v2"] {
+        let _ = state.cache.delete_by_prefix(prefix);
+    }
     Ok(())
 }
 
@@ -2362,6 +2456,25 @@ pub async fn set_user_followed(
         .spclient_set_user_followed(&user_id, followed)
         .await?;
     let _ = state.cache.delete_by_prefix("user_profile_view_v1");
+    let id = user_id.rsplit(':').next().unwrap_or(&user_id);
+    let _ = state.cache.delete_by_prefix(&format!("user_profile_view_v2:{id}"));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_show_followed(
+    state: State<'_, AppState>,
+    show_id: String,
+    followed: bool,
+) -> Result<(), String> {
+    let uri = format!("spotify:show:{}", show_id.rsplit(':').next().unwrap_or(&show_id));
+    // The list of shows is read under both names as well.
+    if let Err(e) = state.audio.spclient_set_collection_item("show", &uri, followed).await {
+        log::warn!("follow show: {e}");
+        state.audio.spclient_set_collection_item("shows", &uri, followed).await?;
+    }
+    let _ = state.cache.delete_by_prefix("shows_v2:");
+    let _ = state.cache.delete_by_prefix("notifications_v2:");
     Ok(())
 }
 
@@ -2377,7 +2490,7 @@ pub async fn set_album_saved(
         .audio
         .spclient_set_collection_item("collection", &uri, saved)
         .await?;
-    let _ = state.cache.delete_by_prefix("saved_albums_v1:");
+    let _ = state.cache.delete_by_prefix("saved_albums_v2:");
     Ok(())
 }
 
@@ -2391,7 +2504,7 @@ pub async fn get_saved_albums(
     let lim = limit.unwrap_or(40).clamp(1, 50);
     let off = offset.unwrap_or(0);
     let force = force_refresh.unwrap_or(false);
-    let cache_key = format!("saved_albums_v1:{lim}:{off}");
+    let cache_key = format!("saved_albums_v2:{lim}:{off}");
 
     if !force {
         if let Ok(Some(cached)) = state
@@ -2427,12 +2540,27 @@ pub async fn start_radio(
         .await
 }
 
+/// Some of the mixes change several times a day, so they are not kept for long.
+#[tauri::command]
+pub async fn get_mixes(state: State<'_, AppState>) -> Result<Vec<MixGroup>, String> {
+    let cache_key = "mixes_v1";
+    if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<MixGroup>>(cache_key) {
+        return Ok(cached);
+    }
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    let groups = state.audio.fetch_mixes().await?;
+    if !groups.is_empty() {
+        let _ = state.cache.set_cached_json(cache_key, &groups, 3600);
+    }
+    Ok(groups)
+}
+
 #[tauri::command]
 pub async fn get_new_releases(
     state: State<'_, AppState>,
     force_refresh: Option<bool>,
 ) -> Result<Vec<crate::spotify::AlbumSummary>, String> {
-    let cache_key = "new_releases_v1";
+    let cache_key = "new_releases_v2";
     if !force_refresh.unwrap_or(false) {
         if let Ok(Some(cached)) = state
             .cache
@@ -2441,13 +2569,12 @@ pub async fn get_new_releases(
             return Ok(cached);
         }
     }
-    if state.audio.is_running().await {
-        if let Ok(albums) = state.audio.fetch_new_releases().await {
-            let _ = state.cache.set_cached_json(cache_key, &albums, 1800);
-            return Ok(albums);
-        }
+    state.audio.wait_until_running(SESSION_WAIT).await;
+    let albums = state.audio.fetch_new_releases().await?;
+    if !albums.is_empty() {
+        let _ = state.cache.set_cached_json(cache_key, &albums, 1800);
     }
-    Ok(Vec::new())
+    Ok(albums)
 }
 
 #[tauri::command]

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { pastedImage, toCoverImage } from "../coverImage";
+  import { errorMessage } from "../errorMessage";
 
   interface Props {
     open: boolean;
@@ -7,12 +9,15 @@
     initialName?: string;
     initialDescription?: string;
     initialCoverUrl?: string | null;
+    /** False for the cover Spotify makes from the songs. */
+    coverRemovable?: boolean;
     onClose: () => void;
     onSubmit: (data: {
       name: string;
       description: string;
       isPublic?: boolean;
-      coverBase64?: string | null;
+      /** A new picture, null to remove the current one, undefined to keep it. */
+      cover?: string | null;
     }) => Promise<void>;
   }
 
@@ -22,6 +27,7 @@
     initialName = "",
     initialDescription = "",
     initialCoverUrl = null,
+    coverRemovable = false,
     onClose,
     onSubmit,
   }: Props = $props();
@@ -30,8 +36,8 @@
   let description = $state("");
   let isPublic = $state(false);
   let visibilityTouched = $state(false);
-  let coverBase64 = $state<string | null>(null);
-  let coverPreview = $state<string | null>(null);
+  let cover = $state<string | null | undefined>(undefined);
+  const coverPreview = $derived(cover === undefined ? initialCoverUrl : cover);
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let busy = $state(false);
   let errorText = $state<string | null>(null);
@@ -48,8 +54,7 @@
     description = initialDescription;
     isPublic = false;
     visibilityTouched = false;
-    coverBase64 = null;
-    coverPreview = initialCoverUrl;
+    cover = undefined;
     errorText = null;
     void tick().then(() => {
       nameInputEl?.focus();
@@ -61,28 +66,35 @@
         safeClose();
       }
     };
+    const onPaste = (e: ClipboardEvent) => {
+      const image = pastedImage(e);
+      if (!image) return;
+      e.preventDefault();
+      void useImage(image);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("paste", onPaste);
+    };
   });
+
+  async function useImage(file: File) {
+    if (busy) return;
+    try {
+      cover = await toCoverImage(file);
+      errorText = null;
+    } catch (err) {
+      errorText = errorMessage(err);
+    }
+  }
 
   function handleFileSelected(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      errorText = "Görsel dosyası 10 MB'dan küçük olmalıdır.";
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : null;
-      if (result) {
-        coverBase64 = result;
-        coverPreview = result;
-        errorText = null;
-      }
-    };
-    reader.readAsDataURL(file);
+    input.value = "";
+    if (file) void useImage(file);
   }
 
   async function handleSubmit(e: SubmitEvent) {
@@ -95,12 +107,12 @@
         name: name.trim(),
         description: description.trim(),
         isPublic: mode === "create" || visibilityTouched ? isPublic : undefined,
-        coverBase64,
+        cover,
       });
       busy = false;
       onClose();
     } catch (err) {
-      errorText = String(err);
+      errorText = errorMessage(err);
       busy = false;
     }
   }
@@ -144,7 +156,7 @@
           <div class="min-w-0 flex-1">
             <div class="text-xs font-medium text-[#eceef2]">Kapak Fotoğrafı</div>
             <div class="mt-0.5 text-[11px] text-[#787d89]">
-              JPG veya PNG seç; Spox otomatik 512×512 kareye uyarlar.
+              Bir görsel seç veya Ctrl+V ile yapıştır; Spox ortasını kare olarak kırpar.
             </div>
             <div class="mt-2 flex items-center gap-1.5">
               <button
@@ -155,18 +167,23 @@
               >
                 Dosya Aç
               </button>
-              {#if coverBase64}
+              {#if cover !== undefined}
                 <button
                   type="button"
                   disabled={busy}
-                  onclick={() => {
-                    coverBase64 = null;
-                    coverPreview = initialCoverUrl;
-                    if (fileInputEl) fileInputEl.value = "";
-                  }}
+                  onclick={() => (cover = undefined)}
                   class="rounded-lg px-2 py-1 text-[11px] text-[#8e939f] hover:text-white"
                 >
-                  Kaldır
+                  Geri Al
+                </button>
+              {:else if coverRemovable && initialCoverUrl}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onclick={() => (cover = null)}
+                  class="rounded-lg px-2 py-1 text-[11px] text-[#8e939f] hover:text-white"
+                >
+                  Kapağı Kaldır
                 </button>
               {/if}
             </div>
@@ -174,7 +191,7 @@
           <input
             bind:this={fileInputEl}
             type="file"
-            accept="image/jpeg,image/png"
+            accept="image/*"
             onchange={handleFileSelected}
             class="hidden"
           />

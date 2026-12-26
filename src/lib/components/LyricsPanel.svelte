@@ -105,7 +105,7 @@
     <p class="mt-1.5">Enstrümantal parça</p>
   </div>
 {:else if lyrics.synced.length > 0}
-  <div class="spox-page-scroll flex-1 space-y-2 overflow-y-auto">
+  <div class="spox-page-scroll flex-1 space-y-1 overflow-y-auto">
     {#each lyrics.synced as line, idx (line.timeMs + ":" + idx)}
       {@const isCurrent = idx === activeLineIndex}
       {@const isPast = idx < activeLineIndex}
@@ -113,7 +113,7 @@
         type="button"
         bind:this={lineEls[idx]}
         onclick={() => spotifyStore.seekTo(line.timeMs)}
-        class="block w-full rounded-lg px-2 py-1 text-left text-[13.5px] leading-relaxed transition-colors hover:bg-white/[0.04] {isCurrent
+        class="block w-full rounded-lg px-2 py-1 text-left text-[13.5px] leading-snug transition-colors hover:bg-white/[0.04] {isCurrent
           ? 'font-medium text-[#eceef2]'
           : isPast
             ? 'text-[#6c717d]'

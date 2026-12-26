@@ -219,6 +219,17 @@
     return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
   }
 
+  async function loadSavedAlbums() {
+    const all: AlbumSummary[] = [];
+    for (let offset = 0; offset < 1000; offset += 50) {
+      const page = await getSavedAlbums(50, offset);
+      if (page.length === 0) break;
+      all.push(...page.filter((a) => !all.some((b) => b.id === a.id)));
+      savedAlbums = [...all];
+    }
+    savedAlbums = all;
+  }
+
   async function loadLibraryExtras() {
     void getDownloadsState()
       .then((st) => {
@@ -227,7 +238,7 @@
       .catch(() => {});
 
     loadingArtists = true;
-    void getFollowedArtists(30)
+    void getFollowedArtists(500)
       .then((list) => {
         followedArtists = list;
       })
@@ -237,10 +248,7 @@
       });
 
     loadingAlbums = true;
-    void getSavedAlbums(40, 0)
-      .then((list) => {
-        savedAlbums = list;
-      })
+    void loadSavedAlbums()
       .catch(() => {})
       .finally(() => {
         loadingAlbums = false;
@@ -258,7 +266,7 @@
   <!-- Header -->
   <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-xl font-semibold tracking-tight text-[#eceef2]">Kitaplığın</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Kitaplığın</h1>
       <p class="mt-0.5 text-xs text-[#7d828e]">
         Çalma listelerin, indirilenler kütüphanen, beğendiklerin ve takip ettiğin sanatçılar.
       </p>
@@ -287,6 +295,14 @@
 
       <button
         type="button"
+        onclick={() => (appState.linkModal = { link: "" })}
+        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+      >
+        <Icon name="link" size={13} />
+        <span>Bağlantıyla Ekle</span>
+      </button>
+      <button
+        type="button"
         onclick={onCreatePlaylist}
         class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
       >
@@ -298,7 +314,7 @@
 
   <!-- Quick-Access Pinned Hubs (Beğenilenler, İndirilenler, Podcastler) -->
   {#if !normalizedQuery && activeFilter === "all"}
-    <div class="mb-6 grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+    <div class="-mx-3 mb-6 grid grid-cols-1 gap-1 lg:grid-cols-3">
       <div
         role="button"
         tabindex="0"
@@ -309,7 +325,7 @@
             tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-xl p-3 transition-colors hover:bg-white/[0.05]"
       >
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#38d9e8]/15 text-[#5eead4]">
           <Icon name="heart-filled" size={18} />
@@ -346,7 +362,7 @@
             tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-xl p-3 transition-colors hover:bg-white/[0.05]"
       >
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
           <Icon name="download" size={18} />
@@ -372,7 +388,7 @@
             tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" });
           }
         }}
-        class="group flex cursor-pointer items-center gap-3 rounded-2xl bg-[#16181d] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-[#1c1f26]"
+        class="group flex cursor-pointer items-center gap-3 rounded-xl p-3 transition-colors hover:bg-white/[0.05]"
       >
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
           <Icon name="podcast" size={18} />
@@ -414,7 +430,7 @@
   {#if activeFilter === "all" || activeFilter === "playlists"}
     <section class="mb-7">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
           Çalma Listeleri ({filteredPlaylists.length})
         </h2>
         <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5 text-[11px]">
@@ -437,11 +453,11 @@
       </div>
 
       {#if filteredPlaylists.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
           {normalizedQuery ? "Aramanla eşleşen çalma listesi bulunamadı." : "Henüz çalma listen yok."}
         </div>
       {:else}
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredPlaylists as pl (pl.id)}
             <div
               role="button"
@@ -453,7 +469,7 @@
                   tabsStore.openPlaylistTab(pl);
                 }
               }}
-              class="group flex cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
             >
               <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
@@ -503,23 +519,23 @@
   {#if activeFilter === "albums" || (activeFilter === "all" && filteredAlbums.length > 0)}
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
           Kayıtlı Albümler ({filteredAlbums.length})
         </h2>
       </div>
 
       {#if loadingAlbums && filteredAlbums.length === 0}
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each [1, 2, 3, 4, 5] as s (s)}
-            <div class="h-44 animate-pulse rounded-2xl bg-white/[0.03]"></div>
+            <div class="aspect-square animate-pulse bg-white/[0.04] rounded-xl"></div>
           {/each}
         </div>
       {:else if filteredAlbums.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
           {normalizedQuery ? "Aramanla eşleşen albüm bulunamadı." : "Henüz kaydedilmiş albümün yok."}
         </div>
       {:else}
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredAlbums as alb (alb.id)}
             <div
               role="button"
@@ -531,7 +547,7 @@
                   tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name });
                 }
               }}
-              class="group flex cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
             >
               <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
                 {#if alb.imageUrl}
@@ -576,11 +592,11 @@
     {#if downloadedPlaylistCards.length > 0}
       <section class="mb-6">
         <div class="mb-3">
-          <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
             İndirilen Çalma Listeleri ({downloadedPlaylistCards.length})
           </h2>
         </div>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each downloadedPlaylistCards as pl (pl.id)}
             <button
               type="button"
@@ -591,7 +607,7 @@
                   name: pl.name,
                   ownerName: pl.ownerName,
                 })}
-              class="group flex flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+              class="spox-cover-card group flex min-w-0 flex-col text-left"
             >
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
@@ -615,7 +631,7 @@
 
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
           İndirilen Parçalar ({filteredDownloads.length})
         </h2>
         <button
@@ -628,11 +644,11 @@
       </div>
 
       {#if filteredDownloads.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
           Henüz indirilmiş parça yok. Herhangi bir liste veya şarkı satırındaki İndir butonuna tıklayarak çevrimdışı önbelleğe alabilirsin.
         </div>
       {:else}
-        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+        <div class="-mx-2.5 space-y-0.5">
           {#each filteredDownloads as item (item.track.id)}
             {@const active = spotifyStore.playback?.track?.uri === item.track.uri}
             <button
@@ -683,7 +699,7 @@
   <!-- Local Files Section (100% Offline MP3/FLAC/WAV/OGG) -->
   {#if activeFilter === "local"}
     <section class="mb-7 space-y-4">
-      <div class="rounded-2xl bg-[#15171c] p-3.5 ring-1 ring-white/[0.06]">
+      <div class="pb-2">
         <div class="mb-2 flex items-center justify-between gap-2">
           <div class="text-xs font-semibold text-[#eceef2]">Taranan Müzik Klasörleri (%100 Çevrimdışı)</div>
           <button
@@ -747,13 +763,13 @@
       {/if}
 
       {#if filteredLocalFiles.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
           {loadingLocal
             ? "Yerel müzik dosyaları taranıyor..."
             : "Bu klasörlerde MP3, FLAC, WAV, OGG veya M4A dosyası bulunamadı."}
         </div>
       {:else}
-        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+        <div class="-mx-2.5 space-y-0.5">
           {#each filteredLocalFiles as file (file.id)}
             {@const isPlayingLocal = activeLocalFile?.id === file.id}
             <button
@@ -787,17 +803,17 @@
   {#if activeFilter === "recent"}
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
           Son Çalınan Parçalar ({filteredRecent.length})
         </h2>
       </div>
 
       {#if filteredRecent.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
           {normalizedQuery ? "Aramanla eşleşen son çalınan parça yok." : "Henüz çalınan parça kaydı yok."}
         </div>
       {:else}
-        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+        <div class="-mx-2.5 space-y-0.5">
           {#each filteredRecent as entry (entry.track.id + ":" + entry.playedAt)}
             {@const active = spotifyStore.playback?.track?.uri === entry.track.uri}
             <button
@@ -842,34 +858,34 @@
   {#if activeFilter === "all" || activeFilter === "artists"}
     <section>
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
           Takip Edilen Sanatçılar ({filteredArtists.length})
         </h2>
       </div>
 
       {#if loadingArtists && filteredArtists.length === 0}
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each [1, 2, 3, 4, 5] as s (s)}
-            <div class="h-36 animate-pulse rounded-2xl bg-white/[0.03]"></div>
+            <div class="aspect-square animate-pulse bg-white/[0.04] rounded-full"></div>
           {/each}
         </div>
       {:else if filteredArtists.length === 0}
-        <div class="rounded-2xl bg-white/[0.025] px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
           {normalizedQuery ? "Aramanla eşleşen sanatçı bulunamadı." : "Takip edilen sanatçı bulunamadı."}
         </div>
       {:else}
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredArtists as artist (artist.id)}
             <button
               type="button"
               onclick={() =>
                 tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
-              class="group flex flex-col items-center rounded-2xl bg-[#16181d] px-3 py-3.5 text-center ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+              class="spox-cover-card group flex min-w-0 flex-col items-center text-center"
             >
-              <div class="h-16 w-16 overflow-hidden rounded-full bg-white/[0.05] ring-2 ring-white/[0.07] transition-transform duration-200 group-hover:scale-[1.05]">
+              <div class="aspect-square w-full max-w-36 overflow-hidden rounded-full bg-white/[0.05]">
                 {#if artist.imageUrl}
                   <img
-                    src={cachedCoverUrl(artist.imageUrl, 68)}
+                    src={cachedCoverUrl(artist.imageUrl, 144)}
                     alt={artist.name}
                     loading="lazy"
                     decoding="async"
@@ -884,7 +900,7 @@
               <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">
                 {artist.name}
               </div>
-              <span class="mt-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+              <span class="mt-0.5 text-[11px] text-[#7d828e]">
                 Sanatçı
               </span>
             </button>

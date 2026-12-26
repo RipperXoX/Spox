@@ -8,27 +8,20 @@
     removeQueueTrack,
     type TrackItem,
   } from "../ipc/commands";
+  import { errorMessage } from "../errorMessage";
   import { spotifyStore } from "../stores/spotify.svelte";
-  import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
 
   let loading = $state(false);
-  let remoteQueue = $state<TrackItem[]>([]);
+  let remoteQueue = $state.raw<TrackItem[]>([]);
+  /// How many songs at the top the user added.
+  let queued = $state(0);
   let queueReqSeq = 0;
-
-  const fallbackContextUri = $derived.by(() => {
-    if (spotifyStore.lastContextUri) return spotifyStore.lastContextUri;
-    const activeTab = tabsStore.activeTab;
-    if (activeTab?.kind === "playlist" && activeTab.playlistUri) {
-      return activeTab.playlistUri;
-    }
-    if (activeTab?.kind === "liked" && spotifyStore.user?.id) {
-      return `spotify:user:${spotifyStore.user.id}:collection`;
-    }
-    return undefined;
-  });
+  const MAX_SHOWN = 20;
+  /// Starting a song changes both the song and the queue. One look is enough for both.
+  const SETTLE_MS = 300;
 
   const ecoQueueLimited = $derived(appState.ecoMode && appState.ecoLimitQueue5);
   const ecoHideCovers = $derived(appState.ecoMode && appState.ecoHideRowCovers);
@@ -36,10 +29,10 @@
   // If Spotify Web API queue is rate-limited or lags behind librespot, gracefully derive upcoming
   // tracks from the active playback context (playlist / liked songs) even when viewing Lyrics!
   const fullQueue = $derived.by(() => {
-    if (spotifyStore.audioEngineMode !== "native" && spotifyStore.officialQueue.length > 0) {
-      return spotifyStore.officialQueue;
-    }
     if (remoteQueue.length > 0) return remoteQueue;
+    if (spotifyStore.audioEngineMode !== "native" && spotifyStore.officialQueue.length > 0) {
+      return spotifyStore.officialQueue.slice(0, MAX_SHOWN);
+    }
     const currentUri = spotifyStore.playback?.track?.uri;
     const ctx = spotifyStore.lastContextUri;
     let pool: TrackItem[] = [];
@@ -51,35 +44,27 @@
       pool = spotifyStore.likedTracks;
     }
 
-    if (pool.length === 0) {
-      const activeTab = tabsStore.activeTab;
-      pool =
-        activeTab?.kind === "playlist" && activeTab.playlistId
-          ? (spotifyStore.playlistTracks[activeTab.playlistId] ?? [])
-          : activeTab?.kind === "liked"
-            ? spotifyStore.likedTracks
-            : [];
-    }
-
-    if (!currentUri) return [];
+    if (!currentUri || spotifyStore.shuffle) return [];
     const idx = pool.findIndex((t) => t.uri === currentUri);
-    return idx >= 0 ? pool.slice(idx + 1, idx + 25) : [];
+    return idx >= 0 ? pool.slice(idx + 1, idx + 1 + MAX_SHOWN) : [];
   });
 
   const displayQueue = $derived(ecoQueueLimited ? fullQueue.slice(0, 5) : fullQueue);
 
-  async function refresh() {
+  async function refresh(byHand = false) {
     if (!spotifyStore.isAuthenticated) return;
     const seq = ++queueReqSeq;
-    loading = true;
+    loading = byHand;
     try {
-      const res = await getQueue();
+      const res = await getQueue(spotifyStore.playback?.track?.uri ?? null);
       if (seq === queueReqSeq) {
         remoteQueue = res.queue;
+        queued = res.queued;
       }
     } catch {
       if (seq === queueReqSeq) {
         remoteQueue = [];
+        queued = 0;
       }
     } finally {
       if (seq === queueReqSeq) {
@@ -88,47 +73,69 @@
     }
   }
 
-  async function handleMove(fromIdx: number, toIdx: number) {
-    if (toIdx < 0 || toIdx >= remoteQueue.length || fromIdx === toIdx) return;
-    const next = [...remoteQueue];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved);
+  /// Shows the change at once and then what the device really made of it.
+  async function changeQueue(next: TrackItem[], nextQueued: number, send: () => Promise<void>) {
+    queueReqSeq += 1;
     remoteQueue = next;
-    await moveQueueTrack(fromIdx, toIdx);
-  }
-
-  async function handleRemove(idx: number) {
-    const prev = remoteQueue;
-    remoteQueue = remoteQueue.filter((_, i) => i !== idx);
+    queued = nextQueued;
     try {
-      await removeQueueTrack(idx);
-    } catch {
-      remoteQueue = prev;
+      await send();
+    } catch (err) {
+      spotifyStore.showToast(`Sıra değiştirilemedi: ${errorMessage(err)}`);
     }
+    await refresh();
   }
 
-  async function handleClear() {
-    const prev = remoteQueue;
-    remoteQueue = [];
-    try {
-      await clearQueue();
-      spotifyStore.showToast("Sıra temizlendi");
-    } catch {
-      remoteQueue = prev;
-    }
+  function handleMove(from: number, to: number) {
+    if (to < 0 || to >= remoteQueue.length || from === to) return;
+    const next = [...remoteQueue];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    void changeQueue(next, queued, () => moveQueueTrack(moved.uri, from, to));
   }
 
-  // Runs on mount and auto-refreshes when active track changes or user enqueues a track.
+  function handleRemove(idx: number) {
+    const track = remoteQueue[idx];
+    void changeQueue(
+      remoteQueue.filter((_, i) => i !== idx),
+      idx < queued ? queued - 1 : queued,
+      () => removeQueueTrack(track.uri, idx)
+    );
+  }
+
+  function handleClear() {
+    void changeQueue(remoteQueue.slice(queued), 0, clearQueue);
+  }
+
+  /// Plays a song and goes on with the list it is in. A song from elsewhere plays by itself.
+  function play(track: TrackItem, idx: number) {
+    const ctx = spotifyStore.lastContextUri ?? undefined;
+    const id = ctx?.split(":").pop() ?? "";
+    const inContext =
+      idx >= queued &&
+      (track.albumUri === ctx ||
+        (ctx?.includes(":collection")
+          ? spotifyStore.isTrackLiked(track.id)
+          : spotifyStore.playlistTracks[id]?.some((t) => t.uri === track.uri)));
+    void spotifyStore.playTrack(track, inContext ? ctx : undefined);
+  }
+
+  // The playback is read every few seconds. Only another song may ask for the queue again.
+  const playingUri = $derived(spotifyStore.playback?.track?.uri ?? null);
+
   $effect(() => {
-    const _trackUri = spotifyStore.playback?.track?.uri ?? null;
-    const _ver = spotifyStore.queueVersion;
-    void _trackUri;
-    void _ver;
+    void spotifyStore.queueVersion;
+    const uri = playingUri;
+    if (!spotifyStore.isAuthenticated) return;
     untrack(() => {
-      if (spotifyStore.isAuthenticated) {
-        void refresh();
+      // The first song of the queue has started, so it leaves the list at once.
+      if (uri && remoteQueue[0]?.uri === uri) {
+        remoteQueue = remoteQueue.slice(1);
+        queued = Math.max(0, queued - 1);
       }
     });
+    const timer = setTimeout(() => void refresh(), SETTLE_MS);
+    return () => clearTimeout(timer);
   });
 </script>
 
@@ -165,18 +172,19 @@
       {/if}
     </div>
     <div class="flex items-center gap-2">
-      {#if remoteQueue.length > 0}
+      {#if queued > 0}
         <button
           type="button"
-          onclick={() => void handleClear()}
+          onclick={handleClear}
           class="text-[11px] text-[#7c818d] hover:text-red-300"
+          title="Sıraya eklediğin şarkıları çıkar"
         >
           Temizle
         </button>
       {/if}
       <button
         type="button"
-        onclick={refresh}
+        onclick={() => void refresh(true)}
         disabled={loading}
         class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
       >
@@ -192,13 +200,17 @@
   {:else}
     <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto">
       {#each displayQueue as track, idx (track.id + ":" + idx)}
+        {#if queued > 0 && (idx === 0 || idx === queued)}
+          <div class="px-2 pt-1.5 pb-0.5 text-[10.5px] font-medium text-[#727783]">
+            {idx === 0 ? "Senin eklediklerin" : "Listeden devam"}
+          </div>
+        {/if}
         <div
           class="group flex w-full items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.05]"
         >
           <button
             type="button"
-            onclick={() =>
-              spotifyStore.playTrack(track, remoteQueue.length === 0 ? fallbackContextUri : undefined)}
+            onclick={() => play(track, idx)}
             class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
             {#if !ecoHideCovers}
@@ -246,7 +258,7 @@
               {#if idx > 0}
                 <button
                   type="button"
-                  onclick={() => void handleMove(idx, idx - 1)}
+                  onclick={() => handleMove(idx, idx - 1)}
                   class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
                   title="Yukarı taşı"
                   aria-label="Yukarı taşı"
@@ -257,7 +269,7 @@
               {#if idx < remoteQueue.length - 1}
                 <button
                   type="button"
-                  onclick={() => void handleMove(idx, idx + 1)}
+                  onclick={() => handleMove(idx, idx + 1)}
                   class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
                   title="Aşağı taşı"
                   aria-label="Aşağı taşı"
@@ -267,7 +279,7 @@
               {/if}
               <button
                 type="button"
-                onclick={() => void handleRemove(idx)}
+                onclick={() => handleRemove(idx)}
                 class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
                 title="Sıradan kaldır"
                 aria-label="Sıradan kaldır"

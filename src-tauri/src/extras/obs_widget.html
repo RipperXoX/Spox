@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<title>Spox OBS Widget</title>
+<style>
+  :root {
+    --accent: #38d9e8;
+    --fg: #f6f8fc;
+    --sub: rgba(226, 232, 240, 0.76);
+    --line: rgba(255, 255, 255, 0.15);
+    --bg: #12141a;
+    --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --shadow: 0 8px 14px rgba(0, 0, 0, 0.34);
+    --text-shadow: none;
+    --radius: 18px;
+    --cover-radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--fg);
+  }
+  body { display: flex; align-items: flex-start; padding: 10px; }
+  body.align-center { justify-content: center; }
+  body.align-right { justify-content: flex-end; }
+
+  .widget {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 360px;
+    flex-shrink: 0;
+    padding: 11px 18px 11px 11px;
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+    transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .widget.visible { opacity: 1; transform: none; }
+  .widget.visible.paused { opacity: 0.62; }
+  .widget.visible.away { opacity: 0; transform: translateY(8px) scale(0.97); }
+  .bg {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--bg);
+    box-shadow: var(--edge);
+    overflow: hidden;
+  }
+  .glow {
+    position: absolute;
+    inset: -30px;
+    background-size: cover;
+    background-position: center;
+    filter: blur(34px) saturate(1.4);
+    opacity: 0.2;
+  }
+  .cover-wrap {
+    position: relative;
+    width: 74px;
+    height: 74px;
+    flex-shrink: 0;
+    border-radius: var(--cover-radius);
+    overflow: hidden;
+    background: var(--line);
+  }
+  .cover { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover:not([src]) { visibility: hidden; }
+  .eq {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 16px;
+    padding: 3px 5px;
+    border-radius: 6px;
+    background: rgba(12, 14, 18, 0.78);
+  }
+  .eq span {
+    width: 2.5px;
+    height: 3px;
+    border-radius: 99px;
+    background: var(--accent);
+    animation: bounce 0.9s ease-in-out infinite alternate;
+  }
+  .eq span:nth-child(2) { animation-delay: -0.6s; }
+  .eq span:nth-child(3) { animation-delay: -0.3s; }
+  .paused .eq span { animation-play-state: paused; }
+  @keyframes bounce { to { height: 10px; } }
+
+  .meta {
+    position: relative;
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-shadow: var(--text-shadow);
+  }
+  .line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .line.long { text-overflow: clip; }
+  .line.long span { display: inline-block; animation: slide var(--time) ease-in-out infinite alternate; }
+  @keyframes slide {
+    0%, 18% { transform: none; }
+    82%, 100% { transform: translateX(var(--shift)); }
+  }
+  .title { font-size: 17.5px; line-height: 1.3; font-weight: 700; letter-spacing: -0.015em; }
+  .artist { font-size: 13.5px; line-height: 1.35; font-weight: 500; color: var(--sub); }
+  .album { font-size: 12px; line-height: 1.35; color: var(--sub); opacity: 0.8; }
+  .changed .cover, .changed .line { animation: appear 480ms ease both; }
+  @keyframes appear { from { opacity: 0; } }
+  .progress { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
+  .bar { flex: 1; height: 4.5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 99px; background: var(--accent); transition: width 320ms linear; }
+  .time { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--sub); margin-left: auto; }
+
+  /* Layouts */
+  .compact .widget { width: 310px; gap: 11px; padding: 8px 15px 8px 8px; }
+  .compact .cover-wrap { width: 50px; height: 50px; }
+  .compact .eq { right: 3px; bottom: 3px; transform: scale(0.85); transform-origin: right bottom; }
+  .compact .title { font-size: 14.5px; }
+  .compact .artist { font-size: 12px; }
+  .compact .album { font-size: 11px; }
+  .compact .meta { gap: 1px; }
+  .compact .progress { margin-top: 4px; }
+
+  .vertical .widget { width: 220px; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 12px 14px; }
+  .vertical .cover-wrap { width: 196px; height: 196px; }
+  .vertical .meta { text-align: center; flex: none; }
+
+  .vinyl .cover-wrap {
+    width: 84px;
+    height: 84px;
+    padding: 13px;
+    border-radius: 50%;
+    background: repeating-radial-gradient(circle, #17181b 0 1.5px, #25272b 1.5px 3px);
+    animation: spin 7s linear infinite;
+  }
+  .vinyl .cover { border-radius: 50%; }
+  .vinyl .cover-wrap::after {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 5px);
+    border-radius: 50%;
+    background: #17181b;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+  }
+  .vinyl .paused .cover-wrap { animation-play-state: paused; }
+  .vinyl .eq { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Themes */
+  .theme-light {
+    --bg: #ffffff;
+    --fg: #15171c;
+    --sub: rgba(21, 23, 28, 0.64);
+    --line: rgba(21, 23, 28, 0.13);
+    --edge: inset 0 0 0 1px rgba(21, 23, 28, 0.07);
+    --shadow: 0 8px 14px rgba(0, 0, 0, 0.2);
+  }
+  .theme-glass {
+    --bg: linear-gradient(135deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.1)), rgba(28, 32, 42, 0.42);
+    --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+    --sub: rgba(255, 255, 255, 0.86);
+    --line: rgba(255, 255, 255, 0.28);
+    --text-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+    --shadow: none;
+  }
+  .theme-glass .glow, .theme-light .glow, .theme-accent .glow, .theme-retro .glow { display: none; }
+  .theme-cover { --sub: rgba(255, 255, 255, 0.84); --line: rgba(255, 255, 255, 0.26); --text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+  .theme-cover .glow { opacity: 0.72; }
+  .theme-neon {
+    --bg: #08090d;
+    --edge: inset 0 0 0 1.5px var(--accent), inset 0 0 18px -4px var(--accent);
+    --shadow: 0 0 9px var(--accent);
+  }
+  .theme-neon .title { text-shadow: 0 0 9px var(--accent); }
+  .theme-neon .glow { display: none; }
+  .theme-accent {
+    --bg: var(--accent);
+    --fg: var(--on-accent);
+    --sub: var(--on-accent);
+    --line: var(--on-accent-line);
+  }
+  .theme-accent .fill { background: var(--on-accent); }
+  .theme-accent .artist { opacity: 0.82; }
+  .theme-retro {
+    --bg: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.32) 2px 3px), #10150f;
+    --fg: var(--accent);
+    --sub: var(--accent);
+    --edge: inset 0 0 0 2px var(--accent);
+    font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+  }
+  .theme-retro body { font-family: inherit; }
+  .theme-retro .title { font-size: 16px; letter-spacing: 0; }
+  .theme-retro .compact .title { font-size: 13.5px; }
+  .theme-retro .artist { opacity: 0.8; }
+  .theme-retro .cover { filter: contrast(1.1) saturate(0.7); }
+  .theme-retro .bar, .theme-retro .fill { border-radius: 0; }
+  .theme-none {
+    --sub: rgba(255, 255, 255, 0.9);
+    --line: rgba(255, 255, 255, 0.28);
+    --shadow: none;
+    --text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 2px 10px rgba(0, 0, 0, 0.8);
+  }
+  .theme-none .bg { display: none; }
+  .theme-none .widget { overflow: visible; }
+
+  .no-cover .cover-wrap, .no-eq .eq, .no-bar .bar, .no-time .time, .no-album .album { display: none; }
+  .no-bar.no-time .progress { display: none; }
+  .no-cover .widget { padding-left: 18px; }
+  .no-cover.vertical .widget { padding-left: 12px; }
+</style>
+</head>
+<body>
+  <div id="widget" class="widget">
+    <div id="bg" class="bg"><div id="glow" class="glow"></div></div>
+    <div class="cover-wrap">
+      <img id="cover" class="cover" alt="" />
+      <div class="eq"><span></span><span></span><span></span></div>
+    </div>
+    <div class="meta">
+      <div id="title" class="line title"><span></span></div>
+      <div id="artist" class="line artist"><span></span></div>
+      <div id="album" class="line album"><span></span></div>
+      <div class="progress">
+        <div class="bar"><div id="fill" class="fill"></div></div>
+        <div id="time" class="time"></div>
+      </div>
+    </div>
+  </div>
+<script>
+  // Spox shows this same page as the preview. There it gets the song and the options by message;
+  // in OBS it asks the local server for both.
+  const isPreview = window.parent !== window;
+  const el = (id) => document.getElementById(id);
+  const widget = el("widget");
+  const LAYOUTS = ["card", "compact", "vertical", "vinyl"];
+  const THEMES = ["dark", "light", "glass", "cover", "neon", "accent", "retro", "none"];
+  const CORNERS = { sharp: ["2px", "2px"], soft: ["18px", "12px"], round: ["32px", "22px"] };
+  const PARTS = ["cover", "eq", "bar", "time", "album"];
+
+  let options = null;
+  let hidePaused = false;
+  let scrollLong = true;
+  let song = {};
+  let songKey = null;
+  let syncedAt = 0;
+
+  function applyOptions(query) {
+    if (query === options) return;
+    options = query;
+    const params = new URLSearchParams(query);
+    const pick = (name, known, fallback) => (known.includes(params.get(name)) ? params.get(name) : fallback);
+    // "minimal" was a layout of its own before there were themes.
+    const minimal = params.get("style") === "minimal";
+    const layout = pick("style", LAYOUTS, "card");
+    const root = document.documentElement;
+    root.className = "theme-" + pick("theme", THEMES, minimal ? "none" : "dark");
+    const hidden = PARTS.filter((part) => params.get(part) === "0" || (part === "album" && params.get(part) !== "1"));
+    document.body.className = [
+      layout,
+      "align-" + pick("align", ["left", "center", "right"], "left"),
+      ...hidden.map((part) => "no-" + part),
+    ].join(" ");
+
+    const accent = /^[0-9a-f]{6}$/i.test(params.get("accent") || "") ? params.get("accent") : "38d9e8";
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(accent.slice(i, i + 2), 16));
+    const dark = r * 0.299 + g * 0.587 + b * 0.114 > 140;
+    root.style.setProperty("--accent", "#" + accent);
+    root.style.setProperty("--on-accent", dark ? "#111214" : "#ffffff");
+    root.style.setProperty("--on-accent-line", dark ? "rgba(17, 18, 20, 0.2)" : "rgba(255, 255, 255, 0.3)");
+    const [radius, coverRadius] = CORNERS[pick("corners", Object.keys(CORNERS), "soft")];
+    root.style.setProperty("--radius", radius);
+    root.style.setProperty("--cover-radius", coverRadius);
+    el("bg").style.opacity = Math.min(100, Math.max(20, Number(params.get("opacity")) || 100)) / 100;
+    widget.style.zoom = Math.min(200, Math.max(60, Number(params.get("size")) || 100)) / 100;
+    hidePaused = params.get("hidePaused") === "1";
+    scrollLong = params.get("scroll") !== "0";
+    fitText();
+    showState();
+    if (isPreview) {
+      // The free space around the card is part of the size OBS needs.
+      const zoom = Number(widget.style.zoom);
+      const size = {
+        width: Math.ceil(widget.offsetWidth * zoom) + 20,
+        height: Math.ceil(widget.offsetHeight * zoom) + 20,
+      };
+      window.parent.postMessage({ obsWidget: size }, "*");
+    }
+  }
+
+  function fitText() {
+    for (const id of ["title", "artist", "album"]) {
+      const line = el(id);
+      line.classList.remove("long");
+      const extra = line.scrollWidth - line.clientWidth;
+      if (!scrollLong || extra < 2) continue;
+      line.style.setProperty("--shift", -extra - 2 + "px");
+      line.style.setProperty("--time", 4 + extra / 22 + "s");
+      line.classList.add("long");
+    }
+  }
+
+  function showState() {
+    widget.classList.toggle("visible", Boolean(song.title));
+    widget.classList.toggle("paused", !song.isPlaying);
+    widget.classList.toggle("away", hidePaused && !song.isPlaying);
+  }
+
+  function applySong(next) {
+    song = next;
+    syncedAt = performance.now();
+    const key = JSON.stringify([next.title, next.artist, next.album, next.coverUrl]);
+    if (next.title && key !== songKey) {
+      songKey = key;
+      for (const id of ["title", "artist", "album"]) el(id).firstElementChild.textContent = next[id] || "";
+      const cover = /^(https:|data:image\/)/.test(next.coverUrl || "") ? next.coverUrl : null;
+      if (cover) el("cover").src = cover;
+      else el("cover").removeAttribute("src");
+      el("glow").style.backgroundImage = cover ? "url(" + JSON.stringify(cover) + ")" : "none";
+      widget.classList.remove("changed");
+      void widget.offsetWidth;
+      widget.classList.add("changed");
+      fitText();
+    }
+    showState();
+    showProgress();
+  }
+
+  function clock(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  function showProgress() {
+    if (!song.durationMs) return;
+    const passed = song.isPlaying ? performance.now() - syncedAt : 0;
+    const now = Math.min(song.durationMs, song.progressMs + passed);
+    el("fill").style.width = ((now / song.durationMs) * 100).toFixed(2) + "%";
+    el("time").textContent = clock(now) + " / " + clock(song.durationMs);
+  }
+
+  async function poll() {
+    try {
+      const answer = await fetch("/api/now-playing", { cache: "no-store" });
+      if (!answer.ok) return;
+      const next = await answer.json();
+      // A link from an older version carries its own options.
+      applyOptions(location.search.slice(1) || next.options || "");
+      applySong(next);
+    } catch (_) {
+      // Spox is closed or busy.
+    }
+  }
+
+  if (isPreview) {
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent || !event.data) return;
+      if (event.data.song) applySong(event.data.song);
+      if (typeof event.data.options === "string") applyOptions(event.data.options);
+    });
+    window.parent.postMessage({ obsWidget: { ready: true } }, "*");
+  } else {
+    applyOptions(location.search.slice(1));
+    poll();
+    setInterval(poll, 1200);
+  }
+  setInterval(showProgress, 250);
+</script>
+</body>
+</html>

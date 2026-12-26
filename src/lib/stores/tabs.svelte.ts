@@ -311,6 +311,15 @@ class TabsStore {
     }
   }
 
+  setPlaylistTabCover(playlistId: string, imageUrl: string | null) {
+    const tab = this.tabs.find((t) => t.id === `playlist:${playlistId}`);
+    if (tab) {
+      tab.imageUrl = imageUrl;
+      tab.mosaicUrls = undefined;
+      this.persist();
+    }
+  }
+
   openArtistTab(artist: { id?: string; uri: string; name: string }) {
     const cleanId = artist.id || artist.uri.split(":").pop() || artist.uri;
     const id = `artist:${cleanId}`;

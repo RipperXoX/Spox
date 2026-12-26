@@ -103,6 +103,9 @@ pub struct NotificationItem {
     pub uri: String,
     pub image_url: Option<String>,
     pub release_date: Option<String>,
+    /// The podcast an episode belongs to.
+    pub parent_uri: Option<String>,
+    pub is_new: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,13 +197,18 @@ pub struct PagedTracks {
     pub total: usize,
     pub offset: usize,
     pub has_more: bool,
+    /// Where the next page starts. Items that are not songs are left out, so this is not the
+    /// number of songs. 0 in pages that were cached by an older version.
+    #[serde(default)]
+    pub next_offset: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueState {
-    pub currently_playing: Option<TrackItem>,
     pub queue: Vec<TrackItem>,
+    /// How many of them, from the first on, the user added.
+    pub queued: usize,
 }
 
 pub struct SpotifyClient {
@@ -312,6 +320,7 @@ impl SpotifyClient {
         let raw: RawPaging<RawSavedTrack> = self.get_json(&path).await?;
         let total = raw.total;
         let has_more = raw.next.is_some();
+        let next_offset = offset as usize + raw.items.len();
         let items: Vec<TrackItem> = raw
             .items
             .into_iter()
@@ -321,6 +330,7 @@ impl SpotifyClient {
             total: total.max(offset as usize + items.len()),
             offset: offset as usize,
             has_more,
+            next_offset,
             items,
         };
 
@@ -349,6 +359,7 @@ impl SpotifyClient {
         let raw: RawPaging<RawPlaylistTrack> = self.get_json(&path).await?;
         let total = raw.total;
         let has_more = raw.next.is_some();
+        let next_offset = offset as usize + raw.items.len();
         let items: Vec<TrackItem> = raw
             .items
             .into_iter()
@@ -358,6 +369,7 @@ impl SpotifyClient {
             total: total.max(offset as usize + items.len()),
             offset: offset as usize,
             has_more,
+            next_offset,
             items,
         };
 
@@ -622,18 +634,6 @@ impl SpotifyClient {
 
         let _ = self.cache.set_cached_json(&cache_key, &episodes, 300);
         Ok(episodes)
-    }
-
-    pub async fn get_queue(&self) -> Result<QueueState, SpotifyError> {
-        let raw: RawQueueResponse = self.get_json("/me/player/queue").await?;
-        Ok(QueueState {
-            currently_playing: raw.currently_playing.map(RawTrack::into_track_item),
-            queue: raw
-                .queue
-                .into_iter()
-                .map(RawTrack::into_track_item)
-                .collect(),
-        })
     }
 
     pub async fn add_to_queue(&self, track_uri: &str) -> Result<(), SpotifyError> {
@@ -1343,10 +1343,30 @@ pub struct UserProfileView {
     pub following: Vec<ProfilePerson>,
 }
 
+impl From<PodcastEpisode> for TrackItem {
+    fn from(episode: PodcastEpisode) -> Self {
+        Self {
+            id: episode.id,
+            uri: episode.uri,
+            name: episode.name,
+            artists: vec!["Podcast".to_string()],
+            artist_uris: Vec::new(),
+            album_name: "Podcast".to_string(),
+            album_uri: None,
+            album_image_url: episode.image_url,
+            duration_ms: episode.duration_ms,
+            explicit: false,
+            added_by: None,
+            added_by_id: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FriendActivityItem {
     pub timestamp_ms: i64,
+    pub is_playing: bool,
     pub user_name: String,
     pub user_uri: String,
     pub user_image_url: Option<String>,
@@ -1359,13 +1379,6 @@ pub struct FriendActivityItem {
     pub album_uri: Option<String>,
     pub context_name: Option<String>,
     pub context_uri: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FriendActivityResponse {
-    pub items: Vec<FriendActivityItem>,
-    pub note: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1410,9 +1423,3 @@ struct RawRecentlyPlayedResponse {
     items: Vec<RawRecentlyPlayedItem>,
 }
 
-#[derive(Debug, Deserialize)]
-struct RawQueueResponse {
-    currently_playing: Option<RawTrack>,
-    #[serde(default)]
-    queue: Vec<RawTrack>,
-}

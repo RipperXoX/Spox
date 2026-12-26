@@ -1,18 +1,39 @@
-import { setUiZoom, type CoverTint } from "../ipc/commands";
+import { setUiZoom, type CoverTint, type PodcastShow } from "../ipc/commands";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
-export type ThemeMode = "dark" | "amoled" | "ocean" | "forest" | "light";
-export type RightPaneMode = "info" | "queue" | "recent";
+export type RightPaneMode = "info" | "queue" | "recent" | "friends";
 export type PlaylistSortMode = "default" | "alpha" | "tracks";
 
-export const THEME_OPTIONS: { id: ThemeMode; label: string; swatch: string }[] = [
-  { id: "dark", label: "Koyu", swatch: "#191b1f" },
-  { id: "amoled", label: "Gece", swatch: "#07080a" },
-  { id: "ocean", label: "Okyanus", swatch: "#101a28" },
-  { id: "forest", label: "Orman", swatch: "#101d18" },
-  { id: "light", label: "Açık", swatch: "#eaecf0" },
-];
+interface Theme {
+  id: string;
+  label: string;
+  light?: boolean;
+  /** Comes with the theme until the user picks a colour of their own. */
+  accent: string;
+  /** Page, side panels, main panel and what floats above them. */
+  colors: [string, string, string, string];
+}
+
+export const THEMES = [
+  { id: "dark", label: "Koyu", accent: "#38d9e8", colors: ["#111214", "#151619", "#191b1f", "#1e2026"] },
+  { id: "amoled", label: "Gece", accent: "#38d9e8", colors: ["#050608", "#0a0b0e", "#0e1014", "#16181d"] },
+  { id: "graphite", label: "Grafit", accent: "#d6d9e0", colors: ["#161616", "#1c1c1c", "#222222", "#2b2b2b"] },
+  { id: "ocean", label: "Okyanus", accent: "#5fb3ff", colors: ["#0a1019", "#0f1724", "#141e2e", "#1a263a"] },
+  { id: "nordic", label: "Kutup", accent: "#88c0d0", colors: ["#20252f", "#272d38", "#2e3440", "#394150"] },
+  { id: "forest", label: "Orman", accent: "#4cc38a", colors: ["#09110e", "#0e1915", "#13211c", "#1a2c25"] },
+  { id: "violet", label: "Mor Gece", accent: "#b69cff", colors: ["#100d1a", "#161224", "#1c172e", "#26203d"] },
+  { id: "wine", label: "Şarap", accent: "#f2788f", colors: ["#150b0f", "#1d1015", "#25151b", "#321d25"] },
+  { id: "coffee", label: "Kahve", accent: "#e0a870", colors: ["#14100d", "#1b1612", "#231c17", "#2f2620"] },
+  { id: "light", label: "Açık", light: true, accent: "#38d9e8", colors: ["#eaecf0", "#f3f4f7", "#fafbfc", "#ffffff"] },
+  { id: "cream", label: "Krem", light: true, accent: "#c0703c", colors: ["#ece5d8", "#f4eee3", "#fbf7ef", "#fffdf8"] },
+  { id: "lavender", label: "Lavanta", light: true, accent: "#7c5cd6", colors: ["#e6e2f1", "#efecf7", "#f8f6fc", "#ffffff"] },
+] as const satisfies readonly Theme[];
+export type ThemeMode = (typeof THEMES)[number]["id"];
+
+function themeOf(id: string): Theme {
+  return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
+}
 
 export const ACCENT_PRESETS: { id: string; label: string; hex: string }[] = [
   { id: "turquoise", label: "Turkuaz", hex: "#38d9e8" },
@@ -79,18 +100,15 @@ function hexToRgbTuple(hex: string): [number, number, number] {
   return [56, 217, 232];
 }
 
-function applyThemeClass(theme: ThemeMode) {
+function applyThemeClass(id: ThemeMode) {
   if (typeof document === "undefined") return;
+  const theme = themeOf(id);
   const el = document.documentElement;
-  el.classList.remove("dark", "light", "theme-amoled", "theme-ocean", "theme-forest");
-  if (theme === "light") {
-    el.classList.add("light");
-  } else {
-    el.classList.add("dark");
-    if (theme === "amoled") el.classList.add("theme-amoled");
-    else if (theme === "ocean") el.classList.add("theme-ocean");
-    else if (theme === "forest") el.classList.add("theme-forest");
-  }
+  el.classList.toggle("light", Boolean(theme.light));
+  el.classList.toggle("dark", !theme.light);
+  // The style sheet already has the colours of the plain dark theme.
+  el.classList.toggle("themed", id !== "dark");
+  theme.colors.forEach((color, i) => el.style.setProperty(`--theme-${i}`, color));
 }
 
 function applyAccentColor(hex: string) {
@@ -139,6 +157,12 @@ class AppSettingsStore {
   crossfadeSeconds = $state<number>(0);
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
+  /// Set while the window for pasted Spotify links is open.
+  linkModal = $state<{ link: string } | null>(null);
+  /// A show the podcast page opens next.
+  showToOpen = $state<PodcastShow | null>(null);
+  /// The search page starts with people.
+  searchPeopleFirst = $state(false);
   isPlaying = $state(false);
 
   constructor() {
@@ -154,14 +178,8 @@ class AppSettingsStore {
     if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
       this.playerPosition = saved.playerPosition;
     }
-    if (
-      saved.theme === "dark" ||
-      saved.theme === "amoled" ||
-      saved.theme === "ocean" ||
-      saved.theme === "forest" ||
-      saved.theme === "light"
-    ) {
-      this.theme = saved.theme;
+    if (THEMES.some((theme) => theme.id === saved.theme)) {
+      this.theme = saved.theme as ThemeMode;
     }
     if (typeof saved.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.accentColor)) {
       this.accentColor = saved.accentColor;
@@ -321,10 +339,18 @@ class AppSettingsStore {
     this.layout = on ? "zen" : this.chosenLayout;
   }
 
+  get isLight(): boolean {
+    return Boolean(themeOf(this.theme).light);
+  }
+
   setTheme(mode: ThemeMode, _origin?: { x: number; y: number }) {
     if (this.theme === mode) return;
 
     const apply = () => {
+      if (this.accentColor === themeOf(this.theme).accent) {
+        this.accentColor = themeOf(mode).accent;
+        applyAccentColor(this.accentColor);
+      }
       this.theme = mode;
       applyThemeClass(mode);
       this.persist();
@@ -350,19 +376,17 @@ class AppSettingsStore {
       setTimeout(() => el.remove(), 1100 + delayMs);
     };
 
-    const isToLight = mode === "light";
+    const next = themeOf(mode);
+    const tint = (color: string, percent: number) =>
+      `color-mix(in srgb, ${color} ${percent}%, transparent)`;
     spawnVeil(
       0,
-      isToLight
-        ? "linear-gradient(90deg, transparent 0%, rgba(56, 217, 232, 0.16) 45%, rgba(250, 251, 252, 0.38) 75%, transparent 100%)"
-        : "linear-gradient(90deg, transparent 0%, rgba(56, 217, 232, 0.14) 45%, rgba(17, 18, 20, 0.45) 75%, transparent 100%)",
+      `linear-gradient(90deg, transparent 0%, ${tint(next.accent, 15)} 45%, ${tint(next.colors[0], 42)} 75%, transparent 100%)`,
       34
     );
     spawnVeil(
       85,
-      isToLight
-        ? "linear-gradient(90deg, transparent 0%, rgba(94, 234, 212, 0.14) 50%, transparent 100%)"
-        : "linear-gradient(90deg, transparent 0%, rgba(94, 234, 212, 0.12) 50%, transparent 100%)",
+      `linear-gradient(90deg, transparent 0%, ${tint(next.accent, 13)} 50%, transparent 100%)`,
       22
     );
 
@@ -391,7 +415,7 @@ class AppSettingsStore {
   }
 
   toggleTheme(origin?: { x: number; y: number }) {
-    this.setTheme(this.theme === "dark" ? "light" : "dark", origin);
+    this.setTheme(this.isLight ? "dark" : "light", origin);
   }
 
   toggleEcoMode() {

@@ -15,9 +15,11 @@ import {
   getLocalEngineStatus,
   getPlaybackState,
   getPlaylistTracks,
+  getSleepTimer,
   getUserPlaylists,
   listenDownloadProgress,
   listenLocalPlayerEvents,
+  listenSleepTimer,
   loginSpotify,
   logoutSpotify,
   nextTrack,
@@ -25,13 +27,17 @@ import {
   playOnDevice,
   playSpotify,
   previousTrack,
+  removePlaylistCover,
   removeSavedTrack,
   removeTrackFromPlaylist,
+  resolveSpotifyLink,
   saveTrack,
+  searchProfiles,
   searchSpotify,
   seekLocal,
   setRepeat,
   setShuffle,
+  setSleepTimer,
   fadeVolume,
   setVolume,
   startLocalEngine,
@@ -42,12 +48,15 @@ import {
   movePlaylistTrack,
   setPlaylistCollaborative,
   updatePlaylistDetails,
+  uploadPlaylistCover,
   type AuthStatus,
   type CacheStats,
   type DownloadProgressPayload,
+  type LinkTarget,
   type LocalEngineStatus,
   type PlaybackState,
   type PlaylistSummary,
+  type ProfilePerson,
   type RepeatMode,
   type SearchResults,
   type SpotifyDevice,
@@ -56,12 +65,16 @@ import {
   getSoloistStatus,
   type SoloistStatus,
 } from "../ipc/commands";
+import { notificationsStore } from "./notifications.svelte";
 import { appState } from "./app.svelte";
 import { tabsStore } from "./tabs.svelte";
 import type { OfficialPlayer } from "../audio/officialPlayer";
 import { soloistEngine } from "../audio/soloist";
 import { webSdkEngine } from "../audio/webSdk";
 import { WEB_SDK_SUPPORTED } from "../platform";
+import { rememberEpisode } from "../episodeProgress";
+import { errorMessage } from "../errorMessage";
+import { hasSpotifyLink } from "../spotifyLink";
 
 /// The local engine, or one of Spotify's own players: the DRM player and Soloist.
 export type AudioEngineMode = "native" | "web-sdk" | "soloist";
@@ -75,6 +88,8 @@ function loadAudioEngineMode(): AudioEngineMode {
 
 /// A paused DRM player is closed after this long, to give its memory back.
 const DRM_IDLE_MS = 5 * 60_000;
+/// A song that was just requested is not known to Spotify's servers yet.
+const PLAY_SETTLE_MS = 6_000;
 /// How long a lost DRM player gets to come back by itself.
 const DRM_LOST_GRACE_MS = 10_000;
 const OFFICIAL_RETRY_DELAYS_MS = [0, 5_000, 15_000, 60_000];
@@ -133,8 +148,19 @@ function safeSaveJson(key: string, value: unknown) {
   }
 }
 
+const PLAYLIST_PAGE = 50;
+const MAX_PLAYLISTS = 1000;
+
+/// A button inside the short message at the bottom.
+interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 interface PlaylistPageMeta {
   total: number;
+  /// Where the next page starts in Spotify's list, which also has items that are not shown.
+  nextOffset: number;
   hasMore: boolean;
   loadingMore: boolean;
 }
@@ -163,6 +189,8 @@ class SpotifyStore {
   likedLoadingMore = $state(false);
   likedLoaded = $state(false);
   likedLoadedWithEngine = $state(false);
+  likedError = $state<string | null>(null);
+  private likedNextOffset = 0;
   likedIds = $state<Record<string, boolean>>({});
   downloadedIds = $state<Record<string, boolean>>({});
   downloadingIds = $state<Record<string, boolean>>({});
@@ -180,8 +208,20 @@ class SpotifyStore {
   playlistTracks = $state<Record<string, TrackItem[]>>({});
   playlistMeta = $state<Record<string, PlaylistPageMeta>>({});
   playlistLoadedWithEngine = $state<Record<string, boolean>>({});
+  /// Playlists whose songs could not be loaded.
+  playlistErrors = $state<Record<string, string>>({});
+  /// Goes up when every loaded list was thrown away, so that open pages load again.
+  listsVersion = $state(0);
+  /// Changes to a playlist go out one after the other. Each one builds on the one before.
+  private listEdits: Promise<unknown> = Promise.resolve();
 
   searchQuery = $state("");
+  /// What a link typed into the search points to.
+  searchLink = $state<LinkTarget | null>(null);
+  people = $state<ProfilePerson[]>([]);
+  searchingPeople = $state(false);
+  peopleError = $state<string | null>(null);
+  private peopleSeq = 0;
   searchResults = $state<SearchResults>({ tracks: [], playlists: [], artists: [], albums: [], profiles: [] });
   devices = $state<SpotifyDevice[]>([]);
   playback = $state<PlaybackState | null>(null);
@@ -209,56 +249,57 @@ class SpotifyStore {
   searching = $state(false);
   errorMessage = $state<string | null>(null);
   toastMessage = $state<string | null>(null);
+  toastAction = $state<ToastAction | null>(null);
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private unlistenLocal: (() => void) | null = null;
   private searchSeq = 0;
-  private sessionEpoch = 0;
+  /// Goes up when someone signs in or out. What pages keep of an older session is not shown.
+  sessionEpoch = 0;
   private pendingLikes = new Set<string>();
   private seekGuardUntil = 0;
   private volumeGuardUntil = 0;
   private volumeSeq = 0;
-  private sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+  /// Goes up whenever a volume is chosen, unlike one that only passes by.
+  volumePicks = 0;
+  private playRequestedAt = -Infinity;
   private sleepTickHandle: ReturnType<typeof setInterval> | null = null;
+  private unlistenSleep: (() => void) | null = null;
   sleepTimerEndsAt = $state<number | null>(null);
   sleepTimerRemainingMin = $state<number>(0);
 
-  setSleepTimer(minutes: number | null) {
-    if (this.sleepTimerHandle) {
-      clearTimeout(this.sleepTimerHandle);
-      this.sleepTimerHandle = null;
+  /// Rust runs the timer: this page is gone once Spox is closed to the tray.
+  async setSleepTimer(minutes: number | null) {
+    try {
+      this.showSleepTimer(await setSleepTimer(minutes ?? 0));
+      this.showToast(minutes ? `Uyku zamanlayıcısı: ${minutes} dk` : "Uyku zamanlayıcısı kapatıldı");
+    } catch (err) {
+      this.errorMessage = String(err);
     }
-    if (this.sleepTickHandle) {
-      clearInterval(this.sleepTickHandle);
-      this.sleepTickHandle = null;
-    }
-    if (!minutes || minutes <= 0) {
-      this.sleepTimerEndsAt = null;
-      this.sleepTimerRemainingMin = 0;
-      this.showToast("Uyku zamanlayıcısı kapatıldı");
-      return;
-    }
-    const ms = minutes * 60_000;
-    this.sleepTimerEndsAt = Date.now() + ms;
-    this.sleepTimerRemainingMin = minutes;
-    this.showToast(`Uyku zamanlayıcısı: ${minutes} dk`);
-    this.sleepTickHandle = setInterval(() => {
-      if (!this.sleepTimerEndsAt) return;
-      const left = Math.max(0, Math.ceil((this.sleepTimerEndsAt - Date.now()) / 60_000));
-      this.sleepTimerRemainingMin = left;
-    }, 30_000);
-    this.sleepTimerHandle = setTimeout(() => {
-      this.sleepTimerEndsAt = null;
-      this.sleepTimerRemainingMin = 0;
-      if (this.sleepTickHandle) {
-        clearInterval(this.sleepTickHandle);
-        this.sleepTickHandle = null;
-      }
-      this.sleepTimerHandle = null;
-      void this.pauseExplicit();
-      this.showToast("Uyku zamanlayıcısı doldu — oynatma duraklatıldı");
-    }, ms);
   }
+
+  private showSleepTimer(endsAt: number | null) {
+    if (this.sleepTickHandle) clearInterval(this.sleepTickHandle);
+    this.sleepTickHandle = null;
+    this.sleepTimerEndsAt = endsAt;
+    this.sleepTimerRemainingMin = 0;
+    if (!endsAt) return;
+    const tick = () => {
+      this.sleepTimerRemainingMin = Math.max(0, Math.ceil((endsAt - Date.now()) / 60_000));
+    };
+    tick();
+    this.sleepTickHandle = setInterval(tick, 15_000);
+  }
+
+  private async followSleepTimer() {
+    this.unlistenSleep ??= await listenSleepTimer(() => {
+      this.showSleepTimer(null);
+      if (this.playback?.isPlaying) void this.pauseExplicit();
+      this.showToast("Uyku zamanlayıcısı doldu — oynatma duraklatıldı");
+    });
+    this.showSleepTimer(await getSleepTimer());
+  }
+
   private lastPlayIntent: { trackUri?: string; contextUri?: string; shuffled?: boolean } | null = null;
   private autoFallbackInFlight = false;
 
@@ -304,6 +345,16 @@ class SpotifyStore {
     return this.officialPlayer;
   }
 
+  /// The device that plays when it is not this computer.
+  private get remoteDeviceId(): string | null {
+    const id = this.playback?.device?.id;
+    return id && id !== "local-spox" && !this.isOfficialDevice(id) ? id : null;
+  }
+
+  get playsHere(): boolean {
+    return this.remoteDeviceId === null;
+  }
+
   /// Unloads the official player completely.
   private stopOfficial() {
     if (this.officialIdleTimer) clearTimeout(this.officialIdleTimer);
@@ -337,6 +388,34 @@ class SpotifyStore {
       device: {
         id: OFFICIAL_PLACEHOLDER_ID,
         name: this.officialPlayer?.name ?? "Spox",
+        deviceType: "Computer",
+        isActive: false,
+        volumePercent: this.muted ? 0 : this.lastVolume,
+      },
+    };
+  }
+
+  /// Keeps the song on screen, paused, once no device holds it. Play starts it again on this
+  /// computer. Unlike `parkSong` this works for every engine.
+  private keepSongForLater() {
+    const pb = this.playback;
+    if (!pb?.track) {
+      this.playback = null;
+      return;
+    }
+    if (this.officialPlayer) {
+      this.parkSong(this.officialPlayer.positionMs ?? pb.progressMs);
+      return;
+    }
+    // The mini player does not know the list, which must not be lost.
+    if (!this.isMiniWindow) this.persistLastPlayback(pb.track, pb.progressMs, true);
+    this.restoredFromDisk = true;
+    this.playback = {
+      ...pb,
+      isPlaying: false,
+      device: {
+        id: "local-spox",
+        name: this.localEngine?.deviceName ?? "Spox",
         deviceType: "Computer",
         isActive: false,
         volumePercent: this.muted ? 0 : this.lastVolume,
@@ -398,9 +477,17 @@ class SpotifyStore {
     }
   }
 
-  /// Next and previous need the song loaded first when the official player was unloaded.
+  /// Next and previous need the song loaded first when the engine does not hold it any more.
   /// Returns false when it could not start.
-  private async wakeOfficial(): Promise<boolean> {
+  private async wakePlayer(): Promise<boolean> {
+    if (this.audioEngineMode === "native") {
+      if (!(await this.resumeRestoredTrack())) return true;
+      const deadline = performance.now() + 5_000;
+      while (!this.localEngine?.isPlaying && performance.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return Boolean(this.localEngine?.isPlaying);
+    }
     if (
       !this.officialPlayer ||
       this.officialReady ||
@@ -491,7 +578,7 @@ class SpotifyStore {
       return player.deviceId;
     }
     if (player === webSdkEngine && !WEB_SDK_SUPPORTED) {
-      this.officialError = "Uyumlu (Resmi DRM) mod macOS'ta çalışmaz.";
+      this.officialError = "Uyumlu motor macOS'ta çalışmaz.";
       return null;
     }
     this.officialBusy = true;
@@ -553,12 +640,29 @@ class SpotifyStore {
     return Boolean(this.authStatus?.authenticated);
   }
 
-  showToast(message: string) {
+  showToast(message: string, action: ToastAction | null = null) {
     this.toastMessage = message;
+    this.toastAction = action;
     if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => {
-      this.toastMessage = null;
-    }, 2200);
+    this.toastTimer = setTimeout(() => this.hideToast(), action ? 7000 : 2200);
+  }
+
+  hideToast() {
+    this.toastMessage = null;
+    this.toastAction = null;
+  }
+
+  /// Playlists the user may add songs to.
+  get editablePlaylists(): PlaylistSummary[] {
+    const user = this.user;
+    if (!user) return [];
+    return this.playlists.filter(
+      (p) =>
+        p.collaborative ||
+        !p.ownerName ||
+        p.ownerName === user.id ||
+        p.ownerName === user.displayName
+    );
   }
 
   isTrackLiked(trackId: string): boolean {
@@ -692,6 +796,7 @@ class SpotifyStore {
       savedAt: now,
     };
     safeSaveJson(LAST_PLAYBACK_KEY, payload);
+    rememberEpisode(track.uri, payload.progressMs, track.durationMs);
   }
 
   recordTrackActivity(track: TrackItem, contextUri?: string | null, progressMs = 0) {
@@ -747,6 +852,7 @@ class SpotifyStore {
     this.downloadingLists = { ...this.downloadingLists, [listId]: true };
     try {
       if (playlistInfo) tracks = await this.loadWholePlaylist(playlistInfo.id, tracks);
+      tracks = dedupeTracks([], tracks);
       if (tracks.length === 0) {
         this.showToast("İndirilecek parça yok");
         return;
@@ -800,9 +906,15 @@ class SpotifyStore {
   /// A playlist page holds only the songs loaded so far.
   private async loadWholePlaylist(playlistId: string, tracks: TrackItem[]): Promise<TrackItem[]> {
     while (this.playlistMeta[playlistId]?.hasMore) {
-      const before = this.playlistTracks[playlistId]?.length ?? 0;
+      const before = this.playlistMeta[playlistId].nextOffset;
+      if (this.playlistMeta[playlistId].loadingMore) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        continue;
+      }
       await this.loadMorePlaylistTracks(playlistId);
-      if ((this.playlistTracks[playlistId]?.length ?? 0) <= before) break;
+      if ((this.playlistMeta[playlistId]?.nextOffset ?? 0) <= before) {
+        throw new Error("Listenin tamamı yüklenemedi. Yeniden dene.");
+      }
     }
     return this.playlistTracks[playlistId] ?? tracks;
   }
@@ -924,8 +1036,9 @@ class SpotifyStore {
         payload.eventType === "playback_stopped" ||
         payload.eventType === "engine_stopped"
       ) {
+        // Spotify also stops the engine after a long pause. The song stays, and play loads it again.
         if (this.playback?.device?.id === "local-spox" && !this.restoredFromDisk) {
-          this.playback = null;
+          this.keepSongForLater();
         }
       } else if (this.playback?.device?.id === "local-spox") {
         this.playback.isPlaying = payload.status.isPlaying;
@@ -946,10 +1059,10 @@ class SpotifyStore {
   private async explainBlockedOnMac() {
     await this.refreshSoloist();
     const advice = !this.soloist?.supported
-      ? "Uyumlu (Resmi DRM) mod macOS'ta, Soloist da Intel Mac'lerde çalışmadığı için parça çalınamıyor."
+      ? "Uyumlu motor macOS'ta, Soloist da Intel Mac'lerde çalışmadığı için parça çalınamıyor."
       : this.soloist.installed
-        ? "Ayarlar'dan ses motoru olarak Soloist'i seçersen çalar."
-        : "Ayarlar'dan Soloist'i kurarsan müziği onunla çalabilirsin.";
+        ? "Ayarlar > Gelişmiş'ten ses motoru olarak Soloist'i seçersen çalar."
+        : "Ayarlar > Gelişmiş'ten Soloist'i kurarsan müziği onunla çalabilirsin.";
     this.errorMessage = `Spotify bu hesapta yerel motora ses anahtarı vermedi. ${advice}`;
   }
 
@@ -971,7 +1084,7 @@ class SpotifyStore {
       return;
     }
     this.parkSong(this.playback.progressMs);
-    this.errorMessage = "Soloist şarkıyı başlatamadı. Yeniden dene veya Ayarlar'dan başka bir ses motoru seç.";
+    this.errorMessage = "Soloist şarkıyı başlatamadı. Yeniden dene veya Ayarlar > Gelişmiş'ten başka bir ses motoru seç.";
   }
 
   /// Installing a new version ended the old one.
@@ -987,8 +1100,8 @@ class SpotifyStore {
     if (typeof days === "number" && days <= SOLOIST_WARN_DAYS) {
       this.showToast(
         this.soloistExpired
-          ? "Soloist'in süresi doldu. Ayarlar'dan yenisini kur."
-          : `Soloist'in süresi ${days} gün sonra doluyor. Ayarlar'dan yenisini kur.`
+          ? "Soloist'in süresi doldu. Ayarlar > Gelişmiş'ten yenisini kur."
+          : `Soloist'in süresi ${days} gün sonra doluyor. Ayarlar > Gelişmiş'ten yenisini kur.`
       );
     }
     await this.ensureOfficialReady();
@@ -997,7 +1110,7 @@ class SpotifyStore {
   /// Plays through Spotify's own DRM player until the app restarts.
   private async fallBackToWebSdk(trackUri: string | null) {
     this.autoFallbackInFlight = true;
-    this.showToast("Uyumlu Ses Motoru (Resmi DRM) bu oturum için etkinleştiriliyor...");
+    this.showToast("Uyumlu motora geçiliyor...");
     try {
       if (this.playback) this.playback = { ...this.playback, isPlaying: false };
       await this.setAudioEngineMode("web-sdk", { remember: false });
@@ -1039,6 +1152,7 @@ class SpotifyStore {
       this.repeatMode = engine.repeatMode;
 
       await this.ensureLocalPlayerListener();
+      void this.followSleepTimer().catch(() => {});
 
       if (status.authenticated) {
         const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
@@ -1125,6 +1239,9 @@ class SpotifyStore {
     try {
       const user = await loginSpotify(clientId);
       this.sessionEpoch += 1;
+      const before = safeLoadJson<SpotifyUser | null>(CACHED_USER_KEY, null);
+      // "me" stands for an account whose name could not be asked for.
+      if (before && before.id !== user.id && user.id !== "me") this.forgetAccount();
       this.user = user;
       this.playlists = [];
       this.likedTracks = [];
@@ -1146,6 +1263,21 @@ class SpotifyStore {
     }
   }
 
+  /// What was kept of one account must not show up in another. Downloads stay.
+  private forgetAccount() {
+    for (const key of [CACHED_USER_KEY, CACHED_PLAYLISTS_KEY, LAST_PLAYBACK_KEY, RECENT_TRACKS_KEY]) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // ignore
+      }
+    }
+    this.recentTracks = [];
+    this.lastRecordedTrackUri = null;
+    this.lastContextUri = null;
+    this.playback = null;
+  }
+
   async logout() {
     this.errorMessage = null;
     this.sessionEpoch += 1;
@@ -1157,6 +1289,13 @@ class SpotifyStore {
     this.lastPlayIntent = null;
     try {
       await logoutSpotify();
+      this.restoredFromDisk = false;
+      this.people = [];
+      this.searchLink = null;
+      this.playlistErrors = {};
+      this.likedError = null;
+      this.showSleepTimer(null);
+      notificationsStore.reset();
       this.user = null;
       this.playlists = [];
       this.likedTracks = [];
@@ -1209,7 +1348,7 @@ class SpotifyStore {
     }
 
     try {
-      const playlists = await getUserPlaylists(100, 0, forceRefresh);
+      const playlists = await this.loadAllPlaylists(forceRefresh, epoch);
       if (epoch !== this.sessionEpoch) return;
       this.playlists = playlists;
       if (playlists.length > 0) {
@@ -1275,15 +1414,43 @@ class SpotifyStore {
       .catch(() => {});
   }
 
+  /// Spotify gives the playlists in pages. They show up as they come.
+  private async loadAllPlaylists(forceRefresh: boolean, epoch: number): Promise<PlaylistSummary[]> {
+    const all: PlaylistSummary[] = [];
+    const seen = new Set<string>();
+    for (let offset = 0; offset < MAX_PLAYLISTS; offset += PLAYLIST_PAGE) {
+      let page: PlaylistSummary[];
+      try {
+        page = await getUserPlaylists(PLAYLIST_PAGE, offset, forceRefresh);
+      } catch (err) {
+        if (offset === 0) throw err;
+        // Better the longer list from before than one that ends in the middle.
+        return this.playlists.length > all.length ? this.playlists : all;
+      }
+      if (epoch !== this.sessionEpoch || page.length === 0) break;
+      all.push(...page.filter((p) => !seen.has(p.id) && seen.add(p.id)));
+      if (all.length > this.playlists.length) this.playlists = [...all];
+    }
+    return all;
+  }
+
+  /// Tries the lists again that failed, for example without a connection.
+  retryFailedLists() {
+    for (const id of Object.keys(this.playlistErrors)) void this.loadPlaylistTracks(id);
+    if (this.likedError) void this.loadLikedTracks(true);
+  }
+
   async loadLikedTracks(forceRefresh = false) {
     if (this.likedLoadingMore) return;
     if (!forceRefresh && this.likedLoaded) return;
     const epoch = this.sessionEpoch;
     const withEngine = Boolean(this.localEngine?.running);
     this.likedLoadingMore = true;
+    this.likedError = null;
     try {
       const page = await getLikedTracks(100, 0, forceRefresh);
       if (epoch !== this.sessionEpoch) return;
+      this.likedNextOffset = page.nextOffset || page.items.length;
       this.likedTracks = page.items;
       this.likedTotal = page.total;
       this.likedHasMore = page.hasMore;
@@ -1310,9 +1477,9 @@ class SpotifyStore {
       }
     } catch (err) {
       if (epoch !== this.sessionEpoch) return;
-      this.likedLoaded = true;
-      this.likedLoadedWithEngine = withEngine;
-      this.errorMessage = String(err);
+      // Not marked as loaded, so opening the page tries again.
+      if (this.likedLoaded) this.errorMessage = String(err);
+      else this.likedError = errorMessage(err);
     } finally {
       if (epoch === this.sessionEpoch) {
         this.likedLoadingMore = false;
@@ -1325,13 +1492,14 @@ class SpotifyStore {
     const epoch = this.sessionEpoch;
     this.likedLoadingMore = true;
     try {
-      const offset = this.likedTracks.length;
+      const offset = this.likedNextOffset;
       const page = await getLikedTracks(100, offset, false);
       if (epoch !== this.sessionEpoch) return;
+      this.likedNextOffset = page.nextOffset || offset + page.items.length;
       const merged = dedupeTracks(this.likedTracks, page.items);
       this.likedTracks = merged;
       this.likedTotal = Math.max(page.total, merged.length);
-      this.likedHasMore = page.hasMore && page.items.length > 0;
+      this.likedHasMore = page.hasMore && this.likedNextOffset > offset;
       const updated = { ...this.likedIds };
       for (const t of page.items) updated[t.id] = true;
       this.likedIds = updated;
@@ -1354,10 +1522,12 @@ class SpotifyStore {
       ...this.playlistMeta,
       [playlistId]: {
         total: prevMeta?.total ?? 0,
+        nextOffset: prevMeta?.nextOffset ?? 0,
         hasMore: prevMeta?.hasMore ?? false,
         loadingMore: true,
       },
     };
+    this.clearPlaylistError(playlistId);
     try {
       const page = await getPlaylistTracks(playlistId, 100, 0, forceRefresh);
       if (epoch !== this.sessionEpoch) return;
@@ -1392,6 +1562,7 @@ class SpotifyStore {
         ...this.playlistMeta,
         [playlistId]: {
           total: page.total,
+          nextOffset: page.nextOffset || page.items.length,
           hasMore: page.hasMore,
           loadingMore: false,
         },
@@ -1419,22 +1590,26 @@ class SpotifyStore {
           ...this.playlistMeta,
           [playlistId]: {
             total: offlineTracks.length,
+            nextOffset: offlineTracks.length,
             hasMore: false,
             loadingMore: false,
           },
         };
       } else {
+        // An empty list here would claim that the playlist has no songs.
         if (!this.playlistTracks[playlistId]) {
-          this.playlistTracks = { ...this.playlistTracks, [playlistId]: [] };
-        }
-        const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
-        if (!isOfflineNow) {
+          this.playlistErrors = {
+            ...this.playlistErrors,
+            [playlistId]: navigator.onLine ? errorMessage(err) : "İnternet bağlantısı yok.",
+          };
+        } else if (navigator.onLine) {
           this.errorMessage = String(err);
         }
         this.playlistMeta = {
           ...this.playlistMeta,
           [playlistId]: {
             total: prevMeta?.total ?? 0,
+            nextOffset: prevMeta?.nextOffset ?? 0,
             hasMore: prevMeta?.hasMore ?? false,
             loadingMore: false,
           },
@@ -1442,6 +1617,13 @@ class SpotifyStore {
       }
       this.playlistLoadedWithEngine = { ...this.playlistLoadedWithEngine, [playlistId]: withEngine };
     }
+  }
+
+  private clearPlaylistError(playlistId: string) {
+    if (!(playlistId in this.playlistErrors)) return;
+    const next = { ...this.playlistErrors };
+    delete next[playlistId];
+    this.playlistErrors = next;
   }
 
   async loadMorePlaylistTracks(playlistId: string) {
@@ -1454,15 +1636,18 @@ class SpotifyStore {
     };
     try {
       const existing = this.playlistTracks[playlistId] ?? [];
-      const page = await getPlaylistTracks(playlistId, 100, existing.length, false);
+      const page = await getPlaylistTracks(playlistId, 100, meta.nextOffset, false);
       if (epoch !== this.sessionEpoch) return;
-      const merged = dedupeTracks(existing, page.items);
+      const nextOffset = page.nextOffset || meta.nextOffset + page.items.length;
+      // A song may be in a playlist more than once.
+      const merged = [...existing, ...page.items];
       this.playlistTracks = { ...this.playlistTracks, [playlistId]: merged };
       this.playlistMeta = {
         ...this.playlistMeta,
         [playlistId]: {
           total: Math.max(page.total, merged.length),
-          hasMore: page.hasMore && page.items.length > 0,
+          nextOffset,
+          hasMore: page.hasMore && nextOffset > meta.nextOffset,
           loadingMore: false,
         },
       };
@@ -1481,6 +1666,7 @@ class SpotifyStore {
   async search(query: string) {
     this.searchQuery = query;
     const seq = ++this.searchSeq;
+    this.searchLink = null;
     const trimmed = query.trim();
     if (!trimmed) {
       this.searching = false;
@@ -1490,6 +1676,11 @@ class SpotifyStore {
     this.searching = true;
     this.errorMessage = null;
     try {
+      if (hasSpotifyLink(trimmed)) {
+        const link = await resolveSpotifyLink(trimmed);
+        if (seq === this.searchSeq) this.searchLink = link;
+        return;
+      }
       const res = await searchSpotify(trimmed, 24);
       if (seq !== this.searchSeq) return;
       this.searchResults = res;
@@ -1500,6 +1691,28 @@ class SpotifyStore {
       if (seq === this.searchSeq) {
         this.searching = false;
       }
+    }
+  }
+
+  async searchPeople(query: string) {
+    const seq = ++this.peopleSeq;
+    const trimmed = query.trim();
+    this.peopleError = null;
+    if (trimmed.length < 2 || hasSpotifyLink(trimmed)) {
+      this.people = [];
+      this.searchingPeople = false;
+      return;
+    }
+    this.searchingPeople = true;
+    try {
+      const people = await searchProfiles(trimmed);
+      if (seq === this.peopleSeq) this.people = people;
+    } catch (err) {
+      if (seq !== this.peopleSeq) return;
+      this.people = [];
+      this.peopleError = errorMessage(err);
+    } finally {
+      if (seq === this.peopleSeq) this.searchingPeople = false;
     }
   }
 
@@ -1530,10 +1743,16 @@ class SpotifyStore {
       const playback = await getPlaybackState();
       if (epoch !== this.sessionEpoch) return;
       if (playback) {
+        this.restoredFromDisk = false;
         this.playback = playback;
         this.syncVolumeState(playback.device?.volumePercent);
-      } else if (this.playback && !this.localEngine?.isPlaying) {
-        this.playback = { ...this.playback, isPlaying: false };
+      } else if (
+        this.playback &&
+        !this.localEngine?.isPlaying &&
+        performance.now() - this.playRequestedAt > PLAY_SETTLE_MS
+      ) {
+        // No device is active any more, wherever the song played before.
+        this.keepSongForLater();
       }
     } catch {
       // silent background refresh
@@ -1545,11 +1764,10 @@ class SpotifyStore {
     this.restoredFromDisk = false;
     this.lastContextUri = contextUri ?? null;
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
+    this.playRequestedAt = performance.now();
     this.recordTrackActivity(track, contextUri, positionMs);
     const activeDev = this.playback?.device ?? null;
-    const isRemoteDevice = Boolean(
-      activeDev?.id && activeDev.id !== "local-spox" && !this.isOfficialDevice(activeDev.id)
-    );
+    const isRemoteDevice = this.remoteDeviceId !== null;
     const player = isRemoteDevice ? null : this.officialPlayer;
     // Instant 0ms optimistic UI update for the bottom player bar & progress track.
     this.seekGuardUntil = performance.now() + 1200;
@@ -1574,6 +1792,7 @@ class SpotifyStore {
           contextUri,
           uris: contextUri ? undefined : [track.uri],
           offsetUri: contextUri ? track.uri : undefined,
+          positionMs: positionMs || undefined,
         });
         this.queueVersion += 1;
         return;
@@ -1612,14 +1831,19 @@ class SpotifyStore {
     this.errorMessage = null;
     this.lastContextUri = contextUri;
     this.lastPlayIntent = { contextUri, shuffled };
+    this.playRequestedAt = performance.now();
     try {
+      const wasShuffled = this.shuffle;
       this.shuffle = shuffled;
-      if (this.officialPlayer) {
-        const devId = await this.ensureOfficialReady();
+      const remote = this.remoteDeviceId;
+      if (remote || this.officialPlayer) {
+        const devId = remote ?? (await this.ensureOfficialReady());
         if (!devId) throw new Error(this.officialError ?? "Ses motoru başlatılamadı.");
         await playOnDevice({ deviceId: devId, contextUri });
-        if (shuffled) {
-          void this.applyShuffle(true).catch(() => {});
+        this.restoredFromDisk = false;
+        // The device keeps its own setting, so turning it off needs telling as well.
+        if (shuffled !== wasShuffled || shuffled) {
+          void this.applyShuffle(shuffled).catch(() => {});
         }
         this.queueVersion += 1;
         return;
@@ -1635,6 +1859,8 @@ class SpotifyStore {
   /// Plays the song on screen again when the engine no longer holds it: after a restart of the
   /// app, or after a reconnect that could not resume. A plain "resume" has no device to go to then.
   private async resumeRestoredTrack(): Promise<boolean> {
+    // The mini player does not know the list the song came from. Rust does.
+    if (this.isMiniWindow && this.audioEngineMode === "native") return false;
     const lostByEngine =
       this.audioEngineMode === "native" &&
       this.playback?.device?.id === "local-spox" &&
@@ -1649,6 +1875,20 @@ class SpotifyStore {
     return true;
   }
 
+  private async resumeHere() {
+    const pb = this.playback;
+    this.playRequestedAt = performance.now();
+    await playSpotify({
+      onScreen: pb?.track
+        ? {
+            trackUri: pb.track.uri,
+            contextUri: this.lastContextUri,
+            positionMs: Math.max(0, Math.round(pb.progressMs)),
+          }
+        : undefined,
+    });
+  }
+
   async playExplicit() {
     this.errorMessage = null;
     if (await this.resumeRestoredTrack()) return;
@@ -1660,7 +1900,7 @@ class SpotifyStore {
         await player.resume();
         return;
       }
-      await playSpotify();
+      await this.resumeHere();
       await this.refreshPlayback();
     } catch (err) {
       if (this.playback && prev !== undefined) this.playback = { ...this.playback, isPlaying: prev };
@@ -1710,7 +1950,7 @@ class SpotifyStore {
       if (wasPlaying) {
         await pauseSpotify();
       } else {
-        await playSpotify();
+        await this.resumeHere();
       }
       await this.refreshPlayback();
     } catch (err) {
@@ -1721,7 +1961,7 @@ class SpotifyStore {
 
   async next() {
     try {
-      if (!(await this.wakeOfficial())) return;
+      if (!(await this.wakePlayer())) return;
       const player = this.controlledPlayer;
       if (player) {
         await player.next();
@@ -1736,7 +1976,7 @@ class SpotifyStore {
 
   async previous() {
     try {
-      if (!(await this.wakeOfficial())) return;
+      if (!(await this.wakePlayer())) return;
       const player = this.controlledPlayer;
       if (player) {
         await player.previous();
@@ -1792,6 +2032,7 @@ class SpotifyStore {
     const prevEngineVol = this.localEngine?.volumePercent;
     const seq = ++this.volumeSeq;
     this.volumeGuardUntil = performance.now() + 900;
+    if (remember) this.volumePicks += 1;
 
     // Optimistic synchronous update prevents rapid wheel nudges from reading stale volume.
     if (clamped > 0) {
@@ -1861,17 +2102,19 @@ class SpotifyStore {
         await removeSavedTrack(track.id);
         this.likedTracks = this.likedTracks.filter((t) => t.id !== track.id);
         this.likedTotal = Math.max(0, this.likedTotal - 1);
+        this.likedNextOffset = Math.max(0, this.likedNextOffset - 1);
         this.showToast("Beğenilenlerden çıkarıldı");
       } else {
         await saveTrack(track.id);
         this.likedTracks = [track, ...this.likedTracks.filter((t) => t.id !== track.id)];
         this.likedTotal += 1;
+        this.likedNextOffset += 1;
         this.showToast("Beğenilenlere eklendi");
       }
       try {
         localStorage.setItem(
           "spox:likeSync",
-          JSON.stringify({ id: track.id, liked: !currentlyLiked, ts: Date.now() })
+          JSON.stringify({ track, liked: !currentlyLiked, ts: Date.now() })
         );
       } catch {
         // ignore storage quota
@@ -1884,6 +2127,26 @@ class SpotifyStore {
     }
   }
 
+  /// The other window liked or unliked a song. `message` is what it wrote to the storage.
+  applyLikeSync(message: string) {
+    let track: TrackItem | undefined;
+    let liked: boolean | undefined;
+    try {
+      ({ track, liked } = JSON.parse(message) as { track?: TrackItem; liked?: boolean });
+    } catch {
+      return;
+    }
+    if (!track?.id || typeof liked !== "boolean") return;
+    const { id } = track;
+    this.likedIds = { ...this.likedIds, [id]: liked };
+    if (!this.likedLoaded) return;
+    const others = this.likedTracks.filter((t) => t.id !== id);
+    const change = Number(liked) - Number(others.length < this.likedTracks.length);
+    this.likedTracks = liked ? [track, ...others] : others;
+    this.likedTotal = Math.max(0, this.likedTotal + change);
+    this.likedNextOffset = Math.max(0, this.likedNextOffset + change);
+  }
+
   async enqueueTrack(track: TrackItem) {
     try {
       const player = this.controlledPlayer;
@@ -1891,7 +2154,7 @@ class SpotifyStore {
       this.queueVersion += 1;
       this.showToast(`Sıraya eklendi: ${track.name}`);
     } catch (err) {
-      this.errorMessage = String(err);
+      this.showToast(`Sıraya eklenemedi: ${errorMessage(err)}`);
     }
   }
 
@@ -1899,6 +2162,8 @@ class SpotifyStore {
     this.errorMessage = null;
     this.showToast(`"${label}" radyosu hazırlanıyor...`);
     try {
+      // The radio belongs to no list. Set first, because the first song is noted down with it.
+      this.lastContextUri = null;
       const usesOfficial = this.officialPlayer !== null;
       const tracks = await startRadio(seedUri, !usesOfficial);
       if (tracks.length === 0) {
@@ -1915,7 +2180,6 @@ class SpotifyStore {
       } else {
         await this.refreshPlayback();
       }
-      this.lastContextUri = null;
       this.queueVersion += 1;
       this.showToast(`"${label}" radyosu başladı (${tracks.length} parça)`);
     } catch (err) {
@@ -1923,56 +2187,103 @@ class SpotifyStore {
     }
   }
 
-  async addToPlaylist(playlistId: string, playlistName: string, track: TrackItem) {
+  /// Runs one change to a playlist after the ones before it are through.
+  private editList<T>(job: () => Promise<T>): Promise<T> {
+    const result = this.listEdits.then(job, job);
+    this.listEdits = result.catch(() => {});
+    return result;
+  }
+
+  /// Keeps the counts right after a song was put in (1) or taken out (-1).
+  private countPlaylistSong(playlistId: string, change: 1 | -1, atEnd = false) {
+    const meta = this.playlistMeta[playlistId];
+    if (meta) {
+      this.playlistMeta = {
+        ...this.playlistMeta,
+        [playlistId]: {
+          ...meta,
+          total: Math.max(0, meta.total + change),
+          nextOffset: atEnd && meta.hasMore ? meta.nextOffset : Math.max(0, meta.nextOffset + change),
+        },
+      };
+    }
+    this.playlists = this.playlists.map((p) =>
+      p.id === playlistId ? { ...p, trackCount: Math.max(0, p.trackCount + change) } : p
+    );
+    safeSaveJson(CACHED_PLAYLISTS_KEY, this.playlists);
+  }
+
+  async addToPlaylist(
+    playlistId: string,
+    playlistName: string,
+    track: TrackItem,
+    allowRepeat = false
+  ) {
     try {
-      await addTrackToPlaylist(playlistId, track.uri);
-      const cached = this.playlistTracks[playlistId];
-      if (cached) {
-        const meta = this.playlistMeta[playlistId];
-        // Append immediately if all pages are loaded so the open list reflects the addition.
-        if (!meta?.hasMore) {
-          this.playlistTracks = {
-            ...this.playlistTracks,
-            [playlistId]: [...cached, track],
-          };
-        }
-        if (meta) {
-          this.playlistMeta = {
-            ...this.playlistMeta,
-            [playlistId]: { ...meta, total: meta.total + 1 },
-          };
-        }
-      }
-      this.playlists = this.playlists.map((p) =>
-        p.id === playlistId ? { ...p, trackCount: p.trackCount + 1 } : p
+      const added = await this.editList(() =>
+        addTrackToPlaylist(playlistId, track.uri, { allowRepeat })
       );
+      if (!added) {
+        this.showToast(`"${track.name}" zaten "${playlistName}" listesinde`, {
+          label: "Yine de ekle",
+          run: () => void this.addToPlaylist(playlistId, playlistName, track, true),
+        });
+        return;
+      }
+      const loaded = this.playlistTracks[playlistId];
+      // Append immediately if all pages are loaded so the open list reflects the addition.
+      if (loaded && !this.playlistMeta[playlistId]?.hasMore) {
+        const mine = { ...track, addedBy: this.user?.displayName, addedById: this.user?.id };
+        this.playlistTracks = { ...this.playlistTracks, [playlistId]: [...loaded, mine] };
+      }
+      this.countPlaylistSong(playlistId, 1, true);
       this.showToast(`"${playlistName}" listesine eklendi`);
     } catch (err) {
       this.errorMessage = String(err);
     }
   }
 
-  async removeFromPlaylist(playlistId: string, track: TrackItem) {
+  /// `index` is the row of the song. The same song may be in the list again.
+  async removeFromPlaylist(playlistId: string, track: TrackItem, index: number) {
     try {
-      await removeTrackFromPlaylist(playlistId, track.uri);
-      const existing = this.playlistTracks[playlistId] ?? [];
-      const filtered = existing.filter((t) => t.uri !== track.uri);
-      const removedCount = Math.max(1, existing.length - filtered.length);
+      const place = await this.editList(() =>
+        removeTrackFromPlaylist(playlistId, track.uri, index)
+      );
+      const loaded = this.playlistTracks[playlistId] ?? [];
+      const row = loaded[index]?.uri === track.uri ? index : loaded.findIndex((t) => t.uri === track.uri);
       this.playlistTracks = {
         ...this.playlistTracks,
-        [playlistId]: filtered,
+        [playlistId]: loaded.filter((_, i) => i !== row),
       };
-      const meta = this.playlistMeta[playlistId];
-      if (meta) {
-        this.playlistMeta = {
-          ...this.playlistMeta,
-          [playlistId]: { ...meta, total: Math.max(0, meta.total - removedCount) },
+      this.countPlaylistSong(playlistId, -1);
+      this.showToast(`Listeden çıkarıldı: ${track.name}`, {
+        label: "Geri al",
+        run: () => void this.putBackIntoPlaylist(playlistId, track, row, place),
+      });
+    } catch (err) {
+      this.errorMessage = String(err);
+    }
+  }
+
+  private async putBackIntoPlaylist(
+    playlistId: string,
+    track: TrackItem,
+    row: number,
+    position: number
+  ) {
+    try {
+      await this.editList(() =>
+        addTrackToPlaylist(playlistId, track.uri, { position, allowRepeat: true })
+      );
+      const loaded = this.playlistTracks[playlistId];
+      if (loaded) {
+        this.playlistTracks = {
+          ...this.playlistTracks,
+          [playlistId]: [...loaded.slice(0, row), track, ...loaded.slice(row)],
         };
       }
-      this.playlists = this.playlists.map((p) =>
-        p.id === playlistId ? { ...p, trackCount: Math.max(0, p.trackCount - removedCount) } : p
-      );
-      this.showToast(`Listeden çıkarıldı: ${track.name}`);
+      this.countPlaylistSong(playlistId, 1);
+      this.showToast(`Listeye geri kondu: ${track.name}`);
     } catch (err) {
       this.errorMessage = String(err);
     }
@@ -2004,6 +2315,28 @@ class SpotifyStore {
     );
   }
 
+  /// Shows a playlist in the library before Spotify's own list has it.
+  addPlaylistToList(playlist: PlaylistSummary) {
+    if (this.playlists.some((p) => p.id === playlist.id)) return;
+    this.playlists = [playlist, ...this.playlists];
+    safeSaveJson(CACHED_PLAYLISTS_KEY, this.playlists);
+  }
+
+  /// `image` is a data URL, or null to go back to the cover Spotify makes from the songs.
+  async setPlaylistCover(playlistId: string, image: string | null) {
+    let imageUrl: string | null = null;
+    if (image) imageUrl = await uploadPlaylistCover(playlistId, image);
+    else await removePlaylistCover(playlistId);
+    // Shown right away: Spotify's list takes a moment to carry the new cover.
+    const shown = image ? (imageUrl ?? image) : null;
+    this.playlists = this.playlists.map((p) =>
+      p.id === playlistId ? { ...p, imageUrl: shown, mosaicUrls: [] } : p
+    );
+    if (!image || imageUrl) safeSaveJson(CACHED_PLAYLISTS_KEY, this.playlists);
+    tabsStore.setPlaylistTabCover(playlistId, image ? imageUrl : null);
+    this.showToast(image ? "Kapak fotoğrafı güncellendi" : "Kapak fotoğrafı kaldırıldı");
+  }
+
   async togglePlaylistCollaborative(playlistId: string, collaborative: boolean) {
     try {
       await setPlaylistCollaborative(playlistId, collaborative);
@@ -2023,15 +2356,18 @@ class SpotifyStore {
   async reorderPlaylistTrack(playlistId: string, fromIndex: number, toIndex: number) {
     const existing = this.playlistTracks[playlistId];
     if (!existing || fromIndex === toIndex || toIndex < 0 || toIndex >= existing.length) return;
-    const prev = [...existing];
     const next = [...existing];
     const [moved] = next.splice(fromIndex, 1);
     next.splice(toIndex, 0, moved);
     this.playlistTracks = { ...this.playlistTracks, [playlistId]: next };
+    const target = existing[toIndex].uri;
     try {
-      await movePlaylistTrack(playlistId, fromIndex, toIndex);
+      await this.editList(() =>
+        movePlaylistTrack(playlistId, moved.uri, fromIndex, target, toIndex)
+      );
     } catch (err) {
-      this.playlistTracks = { ...this.playlistTracks, [playlistId]: prev };
+      // Other changes may have followed, so the real order comes from Spotify.
+      await this.loadPlaylistTracks(playlistId, true);
       this.errorMessage = String(err);
     }
   }
@@ -2066,6 +2402,10 @@ class SpotifyStore {
       this.likedHasMore = false;
       this.likedLoaded = false;
       this.likedLoadedWithEngine = false;
+      // Loads that were running do not count any more and cannot clear these themselves.
+      this.likedLoadingMore = false;
+      this.playlistErrors = {};
+      this.listsVersion += 1;
       this.cacheStats = await getCacheStats();
       this.showToast("Önbellek temizlendi");
     } catch (err) {
@@ -2159,7 +2499,8 @@ class SpotifyStore {
     const nextEngine: Record<string, boolean> = {};
 
     for (const pid of Object.keys(this.playlistTracks)) {
-      if (keepPlaylistIds.has(pid)) {
+      // A download still loads the rest of its list.
+      if (keepPlaylistIds.has(pid) || this.downloadingLists[pid]) {
         nextTracks[pid] = this.playlistTracks[pid];
         if (this.playlistMeta[pid]) nextMeta[pid] = this.playlistMeta[pid];
         if (this.playlistLoadedWithEngine[pid] !== undefined) {

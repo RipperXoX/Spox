@@ -30,6 +30,21 @@
       run: () => tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" }),
     },
     {
+      id: "link",
+      label: "Spotify Bağlantısı Aç / Ekle",
+      hint: "Gezinme",
+      run: () => (appState.linkModal = { link: "" }),
+    },
+    {
+      id: "people",
+      label: "Kişi / Profil Ara",
+      hint: "Gezinme",
+      run: () => {
+        appState.searchPeopleFirst = true;
+        tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+      },
+    },
+    {
       id: "podcasts",
       label: "Podcastler Sayfasını Aç",
       hint: "Gezinme",

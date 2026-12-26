@@ -15,6 +15,9 @@
   let lineEls = $state<(HTMLButtonElement | null)[]>([]);
   let lyricsSeq = 0;
   let userScrollPausedUntil = 0;
+  // Only two lines before and after the sung one are shown, except while the user looks through the text.
+  let browsing = $state(false);
+  let browsingTimer: ReturnType<typeof setTimeout> | null = null;
   let syncOffsetMs = $state(0);
   let ecoOverride = $state(false);
 
@@ -115,10 +118,21 @@
 
   function pauseAutoScrollBriefly() {
     userScrollPausedUntil = performance.now() + 4000;
+    browsing = true;
+    if (browsingTimer) clearTimeout(browsingTimer);
+    browsingTimer = setTimeout(() => (browsing = false), 4000);
+  }
+
+  function lineOpacity(idx: number): number {
+    if (idx === activeLineIndex) return 1;
+    if (browsing) return 0.55;
+    const distance = idx - Math.max(activeLineIndex, 0);
+    return { [-2]: 0.22, [-1]: 0.4, 0: 0.55, 1: 0.55, 2: 0.32 }[distance] ?? 0;
   }
 
   function handleSeekLine(timeMs: number) {
     userScrollPausedUntil = 0;
+    browsing = false;
     void spotifyStore.seekTo(timeMs);
   }
 </script>
@@ -352,19 +366,20 @@
         <p class="text-sm text-[#a2a7b2]">Enstrümantal parça — ritmin tadını çıkar</p>
       </div>
     {:else if lyrics.synced.length > 0}
-      <div class="mx-auto w-full max-w-3xl space-y-4 py-16">
+      <div class="mx-auto w-full max-w-3xl py-[28vh]">
         {#each lyrics.synced as line, idx (line.timeMs + ":" + idx)}
           {@const isCurrent = idx === activeLineIndex}
-          {@const isPast = idx < activeLineIndex}
+          {@const opacity = lineOpacity(idx)}
           <button
             type="button"
             bind:this={lineEls[idx]}
+            style:--line-opacity={opacity}
             onclick={() => handleSeekLine(line.timeMs)}
-            class="block w-full origin-left rounded-2xl px-3 py-1.5 text-left text-2xl font-semibold leading-[1.38] tracking-tight transition-all duration-500 ease-out hover:bg-white/[0.05] sm:text-[28px] lg:text-[32px] {isCurrent
-              ? 'scale-[1.025] text-white'
-              : isPast
-                ? 'text-white/32 hover:text-white/68'
-                : 'text-white/56 hover:text-white/88'}"
+            class="block w-full origin-left rounded-2xl px-3 py-2 text-left text-2xl font-semibold leading-[1.3] tracking-tight text-white opacity-(--line-opacity) transition-all duration-500 ease-out hover:opacity-80 focus-visible:opacity-80 sm:text-[28px] lg:text-[32px] {isCurrent
+              ? 'scale-[1.05] hover:opacity-100'
+              : opacity === 0
+                ? 'pointer-events-none scale-[0.86]'
+                : 'scale-[0.86]'}"
           >
             {line.text || "···"}
           </button>

@@ -98,7 +98,7 @@
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mb-6 flex items-center justify-between gap-3">
     <div>
-      <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Dinleme Etkinliği</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Dinleme Etkinliği</h1>
       <p class="mt-0.5 text-xs text-[#7d828e]">Son dinlediğin parçalar ve son 30 günlük özetin</p>
     </div>
     <button
@@ -114,34 +114,34 @@
 
   {#if activity}
     <!-- Summary Stats Row -->
-    <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]">
+    <div class="mb-9 grid grid-cols-2 gap-x-6 gap-y-6 lg:grid-cols-4">
+      <div class="min-w-0">
         <div class="text-[11px] text-[#7d828e]">Dinlenen Parça</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums text-[#eceef2]">
+        <div class="mt-1 text-3xl font-extrabold tracking-tight tabular-nums text-[#eceef2]">
           {activity.totalPlays}
         </div>
         <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
       </div>
 
-      <div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]">
+      <div class="min-w-0">
         <div class="text-[11px] text-[#7d828e]">Dinleme Süresi</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums text-[#eceef2]">
+        <div class="mt-1 text-3xl font-extrabold tracking-tight tabular-nums text-[#eceef2]">
           {formatMinutes(activity.totalMinutes)}
         </div>
         <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Tahmini toplam</div>
       </div>
 
-      <div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]">
+      <div class="min-w-0">
         <div class="text-[11px] text-[#7d828e]">En Çok Dinlenen Sanatçı</div>
-        <div class="mt-1 truncate text-[15px] font-semibold text-[#eceef2]">
+        <div class="mt-1 truncate text-xl leading-9 font-bold tracking-tight text-[#eceef2]">
           {activity.topArtist ?? "—"}
         </div>
         <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
       </div>
 
-      <div class="rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]">
+      <div class="min-w-0">
         <div class="text-[11px] text-[#7d828e]">En Çok Çalan Parça</div>
-        <div class="mt-1 truncate text-[15px] font-semibold text-[#eceef2]">
+        <div class="mt-1 truncate text-xl leading-9 font-bold tracking-tight text-[#eceef2]">
           {activity.topTrack ?? "—"}
         </div>
         <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
@@ -150,7 +150,7 @@
 
     <!-- 7-Day Daily Bar Chart -->
     {#if activity.daily.length > 0}
-      <div class="mb-7 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]">
+      <div class="mb-9">
         <div class="mb-3 flex items-center justify-between">
           <div class="text-xs font-medium text-[#c5c9d2]">Son 7 Günlük Aktivite</div>
           <div class="text-[11px] text-[#787d89]">Günlük çalınan parça sayısı</div>
@@ -179,7 +179,7 @@
 
     <!-- Grouped Recently Played History -->
     {#if groupedItems.length === 0}
-      <div class="rounded-2xl bg-white/[0.025] px-4 py-10 text-center text-xs text-[#7d828e]">
+      <div class="px-4 py-10 text-center text-xs text-[#7d828e]">
         Henüz dinleme geçmişi kaydı yok. Şarkı dinledikçe etkinliklerin anında burada listelenecek.
       </div>
     {:else}
@@ -189,7 +189,7 @@
             <h2 class="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#787d89]">
               {group.label}
             </h2>
-            <div class="space-y-1">
+            <div class="-mx-2.5 space-y-0.5">
               {#each group.items as entry, idx (entry.track.uri + ":" + entry.playedAt + ":" + idx)}
                 {@const isPlayingThis = spotifyStore.playback?.track?.uri === entry.track.uri}
                 {@const liked = spotifyStore.isTrackLiked(entry.track.id)}
@@ -225,7 +225,7 @@
                       <div class="truncate text-[11.5px] text-[#7d828e]">
                         {entry.track.artists.join(", ")}
                         {#if entry.track.albumName}
-                          <span class="opacity-50"> • </span>{entry.track.albumName}
+                          <span class="opacity-50">{" • "}</span>{entry.track.albumName}
                         {/if}
                       </div>
                     </div>
