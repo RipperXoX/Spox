@@ -178,6 +178,22 @@ pub(super) fn resume_point(
     })
 }
 
+/// The song a plain "play" starts when no device is active: the one on screen, or the parked one.
+/// When both are the same song, the parked one also knows the list it came from.
+pub(super) fn song_to_wake(
+    on_screen: Option<ResumePoint>,
+    parked: Option<ResumePoint>,
+) -> Option<ResumePoint> {
+    let (Some(shown), Some(kept)) = (&on_screen, &parked) else {
+        return on_screen.or(parked);
+    };
+    if shown.track_uri == kept.track_uri && shown.context_uri.is_none() {
+        let position_ms = shown.position_ms;
+        return parked.map(|song| ResumePoint { position_ms, ..song });
+    }
+    on_screen
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -188,6 +204,9 @@ pub(super) struct Recovery {
     pending: AtomicBool,
     signal: Notify,
     resume: Mutex<Option<ResumePoint>>,
+    /// The last song this engine held before Spotify took the active role away from it, which also
+    /// happens after a long pause. Play picks it up again.
+    parked: Mutex<Option<ResumePoint>>,
     source: Mutex<Option<LoadedSource>>,
     watch: Mutex<StallWatch>,
     stalls: Mutex<Limiter>,
@@ -200,6 +219,7 @@ impl Default for Recovery {
             pending: AtomicBool::new(false),
             signal: Notify::new(),
             resume: Mutex::new(None),
+            parked: Mutex::new(None),
             source: Mutex::new(None),
             watch: Mutex::new(StallWatch::default()),
             stalls: Mutex::new(Limiter::new(STALL_LIMIT)),
@@ -226,6 +246,10 @@ impl Recovery {
         lock(&self.resume)
     }
 
+    pub fn parked(&self) -> MutexGuard<'_, Option<ResumePoint>> {
+        lock(&self.parked)
+    }
+
     pub fn source(&self) -> MutexGuard<'_, Option<LoadedSource>> {
         lock(&self.source)
     }
@@ -246,6 +270,7 @@ impl Recovery {
     pub fn clear(&self) {
         self.set_pending(false);
         *self.resume() = None;
+        *self.parked() = None;
         *self.source() = None;
         *self.watch() = StallWatch::default();
         self.keys().reset();
@@ -552,6 +577,41 @@ mod tests {
         watch.loading("spotify:track:2".to_string(), 0, base + Duration::from_secs(1));
 
         assert_eq!(watch.pending(), Some(&track("spotify:track:2", 0, true)));
+    }
+
+    fn song(track: &str, context: Option<&str>, position_ms: u32) -> ResumePoint {
+        ResumePoint {
+            context_uri: context.map(str::to_string),
+            uris: Vec::new(),
+            track_uri: Some(track.to_string()),
+            position_ms,
+            playing: false,
+        }
+    }
+
+    #[test]
+    fn waking_prefers_the_song_on_screen() {
+        let shown = song("spotify:track:1", None, 1_000);
+        let parked = song("spotify:track:2", Some("spotify:playlist:a"), 2_000);
+        assert_eq!(song_to_wake(Some(shown.clone()), Some(parked)), Some(shown));
+    }
+
+    #[test]
+    fn waking_the_same_song_keeps_its_list() {
+        let shown = song("spotify:track:1", None, 1_000);
+        let parked = song("spotify:track:1", Some("spotify:playlist:a"), 2_000);
+        assert_eq!(
+            song_to_wake(Some(shown), Some(parked)),
+            Some(song("spotify:track:1", Some("spotify:playlist:a"), 1_000))
+        );
+    }
+
+    #[test]
+    fn waking_uses_whichever_song_is_known() {
+        let known = song("spotify:track:1", None, 0);
+        assert_eq!(song_to_wake(None, Some(known.clone())), Some(known.clone()));
+        assert_eq!(song_to_wake(Some(known.clone()), None), Some(known));
+        assert_eq!(song_to_wake(None, None), None);
     }
 
     #[test]

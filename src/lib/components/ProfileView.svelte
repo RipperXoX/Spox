@@ -1,6 +1,7 @@
 <script module lang="ts">
   import type {
     ArtistSummary,
+    PlaylistSummary,
     TrackItem,
     UserProfileView,
   } from "../ipc/commands";
@@ -25,6 +26,7 @@
     setUserFollowed,
     type ProfilePerson,
   } from "../ipc/commands";
+  import { errorMessage } from "../errorMessage";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -48,9 +50,12 @@
   let topTracks = $state<TrackItem[]>([]);
   let followedArtists = $state<ArtistSummary[]>([]);
 
+  type ProfileTab = "overview" | "playlists" | "following" | "followers";
+  let activeSection = $state<ProfileTab>("overview");
+  let listFilter = $state("");
   let followingFilter = $state<"all" | "users" | "artists">("all");
-  let expandFollowing = $state(false);
-  let expandFollowers = $state(false);
+  /// The people the signed-in account follows, for the follow button on other profiles.
+  let ownFollowing = $state<ProfilePerson[]>(memProfile?.following ?? []);
   let userFollowBusy = $state(false);
   let userFollowedOverride = $state<boolean | null>(null);
   let playlistSaveBusyId = $state<string | null>(null);
@@ -63,7 +68,6 @@
   const isTargetUserFollowed = $derived.by(() => {
     if (userFollowedOverride !== null) return userFollowedOverride;
     if (!isOtherUser || !cleanTargetUserId) return false;
-    const ownFollowing = memProfile?.following ?? [];
     return ownFollowing.some((p) => {
       const pid = p.uri.split(":").pop() ?? p.uri;
       return !p.isArtist && pid === cleanTargetUserId;
@@ -109,11 +113,12 @@
             following: memProfile.following.filter((p) => (p.uri.split(":").pop() ?? p.uri) !== cleanTargetUserId),
           };
         }
+        ownFollowing = memProfile.following;
       }
       spotifyStore.showToast(next ? `${displayName} takip ediliyor` : `${displayName} takipten çıkarıldı`);
     } catch (err) {
       userFollowedOverride = !next;
-      spotifyStore.showToast(`Takip güncellenemedi: ${String(err)}`);
+      spotifyStore.showToast(`Takip güncellenemedi: ${errorMessage(err)}`);
     } finally {
       userFollowBusy = false;
     }
@@ -123,7 +128,7 @@
     return spotifyStore.playlists.some((p) => p.id === playlistId);
   }
 
-  async function toggleSavePlaylist(pl: { id: string; name: string }) {
+  async function toggleSavePlaylist(pl: PlaylistSummary) {
     if (playlistSaveBusyId === pl.id) return;
     const currentlySaved = isPlaylistInLibrary(pl.id);
     playlistSaveBusyId = pl.id;
@@ -133,11 +138,11 @@
         spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pl.id);
         spotifyStore.showToast(`"${pl.name}" kitaplıktan kaldırıldı`);
       } else {
+        spotifyStore.addPlaylistToList(pl);
         spotifyStore.showToast(`"${pl.name}" kitaplığına eklendi`);
-        void spotifyStore.loadAuthenticatedData(true);
       }
     } catch (err) {
-      spotifyStore.showToast(`Liste güncellenemedi: ${String(err)}`);
+      spotifyStore.showToast(`Liste güncellenemedi: ${errorMessage(err)}`);
     } finally {
       playlistSaveBusyId = null;
     }
@@ -153,13 +158,6 @@
   });
 
   let topArtistsRowEl = $state<HTMLDivElement | null>(null);
-  let publicPlaylistsRowEl = $state<HTMLDivElement | null>(null);
-  let followingRowEl = $state<HTMLDivElement | null>(null);
-  let followersRowEl = $state<HTMLDivElement | null>(null);
-
-  let playlistsSectionEl = $state<HTMLElement | null>(null);
-  let followingSectionEl = $state<HTMLElement | null>(null);
-  let followersSectionEl = $state<HTMLElement | null>(null);
 
   const user = $derived(spotifyStore.user);
 
@@ -211,6 +209,9 @@
     return spotifyStore.playlists;
   });
 
+  const PREVIEW_COUNT = 6;
+  const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-6";
+
   // Deterministic subtle ambient hue per account name (pure CSS, zero network/GPU cost).
   function personHue(name: string): number {
     let hash = 0;
@@ -220,6 +221,26 @@
     return Math.abs(hash) % 360;
   }
 
+  const heroHue = $derived(personHue(displayName));
+
+  const WALL_COVERS = 12;
+  const WALL_ROWS = [0, 5, 9, 2];
+  /// Covers of what this person listens to, for the wall behind the name.
+  const wallCovers = $derived.by<string[]>(() => {
+    if (appState.ecoMode) return [];
+    const own = isOtherUser
+      ? []
+      : [...topTracks, ...spotifyStore.recentTracks.map((entry) => entry.track)].map((t) => t.albumImageUrl);
+    const covers = new Set([
+      ...own,
+      ...displayPublicPlaylists.flatMap((p) => [p.imageUrl, ...(p.mosaicUrls ?? [])]),
+      ...displayFollowing.filter((p) => p.isArtist).map((p) => p.imageUrl),
+    ]);
+    const found = [...covers].filter((url) => url != null);
+    // A handful repeated all over would look like a mistake.
+    return found.length < 5 ? [] : found.slice(0, WALL_COVERS);
+  });
+
   function openPerson(person: ProfilePerson) {
     if (person.isArtist) {
       tabsStore.openArtistTab({ uri: person.uri, name: person.name });
@@ -228,14 +249,54 @@
     }
   }
 
-  function scrollToSection(el: HTMLElement | null) {
-    if (!el) return;
-    el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "start" });
+  function openSection(section: ProfileTab) {
+    activeSection = section;
+    listFilter = "";
   }
+
+  function findPeople() {
+    appState.searchPeopleFirst = true;
+    tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+  }
+
+  const matches = (text: string) =>
+    text.toLocaleLowerCase("tr").includes(listFilter.trim().toLocaleLowerCase("tr"));
+  const shownPlaylists = $derived(displayPublicPlaylists.filter((p) => matches(p.name)));
+  const shownFollowing = $derived(filteredFollowing.filter((p) => matches(p.name)));
+  const shownFollowers = $derived(displayFollowers.filter((p) => matches(p.name)));
+
+  // Without the profile the lists come from the library, which holds private ones too.
+  const playlistsArePublic = $derived(isOtherUser || Boolean(profileView?.publicPlaylists.length));
+
+  const sections = $derived<{ id: ProfileTab; label: string; count: number | null }[]>([
+    { id: "overview", label: "Genel", count: null },
+    { id: "playlists", label: "Listeler", count: displayPublicPlaylists.length },
+    {
+      id: "following",
+      label: "Takip Edilenler",
+      count: profileView?.followingCount ?? displayFollowing.length,
+    },
+    {
+      id: "followers",
+      label: "Takipçiler",
+      count: profileView?.followersCount ?? displayFollowers.length,
+    },
+  ]);
+
+  const overviewEmpty = $derived(
+    (isOtherUser || (topArtists.length === 0 && topTracks.length === 0)) &&
+      displayPublicPlaylists.length === 0 &&
+      displayFollowing.length === 0
+  );
 
   async function loadProfile(force = false) {
     if (!spotifyStore.isAuthenticated) return;
     if (isOtherUser && cleanTargetUserId) {
+      if (!memProfile || memUserId !== spotifyStore.user?.id) {
+        void getUserProfileView(false)
+          .then((own) => (ownFollowing = own?.following ?? []))
+          .catch(() => {});
+      }
       loading = true;
       profileError = null;
       profileView = null;
@@ -244,7 +305,7 @@
           if (pv) profileView = pv;
         })
         .catch((err) => {
-          profileError = String(err || "Kullanıcı profili bulunamadı");
+          profileError = errorMessage(err);
         })
         .finally(() => {
           loading = false;
@@ -269,6 +330,7 @@
     }
 
     loading = true;
+    profileError = null;
     let pending = 4;
     const doneOne = () => {
       pending -= 1;
@@ -285,7 +347,9 @@
           memProfile = pv;
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        profileError = errorMessage(err);
+      })
       .finally(doneOne);
 
     void getTopArtistsMonth(14)
@@ -345,7 +409,7 @@
     <button
       type="button"
       onclick={() => scrollRow(el, -1)}
-      class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+      class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
       aria-label="Sola kaydır"
     >
       <Icon name="chevron-left" size={14} />
@@ -353,7 +417,7 @@
     <button
       type="button"
       onclick={() => scrollRow(el, 1)}
-      class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+      class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
       aria-label="Sağa kaydır"
     >
       <Icon name="chevron-right" size={14} />
@@ -361,220 +425,350 @@
   </div>
 {/snippet}
 
-{#snippet accountCard(person: ProfilePerson, roleLabel: string, compactGrid: boolean)}
+{#snippet sectionTitle(title: string, hint: string, section: ProfileTab | null)}
+  <div class="min-w-0">
+    <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{title}</h2>
+    {#if hint}
+      <p class="text-[11px] text-[#787d89]">{hint}</p>
+    {/if}
+  </div>
+  {#if section}
+    <button
+      type="button"
+      onclick={() => openSection(section)}
+      class="shrink-0 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-white"
+    >
+      Tümünü Gör
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet personCard(person: ProfilePerson)}
   {@const hue = personHue(person.name)}
   <button
     type="button"
     onclick={() => openPerson(person)}
-    class="group flex flex-col items-center rounded-2xl bg-[#16181d] px-3 py-3.5 text-center ring-1 ring-white/[0.06] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#1c1f26] hover:ring-white/[0.12] {compactGrid
-      ? 'w-full'
-      : 'w-36 shrink-0'}"
+    class="spox-cv-card spox-cover-card group flex w-full min-w-0 flex-col items-center text-center"
   >
-    <div class="h-16 w-16 overflow-hidden rounded-full bg-[#111317] shadow-md ring-2 ring-white/[0.08] transition-transform duration-200 group-hover:scale-[1.05]">
+    <div class="aspect-square w-full max-w-36 overflow-hidden rounded-full">
       {#if person.imageUrl}
         <img
-          src={cachedCoverUrl(person.imageUrl, 68)}
-          alt={person.name}
+          src={cachedCoverUrl(person.imageUrl, 144)}
+          alt=""
           loading="lazy"
           decoding="async"
           class="h-full w-full object-cover"
         />
       {:else}
         <div
-          class="flex h-full w-full items-center justify-center text-lg font-semibold text-[#eceef2]"
+          class="flex h-full w-full items-center justify-center text-4xl font-semibold text-[#eceef2]"
           style={`background: linear-gradient(135deg, hsla(${hue}, 55%, 45%, 0.45), hsla(${(hue + 32) % 360}, 50%, 35%, 0.25));`}
         >
           {person.name.slice(0, 1).toUpperCase()}
         </div>
       {/if}
     </div>
-
-    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2] group-hover:text-white">
-      {person.name}
-    </div>
-    <span
-      class="mt-1 rounded-full px-2 py-0.5 text-[10px] font-medium {person.isArtist
-        ? 'bg-emerald-500/12 text-emerald-300'
-        : 'bg-white/[0.06] text-[#989da8]'}"
-    >
-      {roleLabel}
-    </span>
+    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">{person.name}</div>
+    <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{person.isArtist ? "Sanatçı" : "Kullanıcı"}</div>
   </button>
 {/snippet}
 
-<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-  <!-- Elevated Profile Hero Banner -->
+{#snippet playlistCard(pl: PlaylistSummary)}
   <div
-    class="relative mb-7 overflow-hidden rounded-2xl bg-[#15171c] p-5 sm:p-6 ring-1 ring-white/[0.06]"
-    style={appState.ecoMode
-      ? ""
-      : `background-image: radial-gradient(circle at 12% 10%, rgba(var(--spox-accent-rgb, 56, 217, 232), 0.14) 0%, rgba(21, 23, 28, 0) 58%);`}
+    role="button"
+    tabindex="0"
+    onclick={() => tabsStore.openPlaylistTab(pl)}
+    onkeydown={(e) => {
+      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        tabsStore.openPlaylistTab(pl);
+      }
+    }}
+    class="spox-cv-card spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
   >
-    <div class="relative flex flex-wrap items-center gap-5 sm:gap-6">
-      <!-- Avatar -->
-      <div class="relative shrink-0">
-        {#if avatarSrc}
-          <img
-            src={cachedCoverUrl(avatarSrc, 112)}
-            alt={displayName}
-            class="h-24 w-24 sm:h-28 sm:w-28 rounded-full object-cover shadow-xl ring-2 ring-white/[0.1]"
-          />
-        {:else}
-          {@const heroHue = personHue(displayName)}
-          <div
-            class="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-full text-3xl font-semibold text-[#eceef2] shadow-xl ring-2 ring-white/[0.1]"
-            style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.45), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.2));`}
-          >
-            {displayName.slice(0, 1).toUpperCase()}
-          </div>
-        {/if}
-      </div>
+    <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
+      <PlaylistCover
+        imageUrl={pl.imageUrl}
+        mosaicUrls={pl.mosaicUrls}
+        alt={pl.name}
+        sizeClass="h-full w-full"
+        roundedClass="rounded-xl"
+        iconSize={22}
+      />
+      <button
+        type="button"
+        onclick={(e) => {
+          e.stopPropagation();
+          void spotifyStore.playContext(pl.uri, false);
+        }}
+        class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
+        title="Listeyi çal"
+        aria-label="{pl.name} listesini çal"
+      >
+        <Icon name="play" size={15} />
+      </button>
+    </div>
+    <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+    <div class="mt-0.5 flex h-6 items-center justify-between gap-1.5">
+      <span class="truncate text-[11px] text-[#7d828e]">
+        {pl.trackCount > 0 ? `${pl.trackCount} parça` : pl.description || pl.ownerName}
+      </span>
+      {#if isOtherUser}
+        {@const saved = isPlaylistInLibrary(pl.id)}
+        <button
+          type="button"
+          disabled={playlistSaveBusyId === pl.id}
+          onclick={(e) => {
+            e.stopPropagation();
+            void toggleSavePlaylist(pl);
+          }}
+          class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 {saved
+            ? 'bg-[#38d9e8]/18 text-[#5eead4] hover:bg-red-500/15 hover:text-red-300'
+            : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
+          title={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+          aria-label={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+        >
+          <Icon name={saved ? "check" : "plus"} size={12} />
+        </button>
+      {/if}
+    </div>
+  </div>
+{/snippet}
 
-      <!-- Identity & Interactive Stats -->
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#7d828e]">
-            {isOtherUser ? "Kullanıcı Profili" : "Spotify Profili"}
-          </span>
+{#snippet filterField(placeholder: string)}
+  <div
+    class="flex w-56 items-center gap-2 rounded-xl bg-[#131418] px-3 py-1.5 ring-1 ring-white/[0.07] focus-within:ring-white/[0.18]"
+  >
+    <Icon name="search" size={13} class="text-[#727783]" />
+    <input
+      type="text"
+      bind:value={listFilter}
+      {placeholder}
+      aria-label={placeholder}
+      class="w-full bg-transparent text-xs text-[#eceef2] placeholder-[#656a75] outline-none"
+    />
+    {#if listFilter}
+      <button
+        type="button"
+        onclick={() => (listFilter = "")}
+        class="text-[#727783] hover:text-white"
+        aria-label="Filtreyi temizle"
+      >
+        <Icon name="close" size={11} />
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet emptyNote(text: string, offerSearch: boolean)}
+  <div class="flex flex-col items-center px-5 py-10 text-center">
+    <p class="text-xs text-[#787d89]">{text}</p>
+    {#if offerSearch}
+      <button
+        type="button"
+        onclick={findPeople}
+        class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
+      >
+        <Icon name="search" size={12} />
+        <span>Kişi Bul</span>
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet skeletonCards(count: number)}
+  <div class={cardGrid} aria-hidden="true">
+    {#each Array.from({ length: count }, (_, i) => i) as i (i)}
+      <div class="aspect-square animate-pulse rounded-xl bg-white/[0.04]"></div>
+    {/each}
+  </div>
+{/snippet}
+
+<div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+  <!-- Hero -->
+  <div class="spox-profile-hero relative {wallCovers.length > 0 ? 'min-h-64' : ''}">
+    {#if wallCovers.length > 0}
+      <div class="spox-cover-wall" aria-hidden="true">
+        <div class="spox-cover-wall-rows">
+          {#each WALL_ROWS as start, row (row)}
+            <div class="flex gap-3" style={`margin-left: ${row % 2 ? -64 : 0}px`}>
+              {#each wallCovers as _, i (i)}
+                <img
+                  src={cachedCoverUrl(wallCovers[(start + i) % wallCovers.length], 128)}
+                  alt=""
+                  decoding="async"
+                  class="h-32 w-32 shrink-0 rounded-xl object-cover"
+                />
+              {/each}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="relative flex flex-wrap items-end gap-6">
+      {#if avatarSrc}
+        <img
+          src={cachedCoverUrl(avatarSrc, 144)}
+          alt={displayName}
+          class="h-36 w-36 shrink-0 rounded-full object-cover shadow-2xl"
+        />
+      {:else}
+        <div
+          class="flex h-36 w-36 shrink-0 items-center justify-center rounded-full text-5xl font-semibold text-[#eceef2] shadow-2xl"
+          style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.55), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.3));`}
+        >
+          {displayName.slice(0, 1).toUpperCase()}
+        </div>
+      {/if}
+
+      <div class="min-w-0 flex-1 basis-64">
+        <div class="flex items-center gap-2 text-[11px] font-medium text-[#8e939f]">
+          <span>{isOtherUser ? "Kullanıcı Profili" : "Profilin"}</span>
           {#if !isOtherUser && user?.product}
-            <span class="rounded-full bg-[#38d9e8]/15 px-2.5 py-0.5 text-[10.5px] font-medium capitalize text-[#5eead4] ring-1 ring-[#38d9e8]/30">
+            <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] capitalize text-[#5eead4]">
               {user.product}
             </span>
           {/if}
         </div>
-
-        <h1 class="mt-1 truncate text-2xl sm:text-3xl font-semibold tracking-tight text-[#eceef2]">
+        <h1 class="spox-profile-name mt-1 truncate font-extrabold text-[#eceef2]" title={displayName}>
           {displayName}
         </h1>
 
-        <div class="mt-3 flex flex-wrap items-center gap-2" class:hidden={isOtherUser && !profileView}>
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          {#if isOtherUser}
+            <button
+              type="button"
+              disabled={userFollowBusy}
+              onclick={() => void toggleFollowUser()}
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3.5 text-xs font-medium transition-colors disabled:opacity-50 {isTargetUserFollowed
+                ? 'bg-white/[0.08] text-[#eceef2] hover:bg-red-500/15 hover:text-red-300'
+                : 'bg-[#eceef2] text-[#111214] hover:bg-white'}"
+            >
+              <Icon name={isTargetUserFollowed ? "check" : "plus"} size={13} />
+              <span>{isTargetUserFollowed ? "Takip Ediliyor" : "Takip Et"}</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              onclick={findPeople}
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+            >
+              <Icon name="search" size={13} />
+              <span>Kişi Bul</span>
+            </button>
+          {/if}
+          {#if (isOtherUser && cleanTargetUserId) || user?.id}
+            <button
+              type="button"
+              onclick={() => {
+                const pid = (isOtherUser ? cleanTargetUserId : user?.id) ?? "";
+                if (!pid) return;
+                void navigator.clipboard
+                  .writeText(`https://open.spotify.com/user/${pid}`)
+                  .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
+              }}
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 text-xs text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+            >
+              <Icon name="link" size={13} />
+              <span>Bağlantıyı Kopyala</span>
+            </button>
+          {/if}
           <button
             type="button"
-            onclick={() => scrollToSection(playlistsSectionEl)}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
+            disabled={loading}
+            onclick={() => void loadProfile(true)}
+            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.06] text-[#d8dce3] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+            title="Yenile"
+            aria-label="Profili yenile"
           >
-            <strong class="font-semibold tabular-nums text-[#eceef2]">{displayPublicPlaylists.length}</strong>
-            <span>Açık Liste</span>
-          </button>
-
-          <button
-            type="button"
-            onclick={() => scrollToSection(followersSectionEl)}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
-          >
-            <strong class="font-semibold tabular-nums text-[#eceef2]">
-              {profileView?.followersCount ?? displayFollowers.length}
-            </strong>
-            <span>Takipçi</span>
-          </button>
-
-          <button
-            type="button"
-            onclick={() => scrollToSection(followingSectionEl)}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.045] px-3 py-1.5 text-xs text-[#a5aab5] transition-colors hover:bg-white/[0.09] hover:text-white"
-          >
-            <strong class="font-semibold tabular-nums text-[#eceef2]">
-              {profileView?.followingCount ?? displayFollowing.length}
-            </strong>
-            <span>Takip Edilen</span>
+            <Icon name="refresh" size={13} class={loading ? "animate-spin" : ""} />
           </button>
         </div>
-      </div>
-
-      <!-- Actions -->
-      <div class="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
-        {#if isOtherUser}
-          <button
-            type="button"
-            disabled={userFollowBusy}
-            onclick={() => void toggleFollowUser()}
-            class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {isTargetUserFollowed
-              ? 'bg-white/[0.08] text-[#eceef2] ring-1 ring-white/[0.12] hover:bg-red-500/15 hover:text-red-300'
-              : 'bg-[#38d9e8] text-[#0d1014] hover:opacity-90'}"
-          >
-            <Icon name={isTargetUserFollowed ? "check" : "plus"} size={13} />
-            <span>{isTargetUserFollowed ? "Takip Ediliyor" : "Takip Et"}</span>
-          </button>
-
-          <button
-            type="button"
-            onclick={() => tabsStore.openTab({ id: "profile", title: "Profil", kind: "profile" })}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white"
-          >
-            <Icon name="user" size={13} />
-            <span>Profilim</span>
-          </button>
-        {/if}
-
-        {#if (isOtherUser && cleanTargetUserId) || user?.id}
-          <button
-            type="button"
-            onclick={() => {
-              const pid = (isOtherUser ? cleanTargetUserId : user?.id) ?? "";
-              if (!pid) return;
-              void navigator.clipboard
-                .writeText(`https://open.spotify.com/user/${pid}`)
-                .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
-            }}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white"
-          >
-            <Icon name="link" size={13} />
-            <span>Paylaş</span>
-          </button>
-        {/if}
-
-        <button
-          type="button"
-          disabled={loading}
-          onclick={() => void loadProfile(true)}
-          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
-        >
-          <Icon name="refresh" size={13} />
-          <span>{loading ? "Yükleniyor..." : "Yenile"}</span>
-        </button>
       </div>
     </div>
   </div>
 
-  {#if loading && isOtherUser && !profileView}
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {#each [1, 2, 3, 4] as s (s)}
-        <div class="h-44 animate-pulse rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.05]"></div>
-      {/each}
+  {#if profileError && !(isOtherUser && !profileView)}
+    <div class="mt-3 rounded-xl bg-red-500/10 px-3.5 py-2 text-xs text-red-300 ring-1 ring-red-500/20">
+      Profil güncellenemedi: {profileError}
     </div>
-  {:else if isOtherUser && profileError && !profileView}
-    <div class="rounded-2xl bg-white/[0.03] px-5 py-8 text-center ring-1 ring-white/[0.06]">
-      <p class="text-xs font-medium text-[#d8dce3]">Kullanıcı profili bulunamadı</p>
-      <p class="mt-1 text-[11px] text-[#7c818d]">
-        “{cleanTargetUserId}” için Spotify profili açılamadı. Görünen ad yerine Spotify kullanıcı ID'sini veya profil linkini (<span class="text-[#989da8]">open.spotify.com/user/...</span>) kullanmayı dene.
-      </p>
+  {/if}
+
+  {#if isOtherUser && !profileView}
+    <div class="mt-5">
+      {#if profileError}
+        <div class="px-5 py-10 text-center">
+          <p class="text-[13px] font-medium text-[#eceef2]">Profil açılamadı</p>
+          <p class="mx-auto mt-1 max-w-md text-xs text-[#7d828e]">{profileError}</p>
+          <button
+            type="button"
+            onclick={() => void loadProfile(true)}
+            class="mt-3 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1]"
+          >
+            Tekrar Dene
+          </button>
+        </div>
+      {:else}
+        {@render skeletonCards(8)}
+      {/if}
     </div>
   {:else}
-    <!-- 1. Top Artists of the Month (Own profile) -->
-    {#if !isOtherUser && topArtists.length > 0}
-      <section class="mb-7">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
-              Bu Ayın En Çok Dinlenen Sanatçıları
-            </h2>
-            <p class="text-[11px] text-[#787d89]">Son 4 haftada en çok dinlediklerin</p>
-          </div>
-          {@render scrollArrows(topArtistsRowEl)}
-        </div>
-        <div
-          bind:this={topArtistsRowEl}
-          onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
-          class="no-scrollbar -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
+    <div
+      class="mt-4 mb-5 flex flex-wrap gap-1 border-b border-white/[0.06]"
+      role="tablist"
+      aria-label="Profil bölümleri"
+    >
+      {#each sections as section (section.id)}
+        {@const active = activeSection === section.id}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active}
+          onclick={() => openSection(section.id)}
+          class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[12.5px] font-medium transition-colors {active
+            ? 'border-[#38d9e8] text-[#eceef2]'
+            : 'border-transparent text-[#8e939f] hover:text-white'}"
         >
+          <span>{section.label}</span>
+          {#if section.count !== null}
+            <span class="text-[11px] tabular-nums text-[#7d828e]">{section.count.toLocaleString("tr-TR")}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    {#if activeSection === "overview"}
+      {#if overviewEmpty}
+        {#if loading}
+          {@render skeletonCards(8)}
+        {:else}
+          {@render emptyNote(
+            isOtherUser ? "Bu profilde herkese açık bir şey yok." : "Profilinde gösterilecek bir şey yok.",
+            !isOtherUser
+          )}
+        {/if}
+      {/if}
+
+      {#if !isOtherUser && topArtists.length > 0}
+        <section class="mb-9">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            {@render sectionTitle("Bu Ay En Çok Dinlediğin Sanatçılar", "Son 4 hafta", null)}
+            {@render scrollArrows(topArtistsRowEl)}
+          </div>
+          <div
+            bind:this={topArtistsRowEl}
+            onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
+            class="no-scrollbar -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+          >
           {#each topArtists as artist (artist.id)}
             <button
               type="button"
               onclick={() =>
                 tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
-              class="spox-cv-card group flex w-36 shrink-0 flex-col items-center rounded-2xl bg-[#16181d] p-3 text-center ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+              class="spox-cv-card spox-cover-card group flex w-36 shrink-0 flex-col items-center text-center"
             >
-              <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05] ring-1 ring-white/[0.07]">
+              <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
                 {#if artist.imageUrl}
                   <img
                     src={cachedCoverUrl(artist.imageUrl, 160)}
@@ -593,20 +787,16 @@
               <div class="mt-0.5 text-[10.5px] text-[#7d828e]">Sanatçı</div>
             </button>
           {/each}
-        </div>
-      </section>
-    {/if}
+          </div>
+        </section>
+      {/if}
 
-    <!-- 2. Top Tracks of the Month (Own profile) -->
-    {#if !isOtherUser && topTracks.length > 0}
-      <section class="mb-7">
-        <div class="mb-3">
-          <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
-            Bu Ayın En Çok Dinlenen Parçaları
-          </h2>
-          <p class="text-[11px] text-[#787d89]">En sık tekrar ettiğin parçalar</p>
-        </div>
-        <div class="space-y-1 rounded-2xl bg-[#15171c] p-2 ring-1 ring-white/[0.06]">
+      {#if !isOtherUser && topTracks.length > 0}
+        <section class="mb-9">
+          <div class="mb-3">
+            {@render sectionTitle("Bu Ay En Çok Dinlediğin Şarkılar", "Son 4 hafta", null)}
+          </div>
+          <div class="-mx-2.5 space-y-0.5">
           {#each topTracks as track, idx (track.id + ":" + idx)}
             {@const active = spotifyStore.playback?.track?.uri === track.uri}
             {@const liked = spotifyStore.isTrackLiked(track.id)}
@@ -665,211 +855,122 @@
               </span>
             </div>
           {/each}
-        </div>
-      </section>
-    {/if}
-
-    <!-- 3. Herkese Açık Çalma Listeleri -->
-    {#if displayPublicPlaylists.length > 0}
-      <section bind:this={playlistsSectionEl} class="mb-7">
-        <div class="mb-3 flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
-              Herkese Açık Çalma Listeleri
-            </h2>
-            <p class="text-[11px] text-[#787d89]">{displayPublicPlaylists.length} çalma listesi</p>
           </div>
-          {@render scrollArrows(publicPlaylistsRowEl)}
-        </div>
-        <div
-          bind:this={publicPlaylistsRowEl}
-          onwheel={(e) => handleRowWheel(e, publicPlaylistsRowEl)}
-          class="no-scrollbar -mt-1 -ml-px flex gap-3.5 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
-        >
-          {#each displayPublicPlaylists as pl (pl.id)}
-            <div
-              role="button"
-              tabindex="0"
-              onclick={() => tabsStore.openPlaylistTab(pl)}
-              onkeydown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  tabsStore.openPlaylistTab(pl);
-                }
-              }}
-              class="spox-cv-card group flex w-44 shrink-0 cursor-pointer flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.05] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
-            >
-              <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
-                <PlaylistCover
-                  imageUrl={pl.imageUrl}
-                  mosaicUrls={pl.mosaicUrls}
-                  alt={pl.name}
-                  sizeClass="h-full w-full"
-                  roundedClass="rounded-xl"
-                  iconSize={22}
-                />
-                <button
-                  type="button"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    void spotifyStore.playContext(pl.uri, false);
-                  }}
-                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
-                  title="Listeyi çal"
-                  aria-label="{pl.name} listesini çal"
-                >
-                  <Icon name="play" size={15} />
-                </button>
-              </div>
-              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
-              <div class="mt-0.5 flex items-center justify-between gap-1.5">
-                <span class="truncate text-[11px] text-[#7d828e]">
-                  {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.description || pl.ownerName)}
-                </span>
-                {#if isOtherUser}
-                  {@const saved = isPlaylistInLibrary(pl.id)}
-                  <button
-                    type="button"
-                    disabled={playlistSaveBusyId === pl.id}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      void toggleSavePlaylist(pl);
-                    }}
-                    class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 {saved
-                      ? 'bg-[#38d9e8]/18 text-[#5eead4] hover:bg-red-500/15 hover:text-red-300'
-                      : 'bg-white/[0.06] text-[#a5aab5] hover:bg-white/[0.14] hover:text-white'}"
-                    title={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
-                    aria-label={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
-                  >
-                    <Icon name={saved ? "check" : "plus"} size={12} />
-                  </button>
-                {/if}
-              </div>
-            </div>
+        </section>
+      {/if}
+
+      {#if displayPublicPlaylists.length > 0}
+        <section class="mb-9">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            {@render sectionTitle(
+              playlistsArePublic ? "Herkese Açık Listeler" : "Kitaplığındaki Listeler",
+              "",
+              displayPublicPlaylists.length > PREVIEW_COUNT ? "playlists" : null
+            )}
+          </div>
+          <div class={cardGrid}>
+            {#each displayPublicPlaylists.slice(0, PREVIEW_COUNT) as pl (pl.id)}
+              {@render playlistCard(pl)}
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if displayFollowing.length > 0}
+        <section class="mb-9">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            {@render sectionTitle(
+              "Takip Edilenler",
+              "",
+              displayFollowing.length > PREVIEW_COUNT ? "following" : null
+            )}
+          </div>
+          <div class={cardGrid}>
+            {#each displayFollowing.slice(0, PREVIEW_COUNT) as person (person.uri)}
+              {@render personCard(person)}
+            {/each}
+          </div>
+        </section>
+      {/if}
+    {:else if activeSection === "playlists"}
+      <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11.5px] text-[#787d89]">
+          {playlistsArePublic ? "Profilde görünen herkese açık listeler" : "Kitaplığındaki listeler"}
+        </span>
+        {@render filterField("Listelerde ara...")}
+      </div>
+      {#if shownPlaylists.length > 0}
+        <div class={cardGrid}>
+          {#each shownPlaylists as pl (pl.id)}
+            {@render playlistCard(pl)}
           {/each}
         </div>
-      </section>
-    {/if}
-
-    <!-- 4. Takip Edilenler (Kullanıcı Hesapları & Sanatçılar) -->
-    {#if displayFollowing.length > 0}
-      <section bind:this={followingSectionEl} class="mb-7">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-3">
-            <div>
-              <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
-                Takip Edilenler ({profileView?.followingCount ?? displayFollowing.length})
-              </h2>
-              <p class="text-[11px] text-[#787d89]">
-                {followingUsersCount > 0
-                  ? `${followingUsersCount} kullanıcı • ${followingArtistsCount} sanatçı`
-                  : `${followingArtistsCount} sanatçı`}
-              </p>
-            </div>
-
-            {#if followingUsersCount > 0 && followingArtistsCount > 0}
-              <div class="flex gap-1 rounded-xl bg-[#111214] p-1 ring-1 ring-white/[0.05]">
-                {#each [
-                  { id: "all", label: `Tümü (${displayFollowing.length})` },
-                  { id: "users", label: `Kullanıcılar (${followingUsersCount})` },
-                  { id: "artists", label: `Sanatçılar (${followingArtistsCount})` },
-                ] as tab (tab.id)}
-                  {@const activeTab = followingFilter === tab.id}
-                  <button
-                    type="button"
-                    onclick={() => (followingFilter = tab.id as "all" | "users" | "artists")}
-                    class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors {activeTab
-                      ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                      : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
-                  >
-                    {tab.label}
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </div>
-
-          <div class="flex items-center gap-2">
-            {#if filteredFollowing.length > 5}
-              <button
-                type="button"
-                onclick={() => (expandFollowing = !expandFollowing)}
-                class="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
-              >
-                {expandFollowing ? "Yatay Görünüm" : "Tümünü Gör"}
-              </button>
-            {/if}
-            {#if !expandFollowing}
-              {@render scrollArrows(followingRowEl)}
-            {/if}
-          </div>
+      {:else if loading}
+        {@render skeletonCards(8)}
+      {:else}
+        {@render emptyNote(
+          listFilter.trim() ? "Bu ada uyan liste yok." : "Herkese açık liste yok.",
+          false
+        )}
+      {/if}
+    {:else if activeSection === "following"}
+      <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1.5">
+          {#each [
+            { id: "all" as const, label: "Tümü", count: displayFollowing.length },
+            { id: "users" as const, label: "Kullanıcılar", count: followingUsersCount },
+            { id: "artists" as const, label: "Sanatçılar", count: followingArtistsCount },
+          ] as option (option.id)}
+            <button
+              type="button"
+              aria-pressed={followingFilter === option.id}
+              onclick={() => (followingFilter = option.id)}
+              class="rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors {followingFilter ===
+              option.id
+                ? 'bg-[#eceef2] text-[#111214]'
+                : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1] hover:text-white'}"
+            >
+              {option.label} ({option.count})
+            </button>
+          {/each}
         </div>
-
-        {#if expandFollowing}
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {#each filteredFollowing as person (person.uri)}
-              {@render accountCard(person, person.isArtist ? "Sanatçı" : "Kullanıcı", true)}
-            {/each}
-          </div>
-        {:else}
-          <div
-            bind:this={followingRowEl}
-            onwheel={(e) => handleRowWheel(e, followingRowEl)}
-            class="no-scrollbar -mt-1 -ml-px flex gap-3 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
-          >
-            {#each filteredFollowing as person (person.uri)}
-              {@render accountCard(person, person.isArtist ? "Sanatçı" : "Kullanıcı", false)}
-            {/each}
-          </div>
-        {/if}
-      </section>
-    {/if}
-
-    <!-- 5. Takipçiler (Kullanıcı Hesapları) -->
-    {#if displayFollowers.length > 0}
-      <section bind:this={followersSectionEl}>
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-[14.5px] font-semibold tracking-tight text-[#eceef2]">
-              Takipçiler ({profileView?.followersCount ?? displayFollowers.length})
-            </h2>
-            <p class="text-[11px] text-[#787d89]">Profili takip eden kullanıcı hesapları</p>
-          </div>
-
-          <div class="flex items-center gap-2">
-            {#if displayFollowers.length > 5}
-              <button
-                type="button"
-                onclick={() => (expandFollowers = !expandFollowers)}
-                class="rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
-              >
-                {expandFollowers ? "Yatay Görünüm" : "Tümünü Gör"}
-              </button>
-            {/if}
-            {#if !expandFollowers}
-              {@render scrollArrows(followersRowEl)}
-            {/if}
-          </div>
+        {@render filterField("Takip edilenlerde ara...")}
+      </div>
+      {#if shownFollowing.length > 0}
+        <div class={cardGrid}>
+          {#each shownFollowing as person (person.uri)}
+            {@render personCard(person)}
+          {/each}
         </div>
-
-        {#if expandFollowers}
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {#each displayFollowers as person (person.uri)}
-              {@render accountCard(person, "Takipçi", true)}
-            {/each}
-          </div>
-        {:else}
-          <div
-            bind:this={followersRowEl}
-            onwheel={(e) => handleRowWheel(e, followersRowEl)}
-            class="no-scrollbar -mt-1 -ml-px flex gap-3 overflow-x-auto scroll-smooth pt-1 pl-px pb-1"
-          >
-            {#each displayFollowers as person (person.uri)}
-              {@render accountCard(person, "Takipçi", false)}
-            {/each}
-          </div>
-        {/if}
-      </section>
+      {:else if loading}
+        {@render skeletonCards(8)}
+      {:else}
+        {@render emptyNote(
+          listFilter.trim() ? "Bu ada uyan kimse yok." : "Burada takip edilen kimse yok.",
+          !isOtherUser
+        )}
+      {/if}
+    {:else}
+      <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11.5px] text-[#787d89]">
+          {isOtherUser ? "Bu profili takip edenler" : "Seni takip edenler"}
+        </span>
+        {@render filterField("Takipçilerde ara...")}
+      </div>
+      {#if shownFollowers.length > 0}
+        <div class={cardGrid}>
+          {#each shownFollowers as person (person.uri)}
+            {@render personCard(person)}
+          {/each}
+        </div>
+      {:else if loading}
+        {@render skeletonCards(8)}
+      {:else}
+        {@render emptyNote(
+          listFilter.trim() ? "Bu ada uyan takipçi yok." : "Henüz takipçi yok.",
+          false
+        )}
+      {/if}
     {/if}
   {/if}
 </div>

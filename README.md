@@ -28,9 +28,10 @@
 
 - **Ultra Düşük RAM & Güç Tüketimi:** Aktif kullanımda düşük bellek ayak izi; **Eco Tray Mode** (pencere kapatıldığında WebView'ı sonlandırma) ile arka planda müzik çalarken **~15–25 MB RAM** ve **<%0.5 CPU**. Ayarlar içindeki canlı RAM monitörü Windows Görev Yöneticisi ile birebir ölçüm sunar.
 - **Bağımsız Yerel Ses Motoru (`librespot 0.8`):** Resmi Spotify uygulaması kapalıyken bile doğrudan çalar; **96 / 160 / 320 kbps** akış kalitesi ve **10-band Rust Ekolayzer (EQ)** destekler *(Spotify Premium gerektirir)*.
-- **5 Ana Tema & Özel Vurgu Rengi:** **Koyu**, **Gece (AMOLED)**, **Okyanus**, **Orman** ve **Açık** temaları arasında katmanlı geçiş animasyonu + özel mat renk seçici ile tüm çubuk ve vurguları kişiselleştirme.
+- **12 Tema & Özel Vurgu Rengi:** Koyu temalar (**Koyu, Gece, Grafit, Okyanus, Kutup, Orman, Mor Gece, Şarap, Kahve**) ve açık temalar (**Açık, Krem, Lavanta**), katmanlı geçiş animasyonu ve özel vurgu rengi seçici.
 - **Yenilenen Boyutlandırılabilir Mini Oynatıcı:** Kenarlardan serbestçe büyütüp küçültme veya tek tıkla **Kompakt Çubuk**, **Orta Mod** ve **Albüm Kartı** görünümleri arasında geçiş, her zaman üstte sabitleme ve canlı beğeni senkronu.
-- **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı. **Modern Kart**, **Kompakt Şerit** ve **Minimal** stilleri, Spox vurgu rengi uyumu ve duraklatınca gizleme seçeneği.
+- **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı. 4 düzen (**Kart, Şerit, Dikey, Plak**), 8 tema, renk, boyut, köşe ve gösterilecek bilgi seçenekleri; hepsi ayarlarda canlı önizlemeyle. Değişiklikler OBS'e kendiliğinden yansır.
+- **Spotify Mixleri, Arkadaşlar & Yenilikler:** Hesabına özel mixler, takip ettiğin kişilerin dinledikleri ve sanatçılarının yeni çıkanları. Spotify bağlantısı yapıştırarak ekleme ve kişi arama.
 - **4 Katmanlı Şarkı Sözü Motoru:** Büyük ekran senkronize şarkı sözleri, albüm rengine uyumlu arka plan ve Türkçe/nadir parçalarda yüksek kapsama oranı.
 - **Masaüstü & Sosyal Entegrasyonlar:** Gerçek **"Spox dinliyor"** Discord Rich Presence, Windows SMTC medya kontrolleri, global kısayollar, dinleme etkinliği istatistikleri, podcast desteği ve otomatik uygulama güncellemesi.
 - **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).

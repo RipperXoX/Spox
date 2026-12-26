@@ -28,20 +28,11 @@
   let popLeft = $state(16);
   let popTop = $state(16);
 
-  const ownedPlaylists = $derived.by(() => {
-    const user = spotifyStore.user;
-    if (!user) return [];
-    const q = query.trim().toLowerCase();
-    return spotifyStore.playlists.filter((p) => {
-      const editable =
-        p.collaborative ||
-        !p.ownerName ||
-        p.ownerName === user.id ||
-        p.ownerName === user.displayName;
-      if (!editable) return false;
-      return !q || p.name.toLowerCase().includes(q);
-    });
-  });
+  const ownedPlaylists = $derived(
+    spotifyStore.editablePlaylists.filter((p) =>
+      p.name.toLowerCase().includes(query.trim().toLowerCase())
+    )
+  );
 
   function computePosition() {
     if (!triggerEl) return;

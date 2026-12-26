@@ -4,7 +4,7 @@
  * Uses Edge WebView2's built-in Widevine EME DRM (no second browser window, no React web app).
  * Only loaded when:
  * 1) Native `librespot` hits Spotify's server-side `error audio key 0 1` restriction, OR
- * 2) The user manually selects "Uyumlu (Resmi DRM)" in Settings.
+ * 2) The user manually selects "Uyumlu" in Settings.
  *
  * Loaded on first play. `stop()` removes the SDK and its iframe again and asks the browser to
  * free memory, because only then does it end its DRM process (about 90 MB in all).
@@ -202,7 +202,7 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
     ).catch(() => null);
     if (probe?.status === 429) {
       throw new Error(
-        "Uyumlu (Resmi DRM) motoru için aşağıdan kendi ücretsiz Spotify Developer Client ID'nizi girin (ortak kimlik Web SDK'da 429 hız limitine takılıyor)."
+        "Uyumlu motor için aşağıdan kendi ücretsiz Spotify kimliğini (Client ID) bağla."
       );
     }
     if (probe?.status === 401 || probe?.status === 403) {

@@ -9,6 +9,7 @@
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod shortcuts;
+pub mod sleep_timer;
 
 use serde::Serialize;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
@@ -443,13 +444,17 @@ pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
     if state.audio.is_active_playback().await {
         match action {
             "play" => {
-                let _ = state.audio.play().await;
+                let _ = state.audio.resume_or_reload().await;
             }
             "pause" => {
                 let _ = state.audio.pause().await;
             }
             "toggle" => {
-                let _ = state.audio.play_pause().await;
+                if state.audio.status().await.is_playing {
+                    let _ = state.audio.pause().await;
+                } else {
+                    let _ = state.audio.resume_or_reload().await;
+                }
             }
             "next" => {
                 let _ = state.audio.next().await;
@@ -489,9 +494,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
     let state = app.state::<crate::commands::AppState>();
     match action {
         "play" => {
-            if state.audio.spclient_device_command(None, "resume", None).await.is_err() {
-                let _ = state.spotify.play(None, None, None, None).await;
-            }
+            let _ = crate::commands::resume_playback(app, &state, None, None).await;
         }
         "pause" => {
             if state.audio.spclient_device_command(None, "pause", None).await.is_err() {
@@ -499,19 +502,23 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
             }
         }
         "toggle" => {
-            if let Ok((Some(pb), _)) = state.audio.spclient_get_cluster_playback_and_queue().await {
-                let cmd = if pb.is_playing { "pause" } else { "resume" };
-                let _ = state.audio.spclient_device_command(None, cmd, None).await;
-            } else if let Ok(Some(pb)) = state.spotify.get_playback_state().await {
-                if pb.is_playing {
-                    let _ = state.spotify.pause(None).await;
-                } else {
-                    let _ = state.spotify.play(None, None, None, None).await;
-                }
+            let playing = match state.audio.spclient_get_cluster_playback_and_queue().await {
+                Ok((playback, _)) => playback.is_some_and(|pb| pb.is_playing),
+                Err(_) => matches!(
+                    state.spotify.get_playback_state().await,
+                    Ok(Some(pb)) if pb.is_playing
+                ),
+            };
+            if !playing {
+                let _ = crate::commands::resume_playback(app, &state, None, None).await;
+            } else if state.audio.spclient_device_command(None, "pause", None).await.is_err() {
+                let _ = state.spotify.pause(None).await;
             }
         }
         "next" => {
-            if state.audio.spclient_device_command(None, "next", None).await.is_err() {
+            if state.audio.spclient_device_command(None, "next", None).await.is_err()
+                && !state.audio.wake_and_skip(true).await
+            {
                 let _ = state.spotify.next_track(None).await;
             }
         }
@@ -520,7 +527,8 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
                 .audio
                 .spclient_device_command(None, "prev", None)
                 .await
-                .is_err() =>
+                .is_err()
+                && !state.audio.wake_and_skip(false).await =>
         {
             let _ = state.spotify.previous_track(None).await;
         }

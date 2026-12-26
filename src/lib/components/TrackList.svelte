@@ -18,6 +18,9 @@
     hasMore?: boolean;
     loadingMore?: boolean;
     onLoadMore?: () => void;
+    /** Shown instead of an empty list when the songs could not be loaded. */
+    errorText?: string | null;
+    onRetry?: () => void;
   }
 
   let {
@@ -30,6 +33,8 @@
     hasMore = false,
     loadingMore = false,
     onLoadMore,
+    errorText = null,
+    onRetry,
   }: Props = $props();
 
   const OVERSCAN = 8;
@@ -49,6 +54,8 @@
 
   // Right-click / ••• context menu state
   let menuTrack = $state<TrackItem | null>(null);
+  /// Row of that song in `tracks`. It may be in the list more than once.
+  let menuIndex = $state(-1);
   let menuX = $state(0);
   let menuY = $state(0);
   let showPlaylistSub = $state(false);
@@ -150,7 +157,8 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  function openMenu(track: TrackItem, x: number, y: number) {
+  function openMenu(track: TrackItem, row: number, x: number, y: number) {
+    menuIndex = displayedTracks === tracks ? row : tracks.indexOf(track);
     const maxW = typeof window !== "undefined" ? window.innerWidth - 240 : x;
     const maxH = typeof window !== "undefined" ? window.innerHeight - 360 : y;
     menuTrack = track;
@@ -185,7 +193,20 @@
 
 {#if tracks.length === 0}
   <div class="rounded-xl bg-white/[0.02] px-6 py-10 text-center text-xs text-[#727783]">
-    {emptyText}
+    {#if errorText}
+      <p class="text-[#b7bcc6]">{errorText.replace(/^Error: /, "")}</p>
+      {#if onRetry}
+        <button
+          type="button"
+          onclick={onRetry}
+          class="mt-3 rounded-xl bg-white/[0.06] px-4 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1]"
+        >
+          Tekrar Dene
+        </button>
+      {/if}
+    {:else}
+      {emptyText}
+    {/if}
   </div>
 {:else}
   <div class="flex min-h-0 flex-1 flex-col">
@@ -297,12 +318,16 @@
               }}
               oncontextmenu={(e) => {
                 e.preventDefault();
-                openMenu(track, e.clientX, e.clientY);
+                openMenu(track, absoluteIndex, e.clientX, e.clientY);
               }}
               style="height: {rowHeight}px;"
               class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {isCurrent
                 ? 'bg-white/[0.06]'
-                : ''} {dragOverIdx === absoluteIndex ? 'border-t-2 border-[#38d9e8]' : ''}"
+                : ''} {dragOverIdx !== absoluteIndex
+                ? ''
+                : (dragFromIdx ?? 0) < absoluteIndex
+                  ? 'border-b-2 border-[#38d9e8]'
+                  : 'border-t-2 border-[#38d9e8]'}"
             >
               <span class="flex items-center justify-center text-[11px] tabular-nums text-[#6d727e]">
                 {#if isCurrent}
@@ -461,7 +486,7 @@
                   type="button"
                   onclick={(e) => {
                     e.stopPropagation();
-                    openMenu(track, e.clientX, e.clientY);
+                    openMenu(track, absoluteIndex, e.clientX, e.clientY);
                   }}
                   class="flex h-6 w-6 items-center justify-center rounded-md text-[#7c818d] opacity-0 hover:bg-white/[0.08] hover:text-white group-hover:opacity-100"
                   title="Seçenekler"
@@ -583,7 +608,7 @@
 
       {#if showPlaylistSub}
         <div class="my-1 max-h-40 space-y-0.5 overflow-y-auto rounded-xl bg-black/20 p-1">
-          {#each spotifyStore.playlists as pl (pl.id)}
+          {#each spotifyStore.editablePlaylists as pl (pl.id)}
             <button
               type="button"
               onclick={() => {
@@ -602,7 +627,9 @@
         <button
           type="button"
           onclick={() => {
-            if (playlistId) void spotifyStore.removeFromPlaylist(playlistId, activeMenuTrack);
+            if (playlistId && menuIndex >= 0) {
+              void spotifyStore.removeFromPlaylist(playlistId, activeMenuTrack, menuIndex);
+            }
             closeMenu();
           }}
           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-red-300/90 hover:bg-red-500/10"
@@ -659,13 +686,12 @@
       {/if}
 
       {#if playlistId}
-        {@const menuTrackIdx = tracks.findIndex((t) => t.uri === activeMenuTrack.uri)}
-        {#if menuTrackIdx > 0}
+        {#if menuIndex > 0}
           <button
             type="button"
             onclick={() => {
               if (playlistId) {
-                void spotifyStore.reorderPlaylistTrack(playlistId, menuTrackIdx, menuTrackIdx - 1);
+                void spotifyStore.reorderPlaylistTrack(playlistId, menuIndex, menuIndex - 1);
               }
               closeMenu();
             }}
@@ -675,12 +701,12 @@
             <span>Yukarı Taşı</span>
           </button>
         {/if}
-        {#if menuTrackIdx >= 0 && menuTrackIdx < tracks.length - 1}
+        {#if menuIndex >= 0 && menuIndex < tracks.length - 1}
           <button
             type="button"
             onclick={() => {
               if (playlistId) {
-                void spotifyStore.reorderPlaylistTrack(playlistId, menuTrackIdx, menuTrackIdx + 1);
+                void spotifyStore.reorderPlaylistTrack(playlistId, menuIndex, menuIndex + 1);
               }
               closeMenu();
             }}

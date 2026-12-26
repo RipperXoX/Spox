@@ -228,7 +228,7 @@
   </div>
 
   <!-- Storage & Download Preferences Card -->
-  <div class="mb-6 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-white/[0.06]">
+  <div class="mb-8">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <div class="text-xs font-medium text-[#eceef2]">
@@ -334,7 +334,7 @@
         </h2>
         <p class="text-[11px] text-[#787d89]">Çevrimdışı önbelleğe alınmış listelerin</p>
       </div>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+      <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
         {#each downloadedPlaylistCards as pl (pl.id)}
           <button
             type="button"
@@ -345,7 +345,7 @@
                 name: pl.name,
                 ownerName: pl.ownerName,
               })}
-            class="group flex flex-col rounded-2xl bg-[#16181d] p-3 text-left ring-1 ring-white/[0.06] transition-all hover:-translate-y-0.5 hover:bg-[#1c1f26]"
+            class="spox-cover-card group flex min-w-0 flex-col text-left"
           >
             <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
@@ -372,7 +372,7 @@
       İndirilenler yükleniyor...
     </div>
   {:else if stateData.items.length === 0}
-    <div class="flex h-48 flex-col items-center justify-center rounded-2xl bg-white/[0.02] text-center ring-1 ring-white/[0.05]">
+    <div class="flex h-48 flex-col items-center justify-center text-center">
       <Icon name="download" size={24} class="mb-2 text-[#6d727e]" />
       <div class="text-sm font-medium text-[#d5d8e0]">Henüz indirilen parça yok</div>
       <p class="mt-1 max-w-sm text-xs text-[#7d828e]">
@@ -380,7 +380,7 @@
       </p>
     </div>
   {:else}
-    <div class="space-y-1">
+    <div class="-mx-2.5 space-y-0.5">
       {#each stateData.items as item (item.track.id)}
         {@const active = spotifyStore.playback?.track?.uri === item.track.uri}
         {@const liked = spotifyStore.isTrackLiked(item.track.id)}

@@ -9,7 +9,7 @@
   let { enabled = true }: Props = $props();
 
   const tint = $derived<CoverTint>(appState.coverTint ?? { r: 44, g: 82, b: 96 });
-  const isLight = $derived(appState.theme === "light");
+  const isLight = $derived(appState.isLight);
   const showTheme = $derived(enabled && !appState.ecoMode);
 
   // Pure CSS multi-stop gradient (zero heavy GPU blur-[72px] filter cost in WebView2).

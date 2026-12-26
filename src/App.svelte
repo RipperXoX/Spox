@@ -14,19 +14,25 @@
   import ProfileView from "./lib/components/ProfileView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import NowPlayingInfoPanel from "./lib/components/NowPlayingInfoPanel.svelte";
+  import FriendActivityPanel from "./lib/components/FriendActivityPanel.svelte";
   import QueuePanel from "./lib/components/QueuePanel.svelte";
   import PodcastsView from "./lib/components/PodcastsView.svelte";
   import SearchView from "./lib/components/SearchView.svelte";
   import ArtistView from "./lib/components/ArtistView.svelte";
   import AlbumView from "./lib/components/AlbumView.svelte";
+  import LinkModal from "./lib/components/LinkModal.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import { toCoverImage } from "./lib/coverImage";
+  import { errorMessage } from "./lib/errorMessage";
   import { FULLSCREEN_KEY, IS_MAC, MOD_KEY } from "./lib/platform";
+  import { hasSpotifyLink } from "./lib/spotifyLink";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
-  import { appState, type LayoutProfile } from "./lib/stores/app.svelte";
+  import { appState, type RightPaneMode, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
+  import { notificationsStore } from "./lib/stores/notifications.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
     cachedCoverUrl,
@@ -56,7 +62,6 @@
     freeBrowserMemory,
     isTauriRuntime,
     trimMemory,
-    uploadPlaylistCover,
     type SystemHealth,
     type UpdateInfo,
   } from "./lib/ipc/commands";
@@ -199,6 +204,7 @@
     const aPid = activePlaylistId;
     const sKind = splitKind;
     const sPid = splitPlaylistId;
+    void spotifyStore.listsVersion;
     if (!auth) return;
 
     untrack(() => {
@@ -244,7 +250,7 @@
     warmedUpCache = true;
     const timer = setTimeout(() => {
       if (document.hidden || !spotifyStore.isAuthenticated) return;
-      void getUserProfileView(false);
+      void getUserProfileView(false).catch(() => {});
       void getTopArtistsMonth(14).catch(() => {});
       void getListeningActivity().catch(() => {});
     }, 2200);
@@ -408,17 +414,35 @@
   let crossfadeActiveForUri: string | null = null;
   let crossfadeRestoreVol: number | null = null;
   let crossfadeSkippedUri: string | null = null;
+  let crossfadeVolumePick = 0;
   $effect(() => {
     const cfSec = appState.crossfadeSeconds;
     const pb = spotifyStore.playback;
     const tr = pb?.track;
-    if (crossfadeRestoreVol !== null && tr?.uri !== crossfadeActiveForUri) {
+    // A volume the user picks during the fade is the one to keep.
+    if (crossfadeRestoreVol !== null && spotifyStore.volumePicks !== crossfadeVolumePick) {
+      crossfadeVolumePick = spotifyStore.volumePicks;
+      crossfadeRestoreVol = spotifyStore.muted ? 0 : spotifyStore.lastVolume;
+    }
+    if (crossfadeRestoreVol !== null && (cfSec <= 0 || tr?.uri !== crossfadeActiveForUri)) {
       const restore = crossfadeRestoreVol;
       crossfadeRestoreVol = null;
       crossfadeActiveForUri = null;
       void spotifyStore.changeVolume(restore);
     }
-    if (cfSec <= 0 || !pb?.isPlaying || !tr || tr.durationMs < cfSec * 1000 + 8000) return;
+    // The volume and the skip only make sense for music that plays here. A song on repeat must
+    // not be skipped, and a podcast has no next song to fade into.
+    if (
+      cfSec <= 0 ||
+      !pb?.isPlaying ||
+      !tr ||
+      tr.durationMs < cfSec * 1000 + 8000 ||
+      !spotifyStore.playsHere ||
+      spotifyStore.repeatMode === "track" ||
+      tr.uri.startsWith("spotify:episode:")
+    ) {
+      return;
+    }
     const remainingMs = tr.durationMs - pb.progressMs;
     const cfMs = cfSec * 1000;
     if (remainingMs > cfMs) crossfadeSkippedUri = null;
@@ -426,6 +450,7 @@
       if (crossfadeActiveForUri !== tr.uri) {
         crossfadeActiveForUri = tr.uri;
         crossfadeRestoreVol = spotifyStore.muted ? 0 : spotifyStore.lastVolume;
+        crossfadeVolumePick = spotifyStore.volumePicks;
       }
       const baseVol = crossfadeRestoreVol ?? spotifyStore.lastVolume;
       const ratio = Math.max(0.08, remainingMs / cfMs);
@@ -547,6 +572,23 @@
     return () => clearInterval(id);
   });
 
+  // The bell shows what is new without being opened. A failed try is repeated sooner.
+  $effect(() => {
+    if (!spotifyStore.isAuthenticated || !engineRunning) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      await notificationsStore.load();
+      if (stopped) return;
+      timer = setTimeout(look, notificationsStore.error ? 2 * 60_000 : 31 * 60_000);
+    };
+    timer = setTimeout(look, 3000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  });
+
   onMount(() => {
     appState.applyUiScale();
     void getSystemHealth().then((res) => {
@@ -562,14 +604,17 @@
     });
     void spotifyStore.bootstrap();
 
-    // Quiet background update check 5s after startup (non-blocking, silent if offline).
-    const updateCheckTimer = setTimeout(() => {
+    // Quiet background update check 5s after startup (non-blocking, silent if offline), and again
+    // now and then, because Spox may run for days.
+    const lookForUpdate = () => {
       void checkForUpdate()
         .then((info) => {
           if (info) availableUpdate = info;
         })
         .catch(() => {});
-    }, 5000);
+    };
+    const updateCheckTimer = setTimeout(lookForUpdate, 5000);
+    const updateCheckInterval = setInterval(lookForUpdate, 6 * 3_600_000);
 
     let disposed = false;
     let unlistenPower: (() => void) | null = null;
@@ -610,16 +655,7 @@
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     const onStorageSync = (e: StorageEvent) => {
-      if (e.key === "spox:likeSync" && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue) as { id?: string; liked?: boolean };
-          if (parsed.id && typeof parsed.liked === "boolean") {
-            spotifyStore.likedIds = { ...spotifyStore.likedIds, [parsed.id]: parsed.liked };
-          }
-        } catch {
-          // ignore
-        }
-      }
+      if (e.key === "spox:likeSync" && e.newValue) spotifyStore.applyLikeSync(e.newValue);
     };
     window.addEventListener("storage", onStorageSync);
 
@@ -630,6 +666,7 @@
         void retryConnection();
         void spotifyStore.loadAuthenticatedData(false);
         void spotifyStore.refreshPlayback();
+        spotifyStore.retryFailedLists();
       }
     };
     const onOffline = () => {
@@ -648,11 +685,12 @@
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
-      const modalOpen = appState.commandPaletteOpen || playlistModalOpen;
+      const modalOpen =
+        appState.commandPaletteOpen || playlistModalOpen || Boolean(appState.linkModal);
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (!playlistModalOpen) {
+        if (!playlistModalOpen && !appState.linkModal) {
           appState.toggleCommandPalette();
         }
       } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
@@ -721,9 +759,23 @@
       }
     };
     window.addEventListener("keydown", onKeyDown);
+
+    // A Spotify link pasted anywhere outside a text field opens right away.
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, [contenteditable='true']")) return;
+      if (appState.commandPaletteOpen || playlistModalOpen || appState.linkModal) return;
+      const text = e.clipboardData?.getData("text") ?? "";
+      if (!spotifyStore.isAuthenticated || !hasSpotifyLink(text)) return;
+      e.preventDefault();
+      appState.linkModal = { link: text.trim() };
+    };
+    window.addEventListener("paste", onPaste);
     return () => {
       disposed = true;
+      window.removeEventListener("paste", onPaste);
       clearTimeout(updateCheckTimer);
+      clearInterval(updateCheckInterval);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("storage", onStorageSync);
@@ -788,7 +840,7 @@
     name: string;
     description: string;
     isPublic?: boolean;
-    coverBase64?: string | null;
+    cover?: string | null;
   }) {
     let targetId: string | null = null;
     if (playlistModalMode === "create") {
@@ -799,6 +851,9 @@
       );
       targetId = created.id;
       tabsStore.openPlaylistTab(created);
+      // Trying again after a failed cover must not create the list twice.
+      playlistModalMode = "edit";
+      editingPlaylistId = created.id;
     } else if (editingPlaylistId) {
       targetId = editingPlaylistId;
       await spotifyStore.editUserPlaylist(
@@ -809,10 +864,39 @@
       );
       tabsStore.renamePlaylistTab(editingPlaylistId, data.name);
     }
-    if (targetId && data.coverBase64) {
-      await uploadPlaylistCover(targetId, data.coverBase64);
-      spotifyStore.showToast("Kapak fotoğrafı güncellendi");
-      void spotifyStore.loadAuthenticatedData(true);
+    if (targetId && data.cover !== undefined) {
+      try {
+        await spotifyStore.setPlaylistCover(targetId, data.cover);
+      } catch (err) {
+        throw new Error(`Liste kaydedildi, kapak değişmedi: ${errorMessage(err)}`);
+      }
+    }
+  }
+
+  let coverInputEl = $state<HTMLInputElement | null>(null);
+  let coverTargetId: string | null = null;
+  let coverBusyId = $state<string | null>(null);
+
+  function pickPlaylistCover(playlistId: string) {
+    if (coverBusyId) return;
+    coverTargetId = playlistId;
+    coverInputEl?.click();
+  }
+
+  async function handleCoverPicked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    const playlistId = coverTargetId;
+    // Picking the same file again must fire the event again.
+    input.value = "";
+    if (!file || !playlistId) return;
+    coverBusyId = playlistId;
+    try {
+      await spotifyStore.setPlaylistCover(playlistId, await toCoverImage(file));
+    } catch (err) {
+      spotifyStore.showToast(`Kapak değişmedi: ${errorMessage(err)}`);
+    } finally {
+      coverBusyId = null;
     }
   }
 
@@ -942,7 +1026,7 @@
     ? 'eco-mode'
     : ''}"
 >
-  <TabBar />
+  <TabBar update={availableUpdate} onInstallUpdate={() => void handleInstallUpdate()} />
 
   {#if appState.playerPosition === "top"}
     {@render playerBar()}
@@ -1035,6 +1119,15 @@
           >
             <Icon name="plus" size={14} />
           </button>
+          <button
+            type="button"
+            onclick={() => (appState.linkModal = { link: "" })}
+            class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-[#878c98] transition-colors hover:bg-white/[0.09] hover:text-white"
+            title="Spotify bağlantısıyla ekle"
+            aria-label="Spotify bağlantısıyla ekle"
+          >
+            <Icon name="link" size={14} />
+          </button>
 
           <div class="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto py-0.5">
             {#each spotifyStore.playlists as pl (pl.id)}
@@ -1086,6 +1179,15 @@
                 title="Sıralamayı değiştir (Varsayılan / A-Z / Parça)"
               >
                 {appState.playlistSort === "alpha" ? "A-Z" : appState.playlistSort === "tracks" ? "#" : "↕"}
+              </button>
+              <button
+                type="button"
+                onclick={() => (appState.linkModal = { link: "" })}
+                class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
+                title="Spotify bağlantısıyla ekle"
+                aria-label="Spotify bağlantısıyla ekle"
+              >
+                <Icon name="link" size={12} />
               </button>
               <button
                 type="button"
@@ -1297,7 +1399,7 @@
         {#if tabsStore.activeTab?.kind === "liked"}
           <div class="mb-5 flex items-center justify-between">
             <div>
-              <h1 class="text-xl font-medium tracking-tight text-[#eceef2]">Beğenilen Şarkılar</h1>
+              <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Beğenilen Şarkılar</h1>
               <p class="mt-0.5 text-xs text-[#7d828e]">
                 {spotifyStore.likedTotal > spotifyStore.likedTracks.length
                   ? `${spotifyStore.likedTracks.length} / ${spotifyStore.likedTotal} parça`
@@ -1324,6 +1426,8 @@
               emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
                 ? "Beğenilen şarkılar yükleniyor..."
                 : "Beğenilen şarkı bulunamadı."}
+              errorText={spotifyStore.likedError}
+              onRetry={() => void spotifyStore.loadLikedTracks(true)}
             />
           {/key}
         {:else if tabsStore.activeTab?.kind === "playlist" && tabsStore.activeTab.playlistId}
@@ -1352,14 +1456,30 @@
                   ).slice(0, 4)
                 : []}
           <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
-            <PlaylistCover
-              imageUrl={plCoverUrl}
-              mosaicUrls={plMosaicUrls}
-              alt={tabsStore.activeTab.title}
-              sizeClass="h-32 w-32 shadow-xl"
-              roundedClass="rounded-2xl"
-              iconSize={30}
-            />
+            <div class="group relative h-32 w-32 shrink-0">
+              <PlaylistCover
+                imageUrl={plCoverUrl}
+                mosaicUrls={plMosaicUrls}
+                alt={tabsStore.activeTab.title}
+                sizeClass="h-32 w-32 shadow-xl"
+                roundedClass="rounded-2xl"
+                iconSize={30}
+              />
+              {#if canEditPl}
+                <button
+                  type="button"
+                  disabled={coverBusyId !== null}
+                  onclick={() => pickPlaylistCover(pid)}
+                  class="spox-cover-edit absolute inset-0 flex items-center justify-center rounded-2xl text-xs font-medium transition-opacity focus-visible:opacity-100 group-hover:opacity-100 {coverBusyId ===
+                  pid
+                    ? 'opacity-100'
+                    : 'opacity-0'}"
+                  aria-label="Kapak fotoğrafını değiştir"
+                >
+                  {coverBusyId === pid ? "Yükleniyor..." : "Fotoğraf Seç"}
+                </button>
+              {/if}
+            </div>
 
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
@@ -1503,13 +1623,25 @@
                               pid,
                               plSummary?.name || tabsStore.activeTab?.title || "",
                               plSummary?.description ?? "",
-                              plSummary?.imageUrl ? cachedCoverUrl(plSummary.imageUrl) : null
+                              plSummary?.imageUrl ?? null
                             );
                           }}
                           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                         >
                           <Icon name="settings" size={13} />
                           <span>Düzenle / Gizlilik</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onclick={() => {
+                            playlistMenuOpen = false;
+                            pickPlaylistCover(pid);
+                          }}
+                          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                        >
+                          <Icon name="image" size={13} />
+                          <span>Kapak Fotoğrafı Seç</span>
                         </button>
 
                         <button
@@ -1631,6 +1763,8 @@
               emptyText={plMeta?.loadingMore || !plLoaded
                 ? "Parçalar yükleniyor..."
                 : "Bu çalma listesinde henüz parça yok."}
+              errorText={spotifyStore.playlistErrors[pid]}
+              onRetry={() => void spotifyStore.loadPlaylistTracks(pid, true)}
             />
           {/key}
         {:else if tabsStore.activeTab?.kind === "artist" && tabsStore.activeTab.entityId}
@@ -1698,21 +1832,25 @@
         >
           <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
-              <div class="flex min-w-0 items-center gap-4">
+              <div class="flex min-w-0 items-center gap-3">
                 {#each [
-                  { id: "info", label: "Bilgi" },
-                  { id: "queue", label: "Sıra" },
-                  { id: "recent", label: "Son Çalınanlar" },
+                  { id: "info", label: "Bilgi", title: "Parça Bilgisi" },
+                  { id: "queue", label: "Sıra", title: "Çalma Sırası" },
+                  { id: "recent", label: "Geçmiş", title: "Son Çalınanlar" },
+                  { id: "friends", label: "Arkadaşlar", title: "Arkadaş Etkinliği" },
                 ] as tab (tab.id)}
                   {@const active = appState.rightPaneMode === tab.id}
                   <button
                     type="button"
-                    onclick={() => (appState.rightPaneMode = tab.id as "info" | "queue" | "recent")}
-                    class="relative whitespace-nowrap pb-1 text-[12px] transition-colors {active
+                    onclick={() => (appState.rightPaneMode = tab.id as RightPaneMode)}
+                    title={tab.title}
+                    class="relative flex {tab.id === 'friends'
+                      ? 'min-w-0'
+                      : 'shrink-0'} pb-1 text-[12px] transition-colors {active
                       ? 'font-semibold text-[#eceef2]'
                       : 'font-medium text-[#7a7f8b] hover:text-[#c7cbd4]'}"
                   >
-                    {tab.label}
+                    <span class="truncate">{tab.label}</span>
                     {#if active}
                       <span class="absolute right-0 -bottom-[9px] left-0 h-[2px] rounded-full bg-[#38d9e8]"></span>
                     {/if}
@@ -1737,6 +1875,8 @@
               <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
                 {#if appState.rightPaneMode === "queue"}
                   <QueuePanel />
+                {:else if appState.rightPaneMode === "friends"}
+                  <FriendActivityPanel />
                 {:else if appState.rightPaneMode === "recent"}
                   <div class="flex min-h-0 flex-1 flex-col">
                     <div class="mb-2 flex items-center justify-between">
@@ -1803,6 +1943,8 @@
                 emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
                   ? "Beğenilen şarkılar yükleniyor..."
                   : "Beğenilen şarkı yok."}
+                errorText={spotifyStore.likedError}
+                onRetry={() => void spotifyStore.loadLikedTracks(true)}
               />
             {/key}
           {:else if split.kind === "playlist" && split.playlistId}
@@ -1822,6 +1964,8 @@
                 emptyText={spMeta?.loadingMore || !spLoaded
                   ? "Parçalar yükleniyor..."
                   : "Bu çalma listesinde parça yok."}
+                errorText={spotifyStore.playlistErrors[spid]}
+                onRetry={() => void spotifyStore.loadPlaylistTracks(spid, true)}
               />
             {/key}
           {:else}
@@ -1838,22 +1982,50 @@
 </div>
 
 <CommandPalette />
+<LinkModal />
+
+<input
+  bind:this={coverInputEl}
+  type="file"
+  accept="image/*"
+  onchange={(e) => void handleCoverPicked(e)}
+  class="hidden"
+/>
 
 <PlaylistModal
   open={playlistModalOpen}
   mode={playlistModalMode}
   initialName={editingInitialName}
   initialDescription={editingInitialDesc}
-  initialCoverUrl={editingInitialCover}
+  initialCoverUrl={editingInitialCover ? cachedCoverUrl(editingInitialCover) : null}
+  coverRemovable={!editingInitialCover?.includes("mosaic.scdn.co")}
   onClose={() => (playlistModalOpen = false)}
   onSubmit={handlePlaylistModalSubmit}
 />
 
 {#if spotifyStore.toastMessage}
   <div
-    class="spox-toast-enter pointer-events-none fixed bottom-22 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-[#22242a] px-4 py-2 text-xs text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.08]"
+    class="spox-toast-enter fixed bottom-22 left-1/2 z-50 flex max-w-[min(560px,90vw)] -translate-x-1/2 items-center gap-3 rounded-xl bg-[#22242a] px-4 py-2 text-xs text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/[0.08] {spotifyStore.toastAction
+      ? ''
+      : 'pointer-events-none'}"
+    role="status"
   >
-    {spotifyStore.toastMessage}
+    <span class="min-w-0 truncate">{spotifyStore.toastMessage}</span>
+    {#if spotifyStore.toastAction}
+      {@const action = spotifyStore.toastAction}
+      <button
+        type="button"
+        onclick={() => {
+          // Hiding it clears `action` as well.
+          const { run } = action;
+          spotifyStore.hideToast();
+          run();
+        }}
+        class="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#5eead4] transition-colors hover:bg-white/[0.1]"
+      >
+        {action.label}
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -1895,7 +2067,7 @@
         <button
           type="button"
           onclick={() => {
-            spotifyStore.setSleepTimer(mins);
+            void spotifyStore.setSleepTimer(mins);
             sleepPanelOpen = false;
           }}
           class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.07] hover:text-white"
@@ -1908,7 +2080,7 @@
         <button
           type="button"
           onclick={() => {
-            spotifyStore.setSleepTimer(null);
+            void spotifyStore.setSleepTimer(null);
             sleepPanelOpen = false;
           }}
           class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15"
@@ -1999,15 +2171,9 @@
   {@const mTrack = spotifyStore.playback.track}
   {@const mDownloaded = spotifyStore.isTrackDownloaded(mTrack.id)}
   {@const mDownloading = spotifyStore.isTrackDownloading(mTrack.id)}
-  {@const mWritablePlaylists = spotifyStore.playlists.filter((p) => {
-    const u = spotifyStore.user;
-    if (!u) return false;
-    const editable =
-      p.collaborative || !p.ownerName || p.ownerName === u.id || p.ownerName === u.displayName;
-    if (!editable) return false;
-    const q = trackMenuPlaylistQuery.trim().toLowerCase();
-    return !q || p.name.toLowerCase().includes(q);
-  })}
+  {@const mWritablePlaylists = spotifyStore.editablePlaylists.filter((p) =>
+    p.name.toLowerCase().includes(trackMenuPlaylistQuery.trim().toLowerCase())
+  )}
   <div
     class="fixed inset-0 z-50"
     role="presentation"
@@ -2440,8 +2606,8 @@
         <button
           type="button"
           onclick={() => (sleepPanelOpen = !sleepPanelOpen)}
-          class="hidden h-8 items-center gap-1 rounded-xl px-2 text-[11px] transition-colors lg:flex {spotifyStore.sleepTimerEndsAt
-            ? 'bg-[#38d9e8]/15 text-[#5eead4] ring-1 ring-[#38d9e8]/35'
+          class="hidden h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors lg:flex {spotifyStore.sleepTimerEndsAt
+            ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Uyku Zamanlayıcısı"
           aria-label="Uyku Zamanlayıcısı"
@@ -2455,8 +2621,8 @@
         <button
           type="button"
           onclick={() => tabsStore.toggleLyricsMain()}
-          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {lyricsOpen
-            ? 'bg-white/[0.1] text-[#38d9e8]'
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {lyricsOpen
+            ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Şarkı Sözleri (Büyük Ekran)"
           aria-label="Şarkı Sözleri"
@@ -2474,8 +2640,8 @@
               tabsStore.openNowPlayingSplit();
             }
           }}
-          class="flex h-8 w-8 items-center justify-center rounded-xl transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'queue'
-            ? 'bg-white/[0.1] text-[#38d9e8]'
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'queue'
+            ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Çalma Sırası"
           aria-label="Çalma Sırası"
@@ -2493,8 +2659,8 @@
               tabsStore.openNowPlayingSplit();
             }
           }}
-          class="hidden h-8 w-8 items-center justify-center rounded-xl transition-colors lg:flex {splitIsNowPlaying && appState.rightPaneMode === 'info'
-            ? 'bg-white/[0.1] text-[#38d9e8]'
+          class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors lg:flex {splitIsNowPlaying && appState.rightPaneMode === 'info'
+            ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
           title="Parça ve Albüm Bilgisi"
           aria-label="Parça ve Albüm Bilgisi"
@@ -2558,7 +2724,7 @@
             onpointercancel={() => {
               isDraggingVolume = false;
             }}
-            class="spox-slider w-16 xl:w-24"
+            class="spox-slider w-12 lg:w-16 xl:w-24"
             aria-label="Ses seviyesi"
           />
         </div>
@@ -2567,7 +2733,7 @@
       <button
         type="button"
         onclick={() => (fullscreenPlayerOpen = true)}
-        class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
+        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
         title={`Tam Ekran Oynatıcı (${FULLSCREEN_KEY})`}
         aria-label="Tam Ekran Oynatıcı"
       >
@@ -2581,7 +2747,7 @@
             spotifyStore.showToast(`Mini oynatıcı açılamadı: ${String(err)}`);
           });
         }}
-        class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
+        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
         title="Mini Oynatıcı (Her zaman üstte)"
         aria-label="Mini Oynatıcı"
       >
@@ -2591,7 +2757,7 @@
       <button
         type="button"
         onclick={() => appState.togglePlayerPosition()}
-        class="flex h-8 w-8 items-center justify-center rounded-xl text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
+        class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
         title="Oynatıcı çubuğunu üste/alta taşı"
         aria-label="Oynatıcı çubuğu konumu"
       >
