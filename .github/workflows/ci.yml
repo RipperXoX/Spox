@@ -47,7 +47,8 @@ jobs:
 
   rust-macos:
     name: Rust Check & Clippy (macOS)
-    runs-on: macos-latest
+    # Intel: the Apple Silicon machines are often all taken, and the check then fails unstarted.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
