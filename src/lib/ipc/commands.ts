@@ -425,10 +425,10 @@ export async function setVolume(volumePercent: number, deviceId?: string): Promi
   return invoke("set_volume", { volumePercent, deviceId: deviceId ?? null });
 }
 
-/** Only changes what is heard here. Spotify is not told. */
-export async function fadeVolume(volumePercent: number): Promise<void> {
+/** How long songs fade out in Spox's own engine. It fades by itself, also in the tray. */
+export async function setFadeSeconds(seconds: number): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("fade_volume", { volumePercent });
+  return invoke("set_fade_seconds", { seconds });
 }
 
 export async function transferPlayback(deviceId: string, play = true): Promise<void> {
@@ -1179,15 +1179,31 @@ export interface HistoryEntry {
 }
 
 export interface DailyActivity {
-  label: string;
+  /** Year-month-day. */
+  date: string;
   count: number;
+  minutes: number;
+}
+
+export interface TopArtist {
+  name: string;
+  uri: string | null;
+  imageUrl: string | null;
+  plays: number;
+  minutes: number;
+}
+
+export interface TopTrack {
+  track: TrackItem;
+  plays: number;
 }
 
 export interface ListeningActivity {
   totalPlays: number;
   totalMinutes: number;
-  topArtist: string | null;
-  topTrack: string | null;
+  artists: number;
+  topArtists: TopArtist[];
+  topTracks: TopTrack[];
   daily: DailyActivity[];
   items: HistoryEntry[];
 }
@@ -1217,18 +1233,38 @@ export async function getTopArtistsMonth(limit = 14): Promise<ArtistSummary[]> {
   return invoke<ArtistSummary[]>("get_top_artists_month", { limit });
 }
 
-export async function getListeningActivity(): Promise<ListeningActivity> {
+export async function getListeningActivity(days = 7): Promise<ListeningActivity> {
   if (!isTauriRuntime()) {
     return {
       totalPlays: 0,
       totalMinutes: 0,
-      topArtist: null,
-      topTrack: null,
+      artists: 0,
+      topArtists: [],
+      topTracks: [],
       daily: [],
       items: [],
     };
   }
-  return invoke<ListeningActivity>("get_listening_activity");
+  return invoke<ListeningActivity>("get_listening_activity", { days });
+}
+
+export async function clearListeningHistory(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("clear_listening_history");
+}
+
+/** Tells the listening history what the compatible player does. The other players report by themselves. */
+export async function reportWebPlayer(
+  track: TrackItem,
+  playing: boolean,
+  positionMs: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("report_web_player", {
+    track,
+    playing,
+    positionMs: Math.max(0, Math.round(positionMs)),
+  });
 }
 
 export interface ResourceUsage {

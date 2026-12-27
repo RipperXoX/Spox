@@ -470,6 +470,7 @@ FunctionEnd
     RMDir /r "$LOCALAPPDATA\${PRODUCTNAME}\covers"
     RMDir /r "$LOCALAPPDATA\${PRODUCTNAME}\soloist"
     Delete "$LOCALAPPDATA\${PRODUCTNAME}\spox_cache.db*"
+    Delete "$LOCALAPPDATA\${PRODUCTNAME}\spox*.log"
     RMDir "$LOCALAPPDATA\${PRODUCTNAME}"
   ${EndIf}
   SetAutoClose true

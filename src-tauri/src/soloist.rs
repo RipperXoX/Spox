@@ -12,11 +12,15 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
+
+use crate::cache::history::PlayedBy;
+use crate::commands::AppState;
+use crate::spotify::TrackItem;
 
 /// The name in Spotify's device list.
 const DEVICE_NAME: &str = "Spox Soloist";
@@ -294,6 +298,7 @@ impl Soloist {
             let _ = child.kill().await;
             drop(guard);
             *me.session() = Session { error: error.clone(), ..Session::default() };
+            app.state::<AppState>().cache.song_plays(PlayedBy::Soloist, false);
             if error.is_some() {
                 let _ = app.emit(EVENT, serde_json::json!({ "type": "stopped", "error": error }));
             }
@@ -340,7 +345,19 @@ impl Soloist {
         let Ok(message) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        self.session().apply(&message);
+        let (active, playing) = {
+            let mut session = self.session();
+            session.apply(&message);
+            (session.active, session.playing)
+        };
+        let history = &app.state::<AppState>().cache;
+        match song_of(&message["item"]).filter(|_| active) {
+            Some(song) => {
+                let position = message["position"]["position_ms"].as_u64().unwrap_or(u64::MAX);
+                history.song_seen(PlayedBy::Soloist, &song, playing, position);
+            }
+            None => history.song_plays(PlayedBy::Soloist, active && playing),
+        }
         let _ = app.emit(EVENT, message);
     }
 
@@ -407,6 +424,36 @@ impl Session {
             self.playing = matches!(message["status"].as_str(), Some("playing" | "buffering"));
         }
     }
+}
+
+/// Reads the song in Soloist's description of what plays.
+fn song_of(item: &Value) -> Option<TrackItem> {
+    let uri = item["uri"].as_str()?;
+    let about = &item["decorations"];
+    let text = |value: &Value| value.as_str().unwrap_or("").to_string();
+    let name_of = |entity: &Value| text(&entity["decorations"]["identity"]["name"]);
+    let cover_of = |about: &Value| {
+        let covers = about["visual_identity"]["cover"].as_array()?;
+        let cover = covers.iter().find(|c| c["size"] == "large").or(covers.last())?;
+        Some(cover["url"].as_str()?.to_string())
+    };
+    let album = &about["parent"]["entity"];
+    let creators = about["creators"].as_array().map_or(&[][..], Vec::as_slice);
+    let ratings = about["playback"]["content_ratings"].as_array();
+    Some(TrackItem {
+        id: uri.rsplit(':').next()?.to_string(),
+        uri: uri.to_string(),
+        name: text(&about["identity"]["name"]),
+        artists: creators.iter().map(|c| name_of(&c["entity"])).collect(),
+        artist_uris: creators.iter().map(|c| text(&c["entity"]["uri"])).collect(),
+        album_name: name_of(album),
+        album_uri: album["uri"].as_str().map(str::to_string),
+        album_image_url: cover_of(about).or_else(|| cover_of(&album["decorations"])),
+        duration_ms: about["playback"]["duration_ms"].as_u64()?,
+        explicit: ratings.is_some_and(|r| r.iter().any(|r| r == "explicit")),
+        added_by: None,
+        added_by_id: None,
+    })
 }
 
 fn exit_reason(code: Option<i32>, printed: &str) -> String {
@@ -639,6 +686,32 @@ mod tests {
         assert_eq!(days_left(built, built + 3_600), 89);
         assert_eq!(days_left(built, built + 90 * 86_400 - 1), 0);
         assert_eq!(days_left(built, built + 90 * 86_400 + 1), -1);
+    }
+
+    #[test]
+    fn reads_the_song_that_plays() {
+        let named = |uri: &str, name: &str| {
+            serde_json::json!({ "entity": { "uri": uri, "decorations": { "identity": { "name": name } } } })
+        };
+        let mut item = serde_json::json!({
+            "uri": "spotify:track:abc",
+            "decorations": {
+                "identity": { "name": "Song" },
+                "creators": [named("spotify:artist:1", "One"), named("spotify:artist:2", "Two")],
+                "parent": named("spotify:album:x", "Album"),
+                "playback": { "duration_ms": 200_000, "content_ratings": ["explicit"] },
+            },
+        });
+        item["decorations"]["parent"]["entity"]["decorations"]["visual_identity"]["cover"] =
+            serde_json::json!([{ "url": "big", "size": "large" }, { "url": "tiny", "size": "small" }]);
+        let song = song_of(&item).unwrap();
+        assert_eq!((song.id.as_str(), song.name.as_str()), ("abc", "Song"));
+        assert_eq!(song.artists, ["One", "Two"]);
+        assert_eq!(song.album_image_url.as_deref(), Some("big"));
+        assert_eq!((song.duration_ms, song.explicit), (200_000, true));
+        // Without a length there is no telling how much of it was heard.
+        assert!(song_of(&serde_json::json!({ "uri": "spotify:track:abc" })).is_none());
+        assert!(song_of(&Value::Null).is_none());
     }
 
     #[test]

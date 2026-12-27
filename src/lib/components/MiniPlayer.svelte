@@ -11,6 +11,7 @@
     openMainWindow,
     type CoverTint,
   } from "../ipc/commands";
+  import GlassLight from "./GlassLight.svelte";
   import Icon from "./Icon.svelte";
 
   let winHeight = $state(typeof window !== "undefined" ? window.innerHeight : 104);
@@ -49,7 +50,7 @@
   );
 
   const ambientStyle = $derived.by(() => {
-    if (!coverTint || appState.ecoMode || !appState.ambientTintEnabled) return "";
+    if (!coverTint || appState.ecoMode || appState.isGlass || !appState.ambientTintEnabled) return "";
     const { r, g, b } = coverTint;
     const alpha = layoutMode === "card" ? 0.22 : 0.14;
     return `background-image: radial-gradient(circle at 25% 18%, rgba(${r}, ${g}, ${b}, ${alpha}) 0%, rgba(21, 22, 25, 0) 72%);`;
@@ -172,6 +173,8 @@
         : "Kompakt çubuğa küçült"
   );
 </script>
+
+<GlassLight tint={coverTint} />
 
 <div
   class="spox-view-enter relative flex h-screen w-screen flex-col overflow-hidden bg-[#151619] text-[#eceef2] ring-1 ring-white/[0.09] select-none"

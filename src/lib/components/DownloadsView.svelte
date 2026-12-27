@@ -24,10 +24,12 @@
   const progress = $derived(spotifyStore.downloadProgress);
 
   const LIMIT_PRESETS = [
-    { mb: 512, label: "512 MB" },
     { mb: 1024, label: "1 GB" },
     { mb: 2048, label: "2 GB" },
     { mb: 5120, label: "5 GB" },
+    { mb: 10240, label: "10 GB" },
+    { mb: 20480, label: "20 GB" },
+    { mb: 51200, label: "50 GB" },
   ];
 
   // Songs that finish while the page is open count right away.
@@ -64,7 +66,7 @@
     try {
       const applied = await setAudioCacheLimitMb(mb);
       stateData = { ...stateData, limitMb: applied };
-      spotifyStore.showToast(`Önbellek limiti ${applied >= 1024 ? `${applied / 1024} GB` : `${applied} MB`} yapıldı`);
+      spotifyStore.showToast(`Önbellek limiti ${applied / 1024} GB yapıldı`);
     } catch (e) {
       spotifyStore.showToast(`Limit güncellenemedi: ${String(e)}`);
     } finally {
@@ -233,7 +235,7 @@
       <div>
         <div class="text-xs font-medium text-[#eceef2]">
           Kullanılan Önbellek: <span class="text-[#5eead4]">{formatMb(stateData.totalBytes)}</span>
-          <span class="text-[#787d89]"> / {stateData.limitMb >= 1024 ? `${stateData.limitMb / 1024} GB` : `${stateData.limitMb} MB`}</span>
+          <span class="text-[#787d89]"> / {stateData.limitMb / 1024} GB</span>
         </div>
         <div class="mt-0.5 text-[11px] text-[#787d89]">
           {readyItems.length} parça önbellekte hazır

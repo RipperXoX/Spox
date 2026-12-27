@@ -2,9 +2,10 @@
   import { untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { cachedCoverUrl, getLyrics, isTauriRuntime, type LyricsResult } from "../ipc/commands";
-  import { appState } from "../stores/app.svelte";
+  import { appState, FULLSCREEN_BACKGROUNDS } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { FULLSCREEN_KEY, IS_MAC } from "../platform";
+  import FullscreenBackdrop from "./FullscreenBackdrop.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -23,7 +24,8 @@
   let ecoLyricsOverride = $state(false);
   let showCover = $state(true);
   let chromeIdle = $state(false);
-  let lastScrolledIdx = -1;
+  let choosingBackground = $state(false);
+  let lastScrolled = "";
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const playing = $derived(Boolean(spotifyStore.playback?.isPlaying));
@@ -34,6 +36,8 @@
   const lyricsEnabled = $derived(
     showLyrics && (!(appState.ecoMode && appState.ecoMinimalPanels) || ecoLyricsOverride)
   );
+
+  const lyricsMissing = $derived(Boolean(lyrics && lyrics.synced.length === 0 && !lyrics.plain));
 
   function toggleLyrics() {
     if (lyricsEnabled) {
@@ -76,7 +80,8 @@
         lineEls = [];
         ecoLyricsOverride = false;
         chromeIdle = false;
-        lastScrolledIdx = -1;
+        choosingBackground = false;
+        lastScrolled = "";
       });
     }
   });
@@ -87,13 +92,19 @@
     }
   });
 
-  // Keyboard shortcuts while F11 is open (Esc, L for lyrics, C for cover, Left/Right seek ±5s).
+  // Keyboard shortcuts while F11 is open (Esc, L for lyrics, C for cover, B for the background, Left/Right seek ±5s).
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        if (choosingBackground) choosingBackground = false;
+        else onClose();
+      } else if (e.key === "b" || e.key === "B") {
+        e.preventDefault();
+        const at = FULLSCREEN_BACKGROUNDS.findIndex((b) => b.value === appState.fullscreenBackground);
+        const next = FULLSCREEN_BACKGROUNDS[(at + 1) % FULLSCREEN_BACKGROUNDS.length];
+        appState.setFullscreenBackground(next.value);
       } else if (e.key === "l" || e.key === "L") {
         e.preventDefault();
         toggleLyrics();
@@ -121,7 +132,7 @@
     chromeIdle = false;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!isSeeking) chromeIdle = true;
+      if (!isSeeking && !choosingBackground) chromeIdle = true;
     }, 2400);
   }
 
@@ -130,7 +141,7 @@
       clearTimeout(idleTimer);
       idleTimer = null;
     }
-    if (!isSeeking) chromeIdle = true;
+    if (!isSeeking && !choosingBackground) chromeIdle = true;
   }
 
   // Show top & bottom controls only when pointer is over the app; hide immediately on mouse leave or 2.4s idle.
@@ -159,7 +170,7 @@
     untrack(() => {
       if (uri === lastTrackUri) return;
       lastTrackUri = uri;
-      lastScrolledIdx = -1;
+      lastScrolled = "";
       lyrics = null;
       lineEls = [];
       void getLyrics({
@@ -180,10 +191,13 @@
   $effect(() => {
     if (!open || !lyricsEnabled) return;
     const idx = activeLineIndex;
-    if (idx >= 0 && idx !== lastScrolledIdx && lineEls[idx]) {
-      lastScrolledIdx = idx;
+    // The other layout has lines of its own, so the place has to be found again.
+    const place = `${showCover}:${idx}`;
+    if (idx >= 0 && place !== lastScrolled && lineEls[idx]) {
+      const sameLayout = lastScrolled.startsWith(`${showCover}:`);
+      lastScrolled = place;
       lineEls[idx]?.scrollIntoView({
-        behavior: appState.ecoMode ? "auto" : "smooth",
+        behavior: appState.ecoMode || !sameLayout ? "auto" : "smooth",
         block: "center",
       });
     }
@@ -228,12 +242,18 @@
     aria-modal="true"
     aria-label="Tam Ekran Oynatıcı"
   >
+    <FullscreenBackdrop
+      kind={appState.fullscreenBackground}
+      coverUrl={track?.albumImageUrl ?? null}
+      moving={playing}
+    />
+
     <!-- Top bar (draggable window region so user can move Spox freely in F11 mode) -->
     <div
       data-tauri-drag-region
       role="presentation"
       ondblclick={handleToggleMaximize}
-      class="relative z-10 flex shrink-0 cursor-grab items-center justify-between select-none transition-opacity duration-200 active:cursor-grabbing {chromeIdle
+      class="relative z-20 flex shrink-0 cursor-grab items-center justify-between select-none transition-opacity duration-200 active:cursor-grabbing {chromeIdle
         ? 'pointer-events-none opacity-0'
         : 'opacity-100'}"
     >
@@ -269,6 +289,61 @@
           <Icon name="lyrics" size={13} />
           <span>Sözler</span>
         </button>
+        <div class="relative">
+          <button
+            type="button"
+            aria-expanded={choosingBackground}
+            disabled={appState.ecoMode}
+            onclick={() => (choosingBackground = !choosingBackground)}
+            class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-40 {choosingBackground
+              ? 'bg-white/[0.1] text-white'
+              : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+            title="Arka planı seç (B)"
+          >
+            <Icon name="image" size={13} />
+            <span>Arka plan</span>
+          </button>
+          {#if choosingBackground}
+            <button
+              type="button"
+              class="fixed inset-0 cursor-default"
+              aria-label="Arka plan seçimini kapat"
+              onclick={() => (choosingBackground = false)}
+            ></button>
+            <div
+              class="spox-pop-enter absolute top-[calc(100%+10px)] right-0 grid w-80 cursor-default grid-cols-2 gap-2.5 rounded-2xl bg-[#1a1c22] p-3 normal-case shadow-[0_22px_56px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.1]"
+            >
+              {#each FULLSCREEN_BACKGROUNDS as background (background.value)}
+                {@const active = appState.fullscreenBackground === background.value}
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onclick={() => appState.setFullscreenBackground(background.value)}
+                  class="group cursor-pointer text-left"
+                >
+                  <span
+                    class="relative block h-20 overflow-hidden rounded-xl"
+                    style="background-color: var(--theme-0);"
+                  >
+                    <FullscreenBackdrop kind={background.value} coverUrl={track?.albumImageUrl ?? null} moving={false} />
+                    <span
+                      class="absolute inset-0 rounded-xl ring-inset {active
+                        ? 'ring-2 ring-[#38d9e8]'
+                        : 'ring-1 ring-white/[0.1]'}"
+                    ></span>
+                  </span>
+                  <span
+                    class="mt-1.5 block text-[11.5px] font-medium {active
+                      ? 'text-[#eceef2]'
+                      : 'text-[#8e939f] group-hover:text-[#eceef2]'}"
+                  >
+                    {background.label}
+                  </span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
         <button
           type="button"
           onclick={() => appState.toggleEcoMode()}
@@ -292,68 +367,56 @@
       </div>
     </div>
 
-    <!-- Center Stage -->
-    {#if !showCover && lyricsEnabled}
-      <!-- Centered Cinema Lyrics Layout (when Cover is hidden) -->
-      <div class="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col items-center overflow-hidden">
-        <!-- Compact centered track header -->
-        <div class="mb-3 max-w-full shrink-0 text-center">
-          <h1 class="truncate text-lg font-semibold tracking-tight text-white sm:text-xl">
-            {track?.name ?? "Çalan parça yok"}
-          </h1>
-          <p class="truncate text-xs text-[#989da8] sm:text-[13px]">
-            {track ? track.artists.join(", ") : "Bir parça seçin"}{track?.albumName
-              ? ` • ${track.albumName}`
-              : ""}
-          </p>
-        </div>
+    {#snippet syncedLines(synced: LyricsResult["synced"], centered: boolean)}
+      <div class="py-[44vh]">
+        {#each synced as line, i (line.timeMs + ":" + i)}
+          {@const distance = i - activeLineIndex}
+          <button
+            bind:this={lineEls[i]}
+            type="button"
+            onclick={() => void spotifyStore.seekTo(line.timeMs)}
+            class="spox-cv-lyric spox-f11-line block w-full cursor-pointer {centered
+              ? 'text-center'
+              : 'text-left'} {distance === 0
+              ? 'is-active'
+              : activeLineIndex >= 0 && Math.abs(distance) === 1
+                ? 'is-near'
+                : distance < 0
+                  ? 'is-past'
+                  : ''}"
+          >
+            {line.text || "♪"}
+          </button>
+        {/each}
+      </div>
+    {/snippet}
 
-        <!-- Centered animated lyrics -->
-        <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar flex h-full max-h-full min-h-0 w-full flex-col overflow-y-auto px-6 sm:px-10">
-          {#if lyrics && lyrics.synced.length > 0}
-            <div class="space-y-4 py-[20vh]">
-              {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
-                {@const isActive = i === activeLineIndex}
-                {@const isPast = activeLineIndex >= 0 && i < activeLineIndex}
-                {@const isNear = activeLineIndex >= 0 && Math.abs(i - activeLineIndex) === 1}
-                <button
-                  bind:this={lineEls[i]}
-                  type="button"
-                  onclick={() => void spotifyStore.seekTo(line.timeMs)}
-                  class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-xl leading-snug tracking-tight sm:text-2xl {isActive
-                    ? 'is-active'
-                    : isNear
-                      ? 'is-near'
-                      : isPast
-                        ? 'is-past'
-                        : ''}"
-                >
-                  {line.text || "♪"}
-                </button>
-              {/each}
-            </div>
-          {:else if lyrics?.plain}
-            <div class="mx-auto max-w-2xl py-10 text-center whitespace-pre-line text-lg leading-relaxed text-white/80">
-              {lyrics.plain}
-            </div>
-          {:else}
-            <div class="my-auto text-center text-sm text-[#787d89]">
-              Bu parça için senkronize şarkı sözü bulunamadı.
-            </div>
-          {/if}
-        </div>
+    <!-- Center Stage -->
+    {#if !showCover && lyricsEnabled && !lyricsMissing}
+      <!-- Only the lyrics, as large as the screen allows -->
+      <div
+        class="spox-f11-lyrics is-cinema spox-lyrics-mask no-scrollbar relative mx-auto min-h-0 w-full max-w-[min(92vw,1700px)] flex-1 overflow-x-hidden overflow-y-auto"
+      >
+        {#if lyrics && lyrics.synced.length > 0}
+          {@render syncedLines(lyrics.synced, true)}
+        {:else if lyrics?.plain}
+          <div
+            class="mx-auto max-w-5xl py-[12vh] text-center text-[clamp(1.25rem,2.6vw,2.5rem)] leading-relaxed font-semibold whitespace-pre-line text-white/80"
+          >
+            {lyrics.plain}
+          </div>
+        {/if}
       </div>
     {:else}
+      {@const beside = lyricsEnabled && !lyricsMissing}
       <div
-        class="mx-auto grid w-full max-w-5xl min-h-0 flex-1 items-center gap-6 overflow-hidden py-1 sm:gap-10 {lyricsEnabled
-          ? 'grid-cols-1 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.25fr)]'
+        class="relative mx-auto grid min-h-0 w-full max-w-[min(94vw,1720px)] flex-1 items-center gap-8 overflow-hidden lg:gap-[5vw] {beside
+          ? 'grid-cols-1 md:grid-cols-[auto_minmax(0,1fr)]'
           : 'grid-cols-1 justify-items-center'}"
       >
-        <!-- Left (or Centered when lyrics hidden): Big Cover + Track Info -->
         <div
-          class="flex min-h-0 flex-col items-center text-center {lyricsEnabled
-            ? 'md:items-start md:text-left'
-            : ''}"
+          class="flex min-h-0 min-w-0 flex-col items-center text-center {beside ? 'md:items-start md:text-left' : ''}"
+          style="width: {beside ? 'clamp(180px, min(56vh, 33vw), 640px)' : 'min(100%, 900px)'};"
         >
           {#if showCover}
             {#if track?.albumImageUrl}
@@ -361,66 +424,50 @@
                 src={cachedCoverUrl(track.albumImageUrl)}
                 alt={track.albumName}
                 decoding="async"
-                style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
-                class="shrink-0 rounded-3xl object-cover ring-1 ring-white/[0.1] {appState.ecoMode
+                style="width: clamp(180px, min(56vh, 33vw), 640px);"
+                class="aspect-square max-w-full shrink-0 rounded-3xl object-cover {appState.ecoMode
                   ? ''
-                  : 'shadow-2xl'}"
+                  : 'shadow-[0_30px_80px_rgba(0,0,0,0.45)]'}"
               />
             {:else}
               <div
-                style="width: clamp(136px, 34vh, 288px); height: clamp(136px, 34vh, 288px);"
-                class="flex shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
+                style="width: clamp(180px, min(56vh, 33vw), 640px);"
+                class="flex aspect-square max-w-full shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
               >
-                <Icon name="music" size={44} />
+                <Icon name="music" size={56} />
               </div>
             {/if}
           {/if}
 
-          <div class="w-full max-w-md {showCover ? 'mt-4 sm:mt-5' : ''}">
-            <h1 class="truncate text-xl font-bold tracking-tight text-white sm:text-2xl lg:text-3xl">
+          <div class="w-full {showCover ? 'mt-6' : ''}">
+            <h1
+              class="line-clamp-2 leading-[1.15] font-bold tracking-tight text-balance text-white {showCover
+                ? 'text-[clamp(1.35rem,2.1vw,2.6rem)]'
+                : 'text-[clamp(2rem,5vw,5.5rem)]'}"
+            >
               {track?.name ?? "Çalan parça yok"}
             </h1>
-            <p class="mt-0.5 truncate text-sm text-[#a5aab5]">
+            <p class="mt-1.5 truncate text-[clamp(0.9rem,1.15vw,1.35rem)] text-white/75">
               {track ? track.artists.join(", ") : "Bir parça seçin"}
             </p>
-            {#if track?.albumName}
-              <p class="mt-0.5 truncate text-xs text-[#757a86]">{track.albumName}</p>
+            {#if track && lyricsEnabled && lyricsMissing}
+              <p class="mt-4 text-sm text-white/56">Bu parçanın sözleri bulunamadı.</p>
             {/if}
           </div>
         </div>
 
-        <!-- Right: Synced Lyrics (completely unmounted when hidden or paused in Eco Mode) -->
-        {#if lyricsEnabled}
-          <div class="spox-f11-lyrics spox-lyrics-mask no-scrollbar hidden h-full max-h-full min-h-0 flex-col overflow-y-auto px-6 md:flex">
+        <!-- Not in the page at all when hidden or paused in Eco mode -->
+        {#if beside}
+          <div
+            class="spox-f11-lyrics spox-lyrics-mask no-scrollbar hidden h-full min-h-0 overflow-x-hidden overflow-y-auto md:block"
+          >
             {#if lyrics && lyrics.synced.length > 0}
-              <div class="space-y-3.5 py-[18vh]">
-                {#each lyrics.synced as line, i (line.timeMs + ":" + i)}
-                  {@const isActive = i === activeLineIndex}
-                  {@const isPast = activeLineIndex >= 0 && i < activeLineIndex}
-                  {@const isNear = activeLineIndex >= 0 && Math.abs(i - activeLineIndex) === 1}
-                  <button
-                    bind:this={lineEls[i]}
-                    type="button"
-                    onclick={() => void spotifyStore.seekTo(line.timeMs)}
-                    class="spox-cv-lyric spox-f11-line block w-full origin-center cursor-pointer text-center text-lg leading-snug tracking-tight sm:text-xl {isActive
-                      ? 'is-active'
-                      : isNear
-                        ? 'is-near'
-                        : isPast
-                          ? 'is-past'
-                          : ''}"
-                  >
-                    {line.text || "♪"}
-                  </button>
-                {/each}
-              </div>
+              {@render syncedLines(lyrics.synced, false)}
             {:else if lyrics?.plain}
-              <div class="py-8 text-center whitespace-pre-line text-base leading-relaxed text-white/75">
+              <div
+                class="py-[10vh] text-[clamp(1.1rem,1.7vw,1.9rem)] leading-relaxed font-semibold whitespace-pre-line text-white/80"
+              >
                 {lyrics.plain}
-              </div>
-            {:else}
-              <div class="my-auto text-center text-sm text-[#787d89]">
-                Bu parça için senkronize şarkı sözü bulunamadı.
               </div>
             {/if}
           </div>
@@ -430,7 +477,7 @@
 
     <!-- Bottom Controls (shown on hover over app, hidden when pointer leaves or idle) -->
     <div
-      class="relative z-10 mx-auto w-full max-w-3xl shrink-0 space-y-2.5 transition-opacity duration-200 {chromeIdle
+      class="relative z-10 mx-auto w-full max-w-4xl shrink-0 space-y-2.5 transition-opacity duration-200 {chromeIdle
         ? 'pointer-events-none opacity-0'
         : 'opacity-100'}"
     >
@@ -457,8 +504,19 @@
         <span class="w-10">{formatTime(durationMs)}</span>
       </div>
 
-      <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div></div>
+      <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+        <!-- Without the cover this is the only place that names the song. -->
+        <div class="flex min-w-0 items-center gap-3">
+          {#if track && !showCover && lyricsEnabled && !lyricsMissing}
+            {#if track.albumImageUrl}
+              <img src={cachedCoverUrl(track.albumImageUrl, 48)} alt="" class="h-12 w-12 shrink-0 rounded-lg object-cover" />
+            {/if}
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-white">{track.name}</div>
+              <div class="truncate text-xs text-white/75">{track.artists.join(", ")}</div>
+            </div>
+          {/if}
+        </div>
 
         <div class="flex items-center justify-center gap-3 sm:gap-4">
           <button
@@ -484,7 +542,7 @@
           <button
             type="button"
             onclick={() => spotifyStore.togglePlayPause()}
-            class="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
               ? ''
               : 'shadow-lg'}"
             title="Oynat / Duraklat"

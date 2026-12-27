@@ -3,6 +3,7 @@
 
 mod cover;
 pub mod eq;
+mod fade;
 mod friends;
 mod key_retry;
 mod downloads;
@@ -21,6 +22,7 @@ use crate::audio::reconnect::{
     resume_point, ConnectionPhase, LoadedSource, PendingTrack, Recovery, ResumePoint,
 };
 use crate::auth::{AuthError, AuthManager};
+use crate::cache::history::PlayedBy;
 use crate::cache::CacheStore;
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -69,6 +71,14 @@ pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
 const RADIO_SONGS: usize = 50;
 const DEFAULT_AUDIO_CACHE_LIMIT_MB: u64 = 1024; // 1 GB default bounded encrypted audio cache
+const MAX_AUDIO_CACHE_LIMIT_MB: u64 = 50 * 1024;
+
+/// How much music may stay on the disk, from what the user chose. Downloads are kept beyond it.
+pub fn audio_cache_limit_mb(chosen: Option<u64>) -> u64 {
+    chosen
+        .unwrap_or(DEFAULT_AUDIO_CACHE_LIMIT_MB)
+        .clamp(DEFAULT_AUDIO_CACHE_LIMIT_MB, MAX_AUDIO_CACHE_LIMIT_MB)
+}
 
 #[derive(Debug, Error)]
 pub enum AudioError {
@@ -140,7 +150,7 @@ struct ActiveRuntime {
 
 #[derive(Default)]
 struct PlaybackTracking {
-    /// The volume Spotify knows. A fade differs from it for a while.
+    /// The volume Spotify knows.
     announced_volume: Option<u16>,
     is_active: bool,
     position_anchor: Option<Instant>,
@@ -161,6 +171,7 @@ const SESSION_CHECK_EVERY: Duration = Duration::from_secs(2);
 const SESSION_END_GRACE: Duration = Duration::from_secs(3);
 const RESUME_CHECK_EVERY: Duration = Duration::from_millis(200);
 const RESUME_CHECKS: u32 = 12;
+const RESUMED_CHECKS: u32 = 40;
 const WAKE_CHECKS: u32 = 25;
 const ECO_KBPS: u16 = 160;
 const USER_NAME_TTL: i64 = 30 * 24 * 60 * 60;
@@ -183,8 +194,7 @@ pub struct LocalAudioEngine {
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     /// Goes up with every pause, so that a song that is still being started notices it.
     pauses: AtomicU64,
-    /// The volume to go back to while a fade runs.
-    before_fade: std::sync::Mutex<Option<u8>>,
+    fade: Arc<fade::Fade>,
     /// The songs of the queue as it was last read, by address.
     queue_songs: Mutex<HashMap<String, TrackItem>>,
     watched_friends: Mutex<friends::WatchedFriends>,
@@ -229,7 +239,7 @@ impl LocalAudioEngine {
             cache,
             liked_uris_cache: RwLock::new(None),
             pauses: AtomicU64::new(0),
-            before_fade: std::sync::Mutex::new(None),
+            fade: Arc::default(),
             queue_songs: Mutex::new(HashMap::new()),
             watched_friends: Mutex::default(),
             recovery: Arc::new(Recovery::default()),
@@ -339,6 +349,7 @@ impl LocalAudioEngine {
         *self.recovery.resume() = None;
         *self.recovery.parked() = None;
         *self.recovery.source() = None;
+        self.recovery.watch().answered();
         {
             let mut tr = self.tracking.write().await;
             tr.is_active = false;
@@ -498,6 +509,16 @@ impl LocalAudioEngine {
         true
     }
 
+    /// Moves inside the song waiting for the connection or for its key. False when there is none.
+    pub fn seek_pending(&self, position_ms: u32) -> bool {
+        let mut resume = self.recovery.resume();
+        let Some(point) = resume.as_mut() else {
+            return false;
+        };
+        point.position_ms = position_ms;
+        true
+    }
+
     /// Plays or pauses the song waiting for the connection or for its key (`None` toggles).
     /// False when there is none.
     pub async fn control_pending(self: &Arc<Self>, playing: Option<bool>) -> bool {
@@ -559,15 +580,19 @@ impl LocalAudioEngine {
             return;
         };
         // A song that is no longer in its context (autoplay, edited playlist) makes librespot
-        // start the context from the top. Load the song on its own then.
-        for _ in 0..40 {
+        // start the context from the top, and a context it cannot look up makes it do nothing.
+        // Load the song on its own then.
+        for check in 1..=RESUMED_CHECKS {
             tokio::time::sleep(Duration::from_millis(250)).await;
             if !self.is_running().await {
                 return;
             }
             let loaded = self.status.read().await.current_track_uri.clone();
-            let Some(loaded) = loaded else { continue };
-            if loaded != expected {
+            let ignored = check == RESUMED_CHECKS / 2 && self.recovery.watch().is_unanswered();
+            if loaded.is_none() && !ignored {
+                continue;
+            }
+            if loaded.as_ref() != Some(&expected) {
                 let single = ResumePoint {
                     context_uri: None,
                     uris: vec![expected],
@@ -601,6 +626,7 @@ impl LocalAudioEngine {
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
         self.note_source(point.context_uri.clone(), point.uris.clone());
+        self.recovery.watch().ask(Some(point.clone()), Instant::now());
         if let Some(uri) = point.track_uri.clone() {
             self.recovery.watch().expect(
                 PendingTrack {
@@ -642,13 +668,12 @@ impl LocalAudioEngine {
 
         let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
 
-        let limit_mb = self
-            .cache
-            .as_ref()
-            .and_then(|c| c.get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB).ok().flatten())
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(DEFAULT_AUDIO_CACHE_LIMIT_MB)
-            .clamp(256, 10240);
+        let limit_mb = audio_cache_limit_mb(
+            self.cache
+                .as_ref()
+                .and_then(|c| c.get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB).ok().flatten())
+                .and_then(|s| s.parse().ok()),
+        );
         let cache = build_audio_cache(limit_mb);
         let session = Session::new(
             SessionConfig {
@@ -725,6 +750,7 @@ impl LocalAudioEngine {
         };
 
         let credentials = Credentials::with_access_token(access_token);
+        let player_for_spirc = Arc::clone(&player);
         let connecting = Spirc::new(connect_config, session.clone(), credentials, player, mixer);
         let (spirc, spirc_task) = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
             Ok(Ok(connected)) => connected,
@@ -790,19 +816,41 @@ impl LocalAudioEngine {
         let recovery_for_events = Arc::clone(&self.recovery);
         let runtime_for_events = Arc::clone(&self.runtime);
         let key_retry = self.key_retry.clone();
+        let fade = Arc::clone(&self.fade);
         tokio::spawn(async move {
+            let mut activating = false;
             while let Some(event) = event_channel.recv().await {
                 if gen_for_events.load(Ordering::Acquire) != my_gen {
                     break;
                 }
-                // A song that fails because its session died is loaded again on the next one.
+                // A song that fails because its session died is loaded again on the next one. No
+                // other device took over then either.
                 if session_for_events.is_invalid()
                     && matches!(
                         event,
-                        PlayerEvent::Unavailable { .. } | PlayerEvent::Stopped { .. }
+                        PlayerEvent::Unavailable { .. }
+                            | PlayerEvent::Stopped { .. }
+                            | PlayerEvent::SessionDisconnected { .. }
                     )
                 {
                     continue;
+                }
+                // On becoming the active device librespot announces the volume it was started with,
+                // and has not heard of any change since.
+                match event {
+                    PlayerEvent::SessionConnected { .. } => activating = true,
+                    PlayerEvent::VolumeChanged { volume } if activating => {
+                        activating = false;
+                        let wanted = percent_to_u16(status_for_events.read().await.volume_percent);
+                        if volume != wanted {
+                            tracking_for_events.write().await.announced_volume = Some(wanted);
+                            if let Some(rt) = runtime_for_events.read().await.as_ref() {
+                                let _ = rt.spirc.set_volume(wanted);
+                            }
+                            continue;
+                        }
+                    }
+                    _ => {}
                 }
                 // Read before the event clears the song.
                 if matches!(
@@ -879,6 +927,15 @@ impl LocalAudioEngine {
                     event,
                 )
                 .await;
+                if matches!(event_type, Some("position_changed" | "playing")) {
+                    fade::start_if_due(
+                        &fade,
+                        &status_for_events,
+                        &tracking_for_events,
+                        &runtime_for_events,
+                    )
+                    .await;
+                }
                 if let (Some(kind), Some(handle)) = (event_type, app_for_events.as_ref()) {
                     if gen_for_events.load(Ordering::Acquire) != my_gen {
                         break;
@@ -918,7 +975,8 @@ impl LocalAudioEngine {
                     if !recovery_for_spirc.take_stall(Instant::now()) {
                         continue;
                     }
-                    log::warn!("playback stalled; replacing the session");
+                    let ignored = recovery_for_spirc.watch().is_unanswered();
+                    log::warn!("playback stalled (request ignored: {ignored}); replacing the session");
                     session_for_spirc.shutdown();
                 }
                 // Spirc can hang on a request over the dead connection.
@@ -932,8 +990,9 @@ impl LocalAudioEngine {
             } else {
                 None
             };
-            // Dropping the player joins its thread, which must not block the runtime.
-            tokio::task::spawn_blocking(move || drop(spirc_task));
+            // Dropping the player joins its thread, which may still wait for data from the dead
+            // connection. That must not hold up the next one.
+            tokio::task::spawn_blocking(move || drop((spirc_task, player_for_spirc)));
             if !ended_unexpectedly {
                 return;
             }
@@ -1088,7 +1147,15 @@ impl LocalAudioEngine {
         // role away, at times without telling, and an inactive Spirc ignores the load. A redundant
         // `Activate` costs no more than a log line.
         let already_active = self.status.read().await.is_playing;
-        self.note_source(context_uri.map(str::to_string), track_list);
+        let asked = ResumePoint {
+            context_uri: context_uri.map(str::to_string),
+            uris: track_list.clone(),
+            track_uri: track_uri.map(str::to_string),
+            position_ms: seek_to,
+            playing: true,
+        };
+        self.note_source(asked.context_uri.clone(), track_list);
+        self.recovery.watch().ask(Some(asked), Instant::now());
         if !already_active {
             let _ = rt.spirc.activate();
         }
@@ -1167,6 +1234,7 @@ impl LocalAudioEngine {
 
     pub async fn pause(&self) -> Result<(), AudioError> {
         self.pauses.fetch_add(1, Ordering::AcqRel);
+        self.recovery.watch().pause_asked();
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
         rt.spirc
@@ -1213,7 +1281,6 @@ impl LocalAudioEngine {
         let raw_vol = percent_to_u16(clamped);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
-        self.take_volume_before_fade();
         // Apply immediately to local SoftMixer (0ms latency, guaranteed audible change).
         rt.mixer.set_volume(raw_vol);
         let is_active = {
@@ -1232,31 +1299,9 @@ impl LocalAudioEngine {
         Ok(())
     }
 
-    /// Changes what is heard here without telling Spotify. For a volume that only passes by.
-    pub async fn fade_volume(&self, percent: u8) {
-        if !self.is_active_playback().await {
-            return;
-        }
-        let percent = percent.min(100);
-        if let Some(rt) = self.runtime.read().await.as_ref() {
-            rt.mixer.set_volume(percent_to_u16(percent));
-            let mut status = self.status.write().await;
-            if let Ok(mut before) = self.before_fade.lock() {
-                before.get_or_insert(status.volume_percent);
-            }
-            status.volume_percent = percent;
-        }
-    }
-
-    fn take_volume_before_fade(&self) -> Option<u8> {
-        self.before_fade.lock().ok()?.take()
-    }
-
-    /// The window runs the fade. When it closes in the middle, the music would stay quiet.
-    pub async fn end_fade(&self) {
-        if let Some(percent) = self.take_volume_before_fade() {
-            let _ = self.set_volume(percent).await;
-        }
+    /// How long a song fades out before the next one. 0 turns it off.
+    pub fn set_fade_seconds(&self, seconds: u8) {
+        self.fade.set_seconds(seconds);
     }
 
     pub async fn set_shuffle(&self, enabled: bool) -> Result<(), AudioError> {
@@ -5339,6 +5384,10 @@ async fn capture_resume_point(
     tracking: &RwLock<PlaybackTracking>,
     recovery: &Recovery,
 ) -> Option<ResumePoint> {
+    // Still on its way, so the song from before does not matter any more.
+    if let Some(song) = recovery.watch().asked_song() {
+        return Some(song.clone());
+    }
     let anchor = tracking.read().await.position_anchor;
     let current = {
         let st = status.read().await;
@@ -5395,16 +5444,31 @@ fn watch_player_event(recovery: &Recovery, event: &PlayerEvent) {
             }
         }
         PlayerEvent::Playing { .. } => {
-            recovery.watch().settled(true, now);
+            {
+                let mut watch = recovery.watch();
+                watch.answered();
+                watch.settled(true, now);
+            }
             recovery.keys().reset();
             *recovery.resume() = None;
             *recovery.parked() = None;
             clear_load_failure();
         }
+        PlayerEvent::EndOfTrack { .. } => {
+            let mut watch = recovery.watch();
+            watch.settled(false, now);
+            // Either the next song or a stop follows right away.
+            if !watch.is_unanswered() {
+                watch.ask(None, now);
+            }
+        }
         PlayerEvent::Paused { .. }
         | PlayerEvent::Stopped { .. }
-        | PlayerEvent::EndOfTrack { .. }
-        | PlayerEvent::Unavailable { .. } => recovery.watch().settled(false, now),
+        | PlayerEvent::Unavailable { .. } => {
+            let mut watch = recovery.watch();
+            watch.answered();
+            watch.settled(false, now);
+        }
         PlayerEvent::SessionConnected { .. } => {
             // Another device handed playback back, with a list this engine did not load itself.
             let mut source = recovery.source();
@@ -5413,6 +5477,7 @@ fn watch_player_event(recovery: &Recovery, event: &PlayerEvent) {
             }
         }
         PlayerEvent::SessionDisconnected { .. } => {
+            recovery.watch().answered();
             if let Some(source) = recovery.source().as_mut() {
                 source.inactive_since = Some(now);
             }
@@ -5434,6 +5499,20 @@ async fn apply_player_event(
             if req_id != active_id {
                 return None;
             }
+        }
+    }
+
+    if let Some(store) = cache {
+        match &event {
+            PlayerEvent::Playing { .. } => store.song_plays(PlayedBy::Engine, true),
+            PlayerEvent::Paused { .. } | PlayerEvent::Stopped { .. } => {
+                store.song_plays(PlayedBy::Engine, false);
+            }
+            PlayerEvent::PositionChanged { .. } => {
+                store.song_plays(PlayedBy::Engine, status.read().await.is_playing);
+            }
+            PlayerEvent::EndOfTrack { .. } => store.song_ended(PlayedBy::Engine),
+            _ => {}
         }
     }
 
@@ -5540,9 +5619,7 @@ async fn apply_player_event(
         PlayerEvent::TrackChanged { audio_item } => {
             let track = audio_item_to_track_item(&audio_item);
             if let Some(store) = cache {
-                if let Ok(raw) = serde_json::to_string(&track) {
-                    store.record_play_history(&track.uri, &raw);
-                }
+                store.song_started(PlayedBy::Engine, &track);
             }
             {
                 let mut tr = tracking.write().await;
@@ -5572,8 +5649,52 @@ async fn apply_player_event(
 
 static LAST_LIBRESPOT_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static LAST_LOAD_FAILURE: std::sync::Mutex<Option<LoadFailure>> = std::sync::Mutex::new(None);
+static LOG_FILE: std::sync::Mutex<Option<LogFile>> = std::sync::Mutex::new(None);
 static LIBRESPOT_LOG_RING: std::sync::Mutex<Option<std::collections::VecDeque<String>>> =
     std::sync::Mutex::new(None);
+
+/// Keeps the log of this run and the one before, because a problem that only a restart solves
+/// would otherwise leave no trace. It stays on this computer.
+struct LogFile {
+    file: std::fs::File,
+    written: usize,
+}
+
+const MAX_LOG_FILE_BYTES: usize = 512 * 1024;
+
+impl LogFile {
+    fn create(dir: &std::path::Path) -> std::io::Result<Self> {
+        let path = dir.join("spox.log");
+        let _ = std::fs::rename(&path, dir.join("spox-previous.log"));
+        let file = std::fs::File::create(path)?;
+        Ok(Self { file, written: 0 })
+    }
+
+    fn write(&mut self, line: &str) {
+        use std::io::Write;
+        if self.written < MAX_LOG_FILE_BYTES && writeln!(self.file, "{line}").is_ok() {
+            self.written += line.len() + 1;
+        }
+    }
+}
+
+/// Called once it is clear that no other Spox runs, which would be using the file.
+pub fn start_log_file() {
+    let Some(dir) = dirs::data_local_dir().map(|dir| dir.join("Spox")) else {
+        return;
+    };
+    let Ok(mut log_file) = LogFile::create(&dir) else {
+        return;
+    };
+    let started = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    log_file.write(&format!("Spox {} {started}", env!("CARGO_PKG_VERSION")));
+    for line in get_diagnostic_logs() {
+        log_file.write(&line);
+    }
+    if let Ok(mut guard) = LOG_FILE.lock() {
+        *guard = Some(log_file);
+    }
+}
 
 struct LibrespotErrorLogger;
 
@@ -5602,6 +5723,11 @@ impl log::Log for LibrespotErrorLogger {
             if record.level() == log::Level::Error {
                 if let Ok(mut guard) = LAST_LIBRESPOT_ERROR.lock() {
                     *guard = Some(format!("[{}] {}", record.target(), record.args()));
+                }
+            }
+            if let Ok(mut guard) = LOG_FILE.lock() {
+                if let Some(log_file) = guard.as_mut() {
+                    log_file.write(&line);
                 }
             }
             if let Ok(mut guard) = LIBRESPOT_LOG_RING.lock() {

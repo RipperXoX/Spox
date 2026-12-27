@@ -44,6 +44,9 @@ jobs:
       - name: Cargo Clippy
         working-directory: src-tauri
         run: cargo clippy -- -D warnings
+      - name: Cargo Test
+        working-directory: src-tauri
+        run: cargo test --lib
 
   rust-macos:
     name: Rust Check & Clippy (macOS)
@@ -65,6 +68,9 @@ jobs:
       - name: Cargo Clippy
         working-directory: src-tauri
         run: cargo clippy -- -D warnings
+      - name: Cargo Test
+        working-directory: src-tauri
+        run: cargo test --lib
 
   macos-test-app:
     name: macOS Test App (.dmg)

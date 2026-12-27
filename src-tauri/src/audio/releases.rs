@@ -144,12 +144,7 @@ impl LocalAudioEngine {
     async fn newest_of_known_artists(&self) -> Result<Vec<NotificationItem>, String> {
         let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
         let heard = self.cache.as_ref().map_or_else(Vec::new, |cache| {
-            most_heard(
-                cache
-                    .get_play_history(300)
-                    .into_iter()
-                    .filter_map(|(json, _)| serde_json::from_str(&json).ok()),
-            )
+            most_heard(cache.recent_plays(300).into_iter().map(|play| play.track))
         });
         let followed = match self.fetch_spclient_user_profile().await {
             Ok(profile) => profile.following.into_iter().filter(|p| p.is_artist).map(|p| p.uri).collect(),

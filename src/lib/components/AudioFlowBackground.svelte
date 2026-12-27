@@ -1,43 +1,23 @@
 <script lang="ts">
-  import type { CoverTint } from "../ipc/commands";
+  import { mix, type Rgb, type Scene } from "../softLight";
   import { appState } from "../stores/app.svelte";
+  import SoftLight from "./SoftLight.svelte";
 
-  interface Props {
-    enabled?: boolean;
-  }
+  let { enabled = true }: { enabled?: boolean } = $props();
 
-  let { enabled = true }: Props = $props();
-
-  const tint = $derived<CoverTint>(appState.coverTint ?? { r: 44, g: 82, b: 96 });
-  const isLight = $derived(appState.isLight);
-  const showTheme = $derived(enabled && !appState.ecoMode);
-
-  // Pure CSS multi-stop gradient (zero heavy GPU blur-[72px] filter cost in WebView2).
-  const backdropStyle = $derived.by(() => {
-    const { r, g, b } = tint;
-    if (!showTheme) {
-      return isLight ? "background: #f4f5f8;" : "background: #17191d;";
-    }
-    if (isLight) {
-      return `background: radial-gradient(ellipse 85% 65% at 50% 10%, rgba(${r}, ${g}, ${b}, 0.28), transparent 72%), linear-gradient(155deg, rgba(${r}, ${g}, ${b}, 0.22) 0%, rgba(${r}, ${g}, ${b}, 0.1) 55%, rgba(244, 245, 248, 0.98) 100%);`;
-    }
-    const rDark = Math.round(r * 0.44);
-    const gDark = Math.round(g * 0.44);
-    const bDark = Math.round(b * 0.44);
-    const rDeep = Math.round(r * 0.18 + 14);
-    const gDeep = Math.round(g * 0.18 + 16);
-    const bDeep = Math.round(b * 0.18 + 20);
-    return `background: radial-gradient(ellipse 80% 60% at 50% 12%, rgba(${r}, ${g}, ${b}, 0.26), transparent 70%), linear-gradient(160deg, rgb(${rDark}, ${gDark}, ${bDark}) 0%, rgb(${rDeep}, ${gDeep}, ${bDeep}) 68%, #131519 100%);`;
+  const tint = $derived(enabled && !appState.ecoMode ? appState.coverTint : null);
+  const scene = $derived.by<Scene | null>(() => {
+    if (!tint) return null;
+    const color: Rgb = [tint.r, tint.g, tint.b];
+    // The darker the cover, the less of it, so a black cover does not make the page black.
+    const strength = Math.min(1, Math.max(...color) / 110);
+    return {
+      base: mix(appState.themeColor(2), color, 0.11 * strength),
+      lights: [{ x: 0.2, y: -0.15, reach: 1.45, color, strength: 0.42 * strength }],
+    };
   });
 </script>
 
-<div
-  class="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl transition-[background] duration-500"
-  style={backdropStyle}
->
-  <div
-    class="absolute inset-0 {isLight
-      ? 'bg-gradient-to-b from-white/30 via-transparent to-white/40'
-      : 'bg-gradient-to-b from-black/20 via-transparent to-black/45'}"
-  ></div>
+<div class="pointer-events-none absolute inset-0 overflow-hidden" style="background-color: var(--theme-2);">
+  {#if scene}<SoftLight {scene} class="absolute inset-0" />{/if}
 </div>

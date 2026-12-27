@@ -1396,8 +1396,28 @@ pub struct HistoryEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyActivity {
-    pub label: String,
+    /// Year-month-day in the user's own time zone.
+    pub date: String,
     pub count: usize,
+    pub minutes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopArtist {
+    pub name: String,
+    pub uri: Option<String>,
+    /// The cover of a song of theirs that was heard.
+    pub image_url: Option<String>,
+    pub plays: usize,
+    pub minutes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopTrack {
+    pub track: TrackItem,
+    pub plays: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1405,8 +1425,10 @@ pub struct DailyActivity {
 pub struct ListeningActivity {
     pub total_plays: usize,
     pub total_minutes: u64,
-    pub top_artist: Option<String>,
-    pub top_track: Option<String>,
+    /// How many different artists.
+    pub artists: usize,
+    pub top_artists: Vec<TopArtist>,
+    pub top_tracks: Vec<TopTrack>,
     pub daily: Vec<DailyActivity>,
     pub items: Vec<HistoryEntry>,
 }

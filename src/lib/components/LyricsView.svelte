@@ -137,7 +137,8 @@
   }
 </script>
 
-<div class="relative -mx-7 -my-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
+<!-- Reaches the top of the page only when no banner is above it. -->
+<div class="relative -mx-7 -mb-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl [.spox-view-enter:first-child>&]:-mt-6">
   <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
 
   <!-- Top Track Header -->

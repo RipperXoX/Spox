@@ -7,15 +7,18 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import {
     cachedCoverUrl,
+    extractCoverTint,
     getFriendActivity,
     isTauriRuntime,
+    type CoverTint,
     type TrackItem,
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
+  import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
@@ -74,13 +77,34 @@
     };
   });
 
-  function formatAgo(tsMs: number, live: boolean): { label: string; live: boolean } {
-    if (live) return { label: "Şimdi", live };
-    if (!tsMs) return { label: "", live };
-    const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
-    if (diffSec < 3600) return { label: `${Math.max(1, Math.floor(diffSec / 60))} dk`, live };
-    if (diffSec < 86400) return { label: `${Math.floor(diffSec / 3600)} sa`, live };
-    return { label: `${Math.floor(diffSec / 86400)} g`, live };
+  const live = $derived(items.filter((item) => item.isPlaying));
+  const earlier = $derived(items.filter((item) => !item.isPlaying));
+
+  /// The colour of each cover that is playing now, by its address.
+  let tints = $state<Record<string, CoverTint | null>>({});
+
+  $effect(() => {
+    if (appState.ecoMode || !appState.ambientTintEnabled) return;
+    for (const { trackImageUrl: url } of live) {
+      if (!url || url in untrack(() => tints)) continue;
+      void extractCoverTint(url)
+        .catch(() => null)
+        .then((tint) => (tints[url] = tint));
+    }
+  });
+
+  function cardColor(url: string | null): string | null {
+    const tint = url && !appState.ecoMode && appState.ambientTintEnabled ? tints[url] : null;
+    return tint ? `rgba(${tint.r}, ${tint.g}, ${tint.b}, 0.22)` : null;
+  }
+
+  function ago(tsMs: number): string {
+    if (!tsMs) return "";
+    const minutes = Math.max(1, Math.floor((Date.now() - tsMs) / 60_000));
+    if (minutes < 60) return `${minutes} dk önce`;
+    if (minutes < 1440) return `${Math.floor(minutes / 60)} sa önce`;
+    if (minutes < 2880) return "dün";
+    return `${Math.floor(minutes / 1440)} gün önce`;
   }
 
   function songOf(item: FriendActivityItem): TrackItem {
@@ -98,6 +122,10 @@
     };
   }
 
+  function openFriend(item: FriendActivityItem) {
+    tabsStore.openUserProfileTab({ id: item.userUri, name: item.userName });
+  }
+
   function openContext(uri: string, name: string) {
     const id = uri.slice(uri.lastIndexOf(":") + 1);
     if (uri.startsWith("spotify:album:")) tabsStore.openAlbumTab({ uri, name });
@@ -106,143 +134,216 @@
   }
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col">
-  <div class="mb-2.5 flex items-center justify-between">
-    <span class="text-[11px] font-medium text-[#727783]">Arkadaş Etkinliği</span>
+<!-- The cover, which plays the song, with the friend's picture on its corner. -->
+{#snippet art(item: FriendActivityItem, size: number, face: number)}
+  {@const out = 5}
+  {@const middle = size + out - face / 2}
+  {@const hole = `radial-gradient(circle at ${middle}px ${middle}px, transparent ${face / 2 + 2}px, black ${face / 2 + 2.5}px)`}
+  <div class="relative shrink-0" style={`width: ${size}px; height: ${size}px`}>
     <button
       type="button"
-      onclick={() => void refresh(true)}
-      disabled={loading}
-      class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
+      onclick={() => void spotifyStore.playTrack(songOf(item))}
+      class="group/play relative block h-full w-full overflow-hidden rounded-xl bg-white/[0.06] text-[#727783] outline-none"
+      style={`mask-image: ${hole}; -webkit-mask-image: ${hole}`}
+      title="Bu parçayı çal"
+      aria-label={`${item.trackName} şarkısını çal`}
     >
-      {loading ? "..." : "Yenile"}
+      {#if item.trackImageUrl}
+        <img
+          src={cachedCoverUrl(item.trackImageUrl, size)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          class="h-full w-full object-cover"
+        />
+      {:else}
+        <span class="flex h-full w-full items-center justify-center"><Icon name="music" size={size / 3} /></span>
+      {/if}
+      <span
+        class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover/play:opacity-100 group-focus-visible/play:opacity-100"
+        style="color: #fff"
+      >
+        <Icon name="play" size={size / 3} />
+      </span>
+    </button>
+    <button
+      type="button"
+      onclick={() => openFriend(item)}
+      class="absolute overflow-hidden rounded-full bg-[#22262e] outline-none focus-visible:ring-2 focus-visible:ring-[#38d9e8]"
+      style={`width: ${face}px; height: ${face}px; right: ${-out}px; bottom: ${-out}px`}
+      title={`${item.userName} profilini aç`}
+      aria-label={`${item.userName} profilini aç`}
+    >
+      {#if item.userImageUrl}
+        <img
+          src={cachedCoverUrl(item.userImageUrl, face)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          class="h-full w-full object-cover"
+        />
+      {:else}
+        <span class="flex h-full w-full items-center justify-center text-[11px] font-semibold text-[#d8dce3]">
+          {item.userName.slice(0, 1).toLocaleUpperCase("tr")}
+        </span>
+      {/if}
     </button>
   </div>
+{/snippet}
 
-  {#if loading && items.length === 0}
-    <div class="flex flex-1 items-center justify-center text-xs text-[#727783]">
-      Arkadaş etkinliği yükleniyor...
-    </div>
-  {:else if items.length === 0}
-    <div class="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
-      <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/[0.04] text-[#6d727e]">
-        <Icon name="users" size={18} />
+{#snippet friendName(item: FriendActivityItem)}
+  <button
+    type="button"
+    onclick={() => openFriend(item)}
+    class="min-w-0 truncate text-[13px] font-semibold text-[#eceef2] hover:underline"
+  >
+    {item.userName}
+  </button>
+{/snippet}
+
+<!-- Where the song is played from. -->
+{#snippet source(item: FriendActivityItem)}
+  {#if /^spotify:(album|artist|playlist):/.test(item.contextUri ?? "")}
+    <button
+      type="button"
+      onclick={() => openContext(item.contextUri!, item.contextName!)}
+      class="min-w-0 truncate hover:text-[#eceef2] hover:underline"
+      title={`${item.contextName} içinden çalıyor`}
+    >
+      {item.contextName}
+    </button>
+  {:else}
+    <span class="min-w-0 truncate">{item.contextName}</span>
+  {/if}
+{/snippet}
+
+{#snippet queueButton(item: FriendActivityItem, look: string)}
+  <button
+    type="button"
+    onclick={() => void spotifyStore.enqueueTrack(songOf(item))}
+    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#b7bcc6] transition hover:bg-white/[0.1] hover:text-white {look}"
+    title="Sıraya ekle"
+    aria-label={`${item.trackName} şarkısını sıraya ekle`}
+  >
+    <Icon name="queue" size={14} />
+  </button>
+{/snippet}
+
+{#snippet heading(text: string)}
+  <h3 class="text-[13px] font-semibold text-[#eceef2]">{text}</h3>
+{/snippet}
+
+<div class="flex min-h-0 flex-1 flex-col">
+  {#if items.length === 0}
+    {#if loading}
+      <div class="flex flex-1 items-center justify-center text-xs text-[#727783]">
+        Arkadaş etkinliği yükleniyor...
       </div>
-      <div class="text-xs font-medium text-[#c5c9d2]">
-        {error ? "Etkinlik Alınamadı" : "Şu An Paylaşan Yok"}
+    {:else}
+      <div class="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.06] text-[#8e939f]">
+          <Icon name="users" size={20} />
+        </div>
+        <div class="text-[13px] font-semibold text-[#eceef2]">
+          {error ? "Etkinlik alınamadı" : "Şu an paylaşan yok"}
+        </div>
+        <p class="text-[11.5px] leading-relaxed text-[#8e939f]">
+          {error ??
+            "Takip ettiğin kişiler Spotify ayarlarından dinleme etkinliğini paylaşırsa burada canlı görünür."}
+        </p>
+        <button
+          type="button"
+          onclick={() => void refresh(true)}
+          class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+        >
+          Tekrar dene
+        </button>
       </div>
-      <p class="text-[11.5px] leading-relaxed text-[#7c818d]">
-        {error ??
-          "Takip ettiğin kişiler Spotify ayarlarından dinleme etkinliğini paylaşırsa burada canlı görünür."}
-      </p>
+    {/if}
+  {:else}
+    <div class="mb-2 flex h-7 shrink-0 items-center justify-between">
+      {@render heading(live.length > 0 ? "Şimdi dinliyor" : "Son dinledikleri")}
       <button
         type="button"
         onclick={() => void refresh(true)}
-        class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+        disabled={loading}
+        class="-mr-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+        title="Yenile"
+        aria-label="Arkadaş etkinliğini yenile"
       >
-        Tekrar Dene
+        <span class={loading ? "animate-spin" : ""}><Icon name="refresh" size={13} /></span>
       </button>
     </div>
-  {:else}
-    <div class="no-scrollbar min-h-0 -mx-2 flex-1 space-y-1 overflow-x-hidden overflow-y-auto">
-      {#each items as item (item.userUri + ":" + item.timestampMs)}
-        {@const ago = formatAgo(item.timestampMs, item.isPlaying)}
-        <div class="rounded-xl p-2 transition-colors hover:bg-white/[0.04]">
-          <div class="flex items-start gap-2.5">
-            <!-- Friend Avatar -->
-            <div class="relative shrink-0">
-              {#if item.userImageUrl}
-                <img
-                  src={cachedCoverUrl(item.userImageUrl, 36)}
-                  alt={item.userName}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-9 w-9 rounded-full object-cover bg-white/[0.06]"
-                />
-              {:else}
-                <div class="flex h-9 w-9 items-center justify-center rounded-full bg-[#22262e] text-xs font-semibold text-[#5eead4]">
-                  {item.userName.slice(0, 1).toUpperCase()}
-                </div>
-              {/if}
-              {#if ago.live}
-                <span
-                  class="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full bg-[#38d9e8] ring-2 ring-[#16171b]"
-                  title="Şu an dinliyor"
-                ></span>
-              {/if}
-            </div>
 
-            <!-- Friend + Track Info -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onclick={() => tabsStore.openUserProfileTab({ id: item.userUri, name: item.userName })}
-                  class="truncate text-[12.5px] font-medium text-[#eceef2] hover:underline"
-                  title="Profili aç"
-                >
-                  {item.userName}
-                </button>
-                <span class="shrink-0 text-[10.5px] tabular-nums {ago.live ? 'text-[#5eead4]' : 'text-[#6d727e]'}">
-                  {ago.label}
-                </span>
-              </div>
-
-              <div class="mt-1 flex items-center gap-1">
-              <button
-                type="button"
-                onclick={() => void spotifyStore.playTrack(songOf(item))}
-                class="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left transition-colors hover:text-white"
-                title="Bu parçayı çal"
-              >
-                {#if item.trackImageUrl}
-                  <img
-                    src={cachedCoverUrl(item.trackImageUrl, 28)}
-                    alt={item.trackName}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-7 w-7 shrink-0 rounded-md object-cover"
-                  />
-                {/if}
+    <div class="no-scrollbar -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2">
+      {#if live.length > 0}
+        <ul class="space-y-2">
+          {#each live as item (item.userUri)}
+            {@const color = cardColor(item.trackImageUrl)}
+            <li
+              class="rounded-2xl p-3 transition-colors duration-500 {color ? '' : 'bg-white/[0.05]'}"
+              style:background-color={color}
+            >
+              <div class="flex items-center gap-4">
+                {@render art(item, 68, 30)}
                 <div class="min-w-0 flex-1">
-                  <div class="truncate text-[12px] text-[#d8dce3] hover:underline">
-                    {item.trackName}
+                  <div class="flex items-center gap-2">
+                    {@render friendName(item)}
+                    <span class="spox-live-bars" role="img" aria-label="Şu an dinliyor"><i></i><i></i><i></i></span>
                   </div>
-                  <div class="truncate text-[11px] text-[#838894]">{item.artistName}</div>
+                  <div class="mt-1 truncate text-[13px] text-[#eceef2]" title={item.trackName}>{item.trackName}</div>
+                  <div class="mt-0.5 truncate text-[11.5px] text-[#b7bcc6]" title={item.artistName}>{item.artistName}</div>
                 </div>
-              </button>
-              <button
-                type="button"
-                onclick={() => void spotifyStore.enqueueTrack(songOf(item))}
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.1] hover:text-[#5eead4]"
-                title="Sıraya ekle"
-                aria-label={`${item.trackName} şarkısını sıraya ekle`}
-              >
-                <Icon name="queue" size={13} />
-              </button>
               </div>
+              <div class="mt-3 flex h-7 items-center gap-1.5 text-[11.5px] text-[#b7bcc6]">
+                {#if item.contextName}
+                  <Icon name="disc" size={13} class="shrink-0" />
+                  {@render source(item)}
+                {/if}
+                <span class="flex-1"></span>
+                {@render queueButton(item, "-mr-1")}
+              </div>
+            </li>
+          {/each}
+        </ul>
+        {#if earlier.length > 0}
+          <div class="mt-5 mb-1">{@render heading("Son dinledikleri")}</div>
+        {/if}
+      {/if}
 
-              {#if item.contextName}
-                <div class="mt-1.5 flex items-center gap-1 truncate text-[10.5px] text-[#6d727e]">
-                  <Icon name="disc" size={11} class="shrink-0" />
-                  {#if /^spotify:(album|artist|playlist):/.test(item.contextUri ?? "")}
-                    <button
-                      type="button"
-                      onclick={() => openContext(item.contextUri!, item.contextName!)}
-                      class="truncate hover:text-[#c5c9d2] hover:underline"
-                    >
-                      {item.contextName}
-                    </button>
-                  {:else}
-                    <span class="truncate">{item.contextName}</span>
+      <ul class="-mx-2">
+        {#each earlier as item (item.userUri)}
+          <li
+            class="group relative flex items-center gap-4 rounded-xl px-2 py-2.5 transition-colors hover:bg-white/[0.05]"
+          >
+            {@render art(item, 48, 24)}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-2">
+                {@render friendName(item)}
+                <span class="shrink-0 text-[11px] text-[#8e939f]">{ago(item.timestampMs)}</span>
+              </div>
+              <div class="transition-[padding] duration-150 group-focus-within:pr-8 group-hover:pr-8">
+                <div class="mt-0.5 truncate text-[12.5px] text-[#d8dce3]" title={item.trackName}>{item.trackName}</div>
+                <div class="flex gap-1 text-[11.5px] text-[#8e939f]">
+                  <span class="shrink-0 truncate {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
+                    {item.artistName}
+                  </span>
+                  {#if item.contextName && item.contextName !== item.artistName}
+                    <span aria-hidden="true">·</span>
+                    {@render source(item)}
                   {/if}
                 </div>
-              {/if}
+              </div>
             </div>
-          </div>
-        </div>
-      {/each}
-      <p class="px-2 pt-1 text-center text-[10.5px] leading-relaxed text-[#787d89]">
+            {@render queueButton(
+              item,
+              "absolute right-1.5 bottom-2.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            )}
+          </li>
+        {/each}
+      </ul>
+
+      <p class="pt-3 text-center text-[11px] leading-relaxed text-[#8e939f]">
         {error
           ? `Yenilenemedi: ${error}`
           : "Yalnızca dinleme etkinliğini paylaşan kişiler görünür."}

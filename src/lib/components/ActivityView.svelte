@@ -1,303 +1,374 @@
 <script module lang="ts">
   import type { ListeningActivity } from "../ipc/commands";
 
-  let memActivity: ListeningActivity | null = null;
+  const PERIODS = [
+    { value: 7, label: "7 gün" },
+    { value: 30, label: "30 gün" },
+  ] as const;
+  type Period = (typeof PERIODS)[number]["value"];
+
+  // Shown at once when the page is opened again.
+  let lastPeriod: Period = 7;
+  const known = new Map<Period, ListeningActivity>();
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import {
-    cachedCoverUrl,
-    getListeningActivity,
-    type HistoryEntry,
-  } from "../ipc/commands";
+  import { cachedCoverUrl, getListeningActivity, type DailyActivity, type HistoryEntry } from "../ipc/commands";
+  import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import { BUTTON, DANGER } from "../buttonStyles";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
+  import CoverWall from "./CoverWall.svelte";
   import Icon from "./Icon.svelte";
+  import Segmented from "./Segmented.svelte";
 
-  let loading = $state(false);
-  let activity = $state<ListeningActivity | null>(memActivity);
+  const ROWS_AT_ONCE = 40;
+
+  let period = $state<Period>(lastPeriod);
+  let activity = $state<ListeningActivity | null>(known.get(lastPeriod) ?? null);
+  let failed = $state(false);
+  let confirmingClear = $state(false);
+  let clearing = $state(false);
+  let pointedDay = $state<DailyActivity | null>(null);
+  let rowsShown = $state(ROWS_AT_ONCE);
 
   async function refresh() {
     if (!spotifyStore.isAuthenticated) return;
-    loading = true;
+    const asked = period;
     try {
-      const res = await getListeningActivity();
-      activity = res;
-      memActivity = res;
+      const found = await getListeningActivity(asked);
+      known.set(asked, found);
+      if (asked === period) activity = found;
+      failed = false;
     } catch {
-      // keep previous state quietly
+      failed = true;
+    }
+  }
+
+  function choosePeriod(next: Period) {
+    period = lastPeriod = next;
+    pointedDay = null;
+    activity = known.get(next) ?? activity;
+    void refresh();
+  }
+
+  async function clearHistory() {
+    clearing = true;
+    try {
+      await spotifyStore.clearHistory();
+      confirmingClear = false;
+      known.clear();
+      await refresh();
+      spotifyStore.showToast("Dinleme geçmişi silindi");
+    } catch {
+      spotifyStore.showToast("Dinleme geçmişi silinemedi");
     } finally {
-      loading = false;
+      clearing = false;
     }
   }
 
-  // Runs on mount and auto-refreshes when active track changes.
+  // On opening the page and with every new song.
   $effect(() => {
-    const _uri = spotifyStore.playback?.track?.uri ?? null;
-    void _uri;
-    untrack(() => {
-      if (spotifyStore.isAuthenticated) {
-        void refresh();
-      }
-    });
+    void spotifyStore.playback?.track?.uri;
+    untrack(() => void refresh());
   });
 
-  const maxDailyCount = $derived.by(() => {
-    if (!activity || activity.daily.length === 0) return 1;
-    return Math.max(1, ...activity.daily.map((d) => d.count));
+  const wallCovers = $derived.by<string[]>(() => {
+    if (!activity || appState.ecoMode) return [];
+    const covers = [
+      ...activity.topTracks.map((top) => top.track.albumImageUrl),
+      ...activity.topArtists.map((top) => top.imageUrl),
+      ...activity.items.map((entry) => entry.track.albumImageUrl),
+    ].filter((url) => url != null);
+    const found = [...new Set(covers)];
+    // A handful repeated all over would look like a mistake.
+    return found.length < 5 ? [] : found.slice(0, 12);
   });
 
-  const groupedItems = $derived.by(() => {
-    if (!activity) return [] as { label: string; items: HistoryEntry[] }[];
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
-    const yesterdayStart = todayStart - 86400;
+  const longestDay = $derived(Math.max(1, ...(activity?.daily ?? []).map((day) => day.minutes)));
+  const busiestDay = $derived(activity?.daily.find((day) => day.minutes === longestDay) ?? null);
+  const shownDay = $derived(pointedDay ?? busiestDay);
 
-    const today: HistoryEntry[] = [];
-    const yesterday: HistoryEntry[] = [];
-    const earlier: HistoryEntry[] = [];
+  const WEEKDAY = new Intl.DateTimeFormat("tr", { weekday: "short" });
+  const LONG_DAY = new Intl.DateTimeFormat("tr", { day: "numeric", month: "long", weekday: "long" });
+  const CLOCK = new Intl.DateTimeFormat("tr", { hour: "2-digit", minute: "2-digit" });
 
-    for (const item of activity.items) {
-      if (item.playedAt >= todayStart) {
-        today.push(item);
-      } else if (item.playedAt >= yesterdayStart) {
-        yesterday.push(item);
-      } else {
-        earlier.push(item);
-      }
-    }
+  /// Noon, so that no change of the clocks moves it to another day.
+  const dateOf = (day: DailyActivity) => new Date(`${day.date}T12:00`);
 
-    const groups: { label: string; items: HistoryEntry[] }[] = [];
-    if (today.length > 0) groups.push({ label: "Bugün", items: today });
-    if (yesterday.length > 0) groups.push({ label: "Dün", items: yesterday });
-    if (earlier.length > 0) groups.push({ label: "Daha Önce", items: earlier });
-    return groups;
-  });
-
-  function formatMinutes(mins: number): string {
-    if (mins < 60) return `${mins} dk`;
-    const hrs = Math.floor(mins / 60);
-    const rem = mins % 60;
-    return rem > 0 ? `${hrs} sa ${rem} dk` : `${hrs} sa`;
+  function dayMark(day: DailyActivity, index: number, count: number): string {
+    const ago = count - 1 - index;
+    if (ago === 0) return "Bugün";
+    if (count <= 7) return WEEKDAY.format(dateOf(day));
+    return ago % 5 === 0 ? String(dateOf(day).getDate()) : "";
   }
 
-  function formatPlayedAt(unixSec: number): string {
-    const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec);
-    if (diff < 60) return "Az önce";
-    if (diff < 3600) return `${Math.floor(diff / 60)} dk önce`;
-    const d = new Date(unixSec * 1000);
-    const hh = d.getHours().toString().padStart(2, "0");
-    const mm = d.getMinutes().toString().padStart(2, "0");
-    if (diff < 86400 * 2) return `${hh}:${mm}`;
-    return `${d.getDate()}.${(d.getMonth() + 1).toString().padStart(2, "0")} ${hh}:${mm}`;
+  function dayName(date: Date): string {
+    const today = new Date();
+    if (date.toDateString() === today.toDateString()) return "Bugün";
+    today.setDate(today.getDate() - 1);
+    if (date.toDateString() === today.toDateString()) return "Dün";
+    return LONG_DAY.format(date);
+  }
+
+  const historyDays = $derived.by(() => {
+    const days: { name: string; items: HistoryEntry[] }[] = [];
+    for (const entry of activity?.items.slice(0, rowsShown) ?? []) {
+      const name = dayName(new Date(entry.playedAt * 1000));
+      if (days.at(-1)?.name !== name) days.push({ name, items: [] });
+      days.at(-1)!.items.push(entry);
+    }
+    return days;
+  });
+
+  function duration(minutes: number): string {
+    const hours = Math.floor(minutes / 60);
+    if (hours === 0) return `${minutes} dk`;
+    return minutes % 60 > 0 ? `${hours} sa ${minutes % 60} dk` : `${hours} sa`;
+  }
+
+  function openArtist(uri: string | null | undefined, name: string) {
+    if (uri) tabsStore.openArtistTab({ uri, name });
   }
 </script>
 
+{#snippet cover(url: string | null | undefined, px: number, shape: string)}
+  {#if url}
+    <img
+      src={cachedCoverUrl(url, px)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      class="shrink-0 bg-white/[0.05] object-cover {shape}"
+    />
+  {:else}
+    <div class="flex shrink-0 items-center justify-center bg-white/[0.05] text-[#6d727e] {shape}">
+      <Icon name="music" size={Math.round(px / 3)} />
+    </div>
+  {/if}
+{/snippet}
+
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-  <div class="mb-6 flex items-center justify-between gap-3">
-    <div>
-      <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Dinleme Etkinliği</h1>
-      <p class="mt-0.5 text-xs text-[#7d828e]">Son dinlediğin parçalar ve son 30 günlük özetin</p>
-    </div>
-    <button
-      type="button"
-      disabled={loading}
-      onclick={() => void refresh()}
-      class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
-    >
-      <Icon name="refresh" size={13} />
-      <span>{loading ? "Yükleniyor..." : "Yenile"}</span>
-    </button>
-  </div>
-
-  {#if activity}
-    <!-- Summary Stats Row -->
-    <div class="mb-9 grid grid-cols-2 gap-x-6 gap-y-6 lg:grid-cols-4">
-      <div class="min-w-0">
-        <div class="text-[11px] text-[#7d828e]">Dinlenen Parça</div>
-        <div class="mt-1 text-3xl font-extrabold tracking-tight tabular-nums text-[#eceef2]">
-          {activity.totalPlays}
-        </div>
-        <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
-      </div>
-
-      <div class="min-w-0">
-        <div class="text-[11px] text-[#7d828e]">Dinleme Süresi</div>
-        <div class="mt-1 text-3xl font-extrabold tracking-tight tabular-nums text-[#eceef2]">
-          {formatMinutes(activity.totalMinutes)}
-        </div>
-        <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Tahmini toplam</div>
-      </div>
-
-      <div class="min-w-0">
-        <div class="text-[11px] text-[#7d828e]">En Çok Dinlenen Sanatçı</div>
-        <div class="mt-1 truncate text-xl leading-9 font-bold tracking-tight text-[#eceef2]">
-          {activity.topArtist ?? "—"}
-        </div>
-        <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
-      </div>
-
-      <div class="min-w-0">
-        <div class="text-[11px] text-[#7d828e]">En Çok Çalan Parça</div>
-        <div class="mt-1 truncate text-xl leading-9 font-bold tracking-tight text-[#eceef2]">
-          {activity.topTrack ?? "—"}
-        </div>
-        <div class="mt-0.5 text-[10.5px] text-[#6d727e]">Son 30 gün</div>
-      </div>
-    </div>
-
-    <!-- 7-Day Daily Bar Chart -->
-    {#if activity.daily.length > 0}
-      <div class="mb-9">
-        <div class="mb-3 flex items-center justify-between">
-          <div class="text-xs font-medium text-[#c5c9d2]">Son 7 Günlük Aktivite</div>
-          <div class="text-[11px] text-[#787d89]">Günlük çalınan parça sayısı</div>
-        </div>
-        <div class="grid h-24 grid-cols-7 items-end gap-2">
-          {#each activity.daily as day (day.label)}
-            {@const pct = Math.max(8, Math.round((day.count / maxDailyCount) * 100))}
-            <div class="flex h-full flex-col items-center justify-end gap-1.5">
-              <div class="text-[10px] tabular-nums text-[#8e939f]">
-                {day.count > 0 ? day.count : ""}
-              </div>
-              <div class="flex w-full flex-1 items-end justify-center">
-                <div
-                  style="height: {day.count > 0 ? pct : 6}%;"
-                  class="w-full max-w-8 rounded-t-lg transition-all {day.count > 0
-                    ? 'bg-gradient-to-t from-[#38d9e8]/80 to-[#5eead4]'
-                    : 'bg-white/[0.06]'}"
-                ></div>
-              </div>
-              <div class="text-[10.5px] text-[#7d828e]">{day.label}</div>
-            </div>
-          {/each}
-        </div>
-      </div>
+  <div class="spox-profile-hero relative {wallCovers.length > 0 ? 'min-h-64' : ''}">
+    {#if wallCovers.length > 0}
+      <CoverWall covers={wallCovers} />
     {/if}
 
-    <!-- Grouped Recently Played History -->
-    {#if groupedItems.length === 0}
-      <div class="px-4 py-10 text-center text-xs text-[#7d828e]">
-        Henüz dinleme geçmişi kaydı yok. Şarkı dinledikçe etkinliklerin anında burada listelenecek.
+    <div class="relative">
+      <h1 class="text-[13px] font-medium text-[#b7bcc6]">Dinleme Etkinliği</h1>
+      {#if activity && activity.totalPlays > 0}
+        <p class="spox-profile-name mt-1 font-extrabold text-[#eceef2]">{duration(activity.totalMinutes)}</p>
+        <p class="mt-1.5 text-[13px] text-[#b7bcc6]">
+          Son {activity.daily.length} günde {activity.totalPlays} şarkı ve {activity.artists} sanatçı dinledin.
+        </p>
+      {:else if activity}
+        <p class="spox-profile-name mt-1 font-extrabold text-[#eceef2]">Henüz sessiz</p>
+        <p class="mt-1.5 text-[13px] text-[#b7bcc6]">Son {period} günde Spox'ta bir şey dinlemedin.</p>
+      {/if}
+
+      <div class="mt-5 flex min-h-9 flex-wrap items-center gap-2">
+        {#if confirmingClear}
+          <span role="status" class="text-xs text-[#d8dce3]">Bu bilgisayardaki geçmiş kalıcı olarak silinsin mi?</span>
+          <button type="button" disabled={clearing} onclick={() => void clearHistory()} class={DANGER}>
+            {clearing ? "Siliniyor..." : "Sil"}
+          </button>
+          <button type="button" disabled={clearing} onclick={() => (confirmingClear = false)} class={BUTTON}>Vazgeç</button>
+        {:else}
+          <Segmented label="Dönem" value={period} options={PERIODS} onSelect={choosePeriod} />
+          {#if activity && activity.items.length > 0}
+            <button type="button" onclick={() => (confirmingClear = true)} class={BUTTON}>Geçmişi sil</button>
+          {/if}
+        {/if}
       </div>
-    {:else}
-      <div class="space-y-6">
-        {#each groupedItems as group (group.label)}
-          <section>
-            <h2 class="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#787d89]">
-              {group.label}
-            </h2>
-            <div class="-mx-2.5 space-y-0.5">
-              {#each group.items as entry, idx (entry.track.uri + ":" + entry.playedAt + ":" + idx)}
-                {@const isPlayingThis = spotifyStore.playback?.track?.uri === entry.track.uri}
-                {@const liked = spotifyStore.isTrackLiked(entry.track.id)}
-                <div
-                  class="group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.05]"
-                >
+    </div>
+  </div>
+
+  {#if !activity}
+    <div class="flex h-48 items-center justify-center text-xs text-[#7d828e]">
+      {failed ? "Dinleme etkinliği yüklenemedi." : "Dinleme etkinliği yükleniyor..."}
+    </div>
+  {:else}
+    {#if activity.totalPlays > 0}
+      <div class="@container relative mt-6">
+        <div class="grid grid-cols-1 gap-x-12 gap-y-10 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <!-- Time per day -->
+          <section class="flex min-w-0 flex-col">
+            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">Günlere göre</h2>
+            <p class="mt-0.5 h-5 truncate text-xs text-[#989da8]" aria-live="polite">
+              {#if shownDay}
+                {pointedDay ? "" : "En çok: "}{dayName(dateOf(shownDay))}, {duration(shownDay.minutes)}, {shownDay.count} şarkı
+              {/if}
+            </p>
+            <div
+              class="relative mt-4 min-h-52 flex-1 border-b border-white/[0.06]"
+              role="group"
+              aria-label="Günlere göre dinleme süresi"
+              onpointerleave={() => (pointedDay = null)}
+            >
+              <!-- Out of the flow, because the bars need a height to be a share of. -->
+              <div class="absolute inset-0 flex">
+                {#each activity.daily as day (day.date)}
                   <button
                     type="button"
-                    onclick={() => void spotifyStore.playTrack(entry.track)}
-                    class="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    aria-label="{dayName(dateOf(day))}: {duration(day.minutes)}, {day.count} şarkı"
+                    onpointerenter={() => (pointedDay = day)}
+                    onfocus={() => (pointedDay = day)}
+                    onblur={() => (pointedDay = null)}
+                    class="group flex h-full min-w-0 flex-1 cursor-default items-end justify-center px-px outline-none"
                   >
-                    {#if entry.track.albumImageUrl}
-                      <img
-                        src={cachedCoverUrl(entry.track.albumImageUrl, 40)}
-                        alt={entry.track.albumName}
-                        loading="lazy"
-                        decoding="async"
-                        class="h-10 w-10 shrink-0 rounded-lg object-cover bg-white/[0.05]"
-                      />
-                    {:else}
-                      <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                        <Icon name="music" size={14} />
-                      </div>
-                    {/if}
-                    <div class="min-w-0 flex-1">
-                      <div
-                        class="truncate text-[13px] font-medium {isPlayingThis
-                          ? 'text-[#38d9e8]'
-                          : 'text-[#eceef2]'}"
-                      >
-                        {entry.track.name}
-                      </div>
-                      <div class="truncate text-[11.5px] text-[#7d828e]">
-                        {entry.track.artists.join(", ")}
-                        {#if entry.track.albumName}
-                          <span class="opacity-50">{" • "}</span>{entry.track.albumName}
-                        {/if}
-                      </div>
-                    </div>
+                    <span
+                      class="block w-full rounded-t-[4px] bg-[#38d9e8] transition-[height,opacity] duration-300 group-focus-visible:ring-2 group-focus-visible:ring-white/60 {activity.daily
+                        .length > 7
+                        ? 'max-w-3'
+                        : 'max-w-9'} {shownDay?.date === day.date ? '' : 'opacity-45'}"
+                      style="height: {day.minutes > 0 ? Math.max(2, (day.minutes / longestDay) * 100) : 0}%;"
+                    ></span>
                   </button>
-
-                  <div class="flex shrink-0 items-center gap-1">
-                    {#if entry.track.artistUris?.[0]}
-                      <button
-                        type="button"
-                        onclick={() =>
-                          tabsStore.openArtistTab({
-                            uri: entry.track.artistUris![0],
-                            name: entry.track.artists[0] ?? "Sanatçı",
-                          })}
-                        class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white sm:inline-block"
-                      >
-                        Sanatçı
-                      </button>
-                    {/if}
-                    {#if entry.track.albumUri}
-                      <button
-                        type="button"
-                        onclick={() =>
-                          tabsStore.openAlbumTab({
-                            uri: entry.track.albumUri!,
-                            name: entry.track.albumName || "Albüm",
-                          })}
-                        class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white md:inline-block"
-                      >
-                        Albüm
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      onclick={() => void spotifyStore.enqueueTrack(entry.track)}
-                      class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7c818d] opacity-0 transition-all group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white"
-                      title="Sıraya ekle"
-                      aria-label="Sıraya ekle"
-                    >
-                      <Icon name="queue" size={13} />
-                    </button>
-                    <AddToPlaylistMenu
-                      track={entry.track}
-                      position="up"
-                      triggerClass="opacity-0 group-hover:opacity-100"
-                    />
-                    <button
-                      type="button"
-                      onclick={() => void spotifyStore.toggleLikeTrack(entry.track)}
-                      class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
-                        ? 'text-[#38d9e8]'
-                        : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
-                      title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-                      aria-label="Beğen"
-                    >
-                      <Icon name={liked ? "heart-filled" : "heart"} size={14} />
-                    </button>
-                  </div>
-
-                  <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
-                    {formatPlayedAt(entry.playedAt)}
-                  </span>
-                </div>
+                {/each}
+              </div>
+            </div>
+            <div class="mt-2 flex" aria-hidden="true">
+              {#each activity.daily as day, i (day.date)}
+                <span class="flex min-w-0 flex-1 justify-center text-[11px] whitespace-nowrap text-[#8e939f]">
+                  {dayMark(day, i, activity.daily.length)}
+                </span>
               {/each}
             </div>
           </section>
-        {/each}
+
+          <!-- Songs -->
+          <section class="min-w-0">
+            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">En çok dinlediğin şarkılar</h2>
+            <ol class="-mx-2.5 mt-3">
+              {#each activity.topTracks.slice(0, 5) as top, i (top.track.uri)}
+                {@const isPlayingThis = spotifyStore.playback?.track?.uri === top.track.uri}
+                <li>
+                  <button
+                    type="button"
+                    onclick={() => void spotifyStore.playTrack(top.track)}
+                    class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+                  >
+                    <span class="w-4 shrink-0 text-center text-[13px] font-semibold tabular-nums text-[#8e939f]">{i + 1}</span>
+                    {@render cover(top.track.albumImageUrl, 44, "h-11 w-11 rounded-lg")}
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                        {top.track.name}
+                      </span>
+                      <span class="block truncate text-[11.5px] text-[#8e939f]">{top.track.artists.join(", ")}</span>
+                    </span>
+                    <span class="shrink-0 text-[11.5px] tabular-nums text-[#989da8]">{top.plays} kez</span>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          </section>
+        </div>
+
+        <!-- Artists -->
+        <section class="mt-10">
+          <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">En çok dinlediğin sanatçılar</h2>
+          <div class="mt-3.5 grid grid-cols-3 gap-x-5 gap-y-6 @2xl:grid-cols-6">
+            {#each activity.topArtists as top (top.name)}
+              <button
+                type="button"
+                disabled={!top.uri}
+                onclick={() => openArtist(top.uri, top.name)}
+                class="spox-cover-card min-w-0 text-left disabled:cursor-default"
+              >
+                {@render cover(top.imageUrl, 176, "aspect-square w-full rounded-2xl")}
+                <span class="mt-2.5 block truncate text-[13px] font-semibold text-[#eceef2]">{top.name}</span>
+                <span class="block truncate text-[11.5px] text-[#8e939f]">{top.plays} kez, {duration(top.minutes)}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
       </div>
     {/if}
-  {:else}
-    <div class="flex h-48 items-center justify-center text-xs text-[#7d828e]">
-      Dinleme etkinliği yükleniyor...
-    </div>
+
+    <!-- Everything, day by day. Outside the container above, which would hold back the menus. -->
+    {#if activity.items.length > 0}
+      <section class="mt-11">
+        <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">Geçmiş</h2>
+        {#each historyDays as day (day.name)}
+          <h3 class="mt-4 mb-1 text-xs font-medium text-[#8e939f]">{day.name}</h3>
+          <div class="-mx-2.5">
+            {#each day.items as entry, idx (entry.track.uri + ":" + entry.playedAt + ":" + idx)}
+              {@const isPlayingThis = spotifyStore.playback?.track?.uri === entry.track.uri}
+              {@const liked = spotifyStore.isTrackLiked(entry.track.id)}
+              <div class="group flex items-center gap-3 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-white/[0.05]">
+                <button
+                  type="button"
+                  onclick={() => void spotifyStore.playTrack(entry.track)}
+                  class="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <span class="w-10 shrink-0 text-[11.5px] tabular-nums text-[#7d828e]">
+                    {CLOCK.format(entry.playedAt * 1000)}
+                  </span>
+                  {@render cover(entry.track.albumImageUrl, 40, "h-10 w-10 rounded-lg")}
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                      {entry.track.name}
+                    </span>
+                    <span class="block truncate text-[11.5px] text-[#8e939f]">{entry.track.artists.join(", ")}</span>
+                  </span>
+                </button>
+
+                <div class="flex shrink-0 items-center gap-1">
+                  {#if entry.track.artistUris?.[0]}
+                    <button
+                      type="button"
+                      onclick={() => openArtist(entry.track.artistUris?.[0], entry.track.artists[0] ?? "Sanatçı")}
+                      class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100 sm:inline-block"
+                    >
+                      Sanatçı
+                    </button>
+                  {/if}
+                  {#if entry.track.albumUri}
+                    <button
+                      type="button"
+                      onclick={() =>
+                        tabsStore.openAlbumTab({ uri: entry.track.albumUri!, name: entry.track.albumName || "Albüm" })}
+                      class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100 md:inline-block"
+                    >
+                      Albüm
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    onclick={() => void spotifyStore.enqueueTrack(entry.track)}
+                    class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7c818d] opacity-0 transition-all group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100"
+                    title="Sıraya ekle"
+                    aria-label="Sıraya ekle"
+                  >
+                    <Icon name="queue" size={13} />
+                  </button>
+                  <AddToPlaylistMenu
+                    track={entry.track}
+                    position="up"
+                    triggerClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  />
+                  <button
+                    type="button"
+                    onclick={() => void spotifyStore.toggleLikeTrack(entry.track)}
+                    class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
+                      ? 'text-[#38d9e8]'
+                      : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white focus-visible:opacity-100'}"
+                    title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
+                    aria-label="Beğen"
+                  >
+                    <Icon name={liked ? "heart-filled" : "heart"} size={14} />
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/each}
+        {#if activity.items.length > rowsShown}
+          <button type="button" onclick={() => (rowsShown += ROWS_AT_ONCE)} class="{BUTTON} mt-4">Daha fazla göster</button>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </div>

@@ -6,13 +6,14 @@ use crate::audio::people::{merge_people, person_matches};
 use crate::audio::reconnect::ResumePoint;
 use crate::audio::{AudioError, LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
+use crate::cache::history::{self, Play, PlayedBy};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
 use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED, SETTING_OBS_OPTIONS};
 use crate::extras::{self, CoverTint, LyricsResult};
 use crate::soloist::{Soloist, SoloistStatus};
 use crate::spotify::{
-    AlbumDetail, ArtistDetail, ArtistSummary, DailyActivity, FriendActivityItem, HistoryEntry,
+    AlbumDetail, ArtistDetail, ArtistSummary, FriendActivityItem, HistoryEntry,
     ListeningActivity, NotificationItem, PagedTracks, PlaybackState, PlaylistSummary,
     PodcastEpisode, PodcastShow, ProfilePerson, QueueState, SearchResults, SpotifyClient, SpotifyDevice,
     SpotifyUser, TrackItem, UserProfileView,
@@ -23,7 +24,6 @@ use crate::system::shortcuts::{
 };
 use crate::system::sleep_timer::SleepTimer;
 use crate::system::{self, ResourceUsage, SystemManager, SETTING_ECO_TRAY};
-use chrono::Datelike;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -32,6 +32,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 const SETTING_EQ_CONFIG: &str = "eq_config_v1";
 const SETTING_AUDIO_BITRATE: &str = "audio_bitrate_kbps_v1";
+const SETTING_FADE_SECONDS: &str = "fade_seconds";
 const RECONNECTING_MESSAGE: &str = "Spotify bağlantısı yeniden kuruluyor, birazdan tekrar dene.";
 
 pub struct AppState {
@@ -87,6 +88,8 @@ impl AppState {
             initial_bitrate,
             Some(Arc::clone(&cache)),
         ));
+        let fade_seconds = cache.get_setting(SETTING_FADE_SECONDS).ok().flatten();
+        audio.set_fade_seconds(fade_seconds.and_then(|raw| raw.parse().ok()).unwrap_or(0));
         let eco_tray_initial = cache
             .get_setting(SETTING_ECO_TRAY)
             .ok()
@@ -1141,6 +1144,9 @@ pub async fn seek_local(state: State<'_, AppState>, position_ms: u32) -> Result<
     if state.audio.is_active_playback().await {
         return state.audio.seek(position_ms).await.map_err(|e| e.to_string());
     }
+    if state.audio.seek_pending(position_ms) {
+        return Ok(());
+    }
     state
         .audio
         .spclient_device_command(None, "seek", Some(u64::from(position_ms)))
@@ -1849,10 +1855,11 @@ pub async fn set_volume(
         .map_err(|e| e.to_string())
 }
 
+/// Kept here as well, because the fade also runs while the window is closed.
 #[tauri::command]
-pub async fn fade_volume(state: State<'_, AppState>, volume_percent: u8) -> Result<(), String> {
-    state.audio.fade_volume(volume_percent).await;
-    Ok(())
+pub fn set_fade_seconds(state: State<'_, AppState>, seconds: u8) -> Result<(), String> {
+    state.audio.set_fade_seconds(seconds);
+    state.cache.set_setting(SETTING_FADE_SECONDS, &seconds.to_string()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2185,16 +2192,15 @@ pub async fn get_top_artists_month(
 
     // Fallback when Web API is rate-limited: aggregate top artists from local listening history
     // and resolve HD portraits via zero-rate-limit SpClient.
-    let raw_history = state.cache.get_play_history(200);
+    let plays = month_of_plays(&state);
     let mut counts: std::collections::HashMap<String, (String, usize)> =
         std::collections::HashMap::new();
-    for (json, _) in raw_history {
-        if let Ok(track) = serde_json::from_str::<TrackItem>(&json) {
-            if let (Some(name), Some(uri)) = (track.artists.first(), track.artist_uris.first()) {
-                let id = uri.rsplit(':').next().unwrap_or(uri).to_string();
-                let entry = counts.entry(id).or_insert_with(|| (name.clone(), 0));
-                entry.1 += 1;
-            }
+    for play in history::really_heard(&plays) {
+        let track = &play.track;
+        if let (Some(name), Some(uri)) = (track.artists.first(), track.artist_uris.first()) {
+            let id = uri.rsplit(':').next().unwrap_or(uri).to_string();
+            let entry = counts.entry(id).or_insert_with(|| (name.clone(), 0));
+            entry.1 += 1;
         }
     }
     let mut ranked: Vec<(String, String, usize)> = counts
@@ -2224,103 +2230,69 @@ pub async fn get_top_artists_month(
     Ok(out)
 }
 
+/// What was played here in the last 30 days, newest first.
+fn month_of_plays(state: &AppState) -> Vec<Play> {
+    let mut plays = state.cache.plays_since(chrono::Utc::now().timestamp() - 30 * history::DAY_SECS);
+    history::estimate_missing(&mut plays);
+    plays
+}
+
 #[tauri::command]
 pub async fn get_listening_activity(
     state: State<'_, AppState>,
+    days: Option<u32>,
 ) -> Result<ListeningActivity, String> {
-    let mut merged: Vec<HistoryEntry> = Vec::new();
+    const SHOWN: usize = 150;
+    const TOP: usize = 6;
+    let days = i64::from(days.unwrap_or(7).clamp(1, 30));
+    let mut items = state.cache.recent_plays(SHOWN);
+    let mut month = month_of_plays(&state);
 
-    // 1. Local SQLite listening history (always instant, 0 rate limit)
-    for (json, played_at) in state.cache.get_play_history(250) {
-        if let Ok(track) = serde_json::from_str::<TrackItem>(&json) {
-            merged.push(HistoryEntry { track, played_at });
-        }
-    }
-
-    // 2. Merge Spotify recently-played only when a personal Developer token is connected (avoids shared-token 429).
+    // Only with a personal Developer token. The shared one is refused too often.
     if state.auth.get_personal_websdk_access_token().await.is_some() {
         if let Ok(remote) = state.spotify.get_recently_played(50).await {
-            for entry in remote {
-                let duplicate = merged.iter().any(|existing| {
-                    existing.track.uri == entry.track.uri
-                        && (existing.played_at - entry.played_at).abs() < 120
-                });
-                if !duplicate {
-                    merged.push(entry);
-                }
-            }
+            history::add_from_spotify(&mut items, remote.clone());
+            history::add_from_spotify(&mut month, remote);
         }
     }
+    items.truncate(SHOWN);
 
-    merged.sort_by_key(|a| std::cmp::Reverse(a.played_at));
-    merged.truncate(150);
-
-    // Compute stats over the last 30 days (or available history)
     let now = chrono::Local::now();
-    let cutoff_30d = now.timestamp() - 30 * 86_400;
-    let recent: Vec<&HistoryEntry> = merged
-        .iter()
-        .filter(|e| e.played_at >= cutoff_30d)
-        .collect();
-
-    let total_plays = recent.len();
-    let total_minutes = recent
-        .iter()
-        .map(|e| e.track.duration_ms / 1000)
-        .sum::<u64>()
-        / 60;
-
-    let mut artist_counts: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
-    let mut track_counts: std::collections::HashMap<String, usize> =
-        std::collections::HashMap::new();
-    for e in &recent {
-        if let Some(a) = e.track.artists.first() {
-            *artist_counts.entry(a.clone()).or_insert(0) += 1;
-        }
-        *track_counts.entry(e.track.name.clone()).or_insert(0) += 1;
-    }
-
-    let top_artist = artist_counts
-        .into_iter()
-        .max_by_key(|(_, c)| *c)
-        .map(|(k, _)| k);
-    let top_track = track_counts
-        .into_iter()
-        .max_by_key(|(_, c)| *c)
-        .map(|(k, _)| k);
-
-    // 7-day daily play bar chart (oldest -> today)
-    let mut daily = Vec::with_capacity(7);
-    let today_date = now.date_naive();
-    let day_names = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-    for offset in (0..7).rev() {
-        let day = today_date - chrono::Duration::days(offset);
-        let label = if offset == 0 {
-            "Bugün".to_string()
-        } else {
-            let idx = day.weekday().num_days_from_monday() as usize;
-            day_names.get(idx).copied().unwrap_or("").to_string()
-        };
-        let count = merged
-            .iter()
-            .filter(|e| {
-                chrono::DateTime::from_timestamp(e.played_at, 0)
-                    .map(|dt| dt.with_timezone(&chrono::Local).date_naive() == day)
-                    .unwrap_or(false)
-            })
-            .count();
-        daily.push(DailyActivity { label, count });
-    }
-
+    // Whole days, so that the total is what the bars of the days add up to.
+    let first_day = now.date_naive() - chrono::Duration::days(days - 1);
+    month.retain(|play| {
+        chrono::DateTime::from_timestamp(play.played_at, 0)
+            .is_some_and(|at| at.with_timezone(&chrono::Local).date_naive() >= first_day)
+    });
+    let summary = history::summarize(&month, TOP);
     Ok(ListeningActivity {
-        total_plays,
-        total_minutes,
-        top_artist,
-        top_track,
-        daily,
-        items: merged,
+        total_plays: summary.plays,
+        total_minutes: summary.minutes,
+        artists: summary.artists,
+        top_artists: summary.top_artists,
+        top_tracks: summary.top_tracks,
+        daily: history::by_day(&month, now.date_naive(), days),
+        items: items
+            .into_iter()
+            .map(|play| HistoryEntry { track: play.track, played_at: play.played_at })
+            .collect(),
     })
+}
+
+#[tauri::command]
+pub fn clear_listening_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.cache.clear_history().map_err(|e| e.to_string())
+}
+
+/// The compatible player lives in the page, so the page says what it plays.
+#[tauri::command]
+pub fn report_web_player(
+    state: State<'_, AppState>,
+    track: TrackItem,
+    playing: bool,
+    position_ms: u64,
+) {
+    state.cache.song_seen(PlayedBy::WebPlayer, &track, playing, position_ms);
 }
 
 #[tauri::command]
@@ -2343,16 +2315,14 @@ pub async fn get_top_tracks_month(
     }
 
     // Fallback: top played tracks from local SQLite listening history
-    let raw_history = state.cache.get_play_history(250);
+    let plays = month_of_plays(&state);
     let mut counts: std::collections::HashMap<String, (TrackItem, usize)> =
         std::collections::HashMap::new();
-    for (json, _) in raw_history {
-        if let Ok(track) = serde_json::from_str::<TrackItem>(&json) {
-            let entry = counts
-                .entry(track.uri.clone())
-                .or_insert_with(|| (track, 0));
-            entry.1 += 1;
-        }
+    for play in history::really_heard(&plays) {
+        let entry = counts
+            .entry(play.track.uri.clone())
+            .or_insert_with(|| (play.track.clone(), 0));
+        entry.1 += 1;
     }
     let mut ranked: Vec<(TrackItem, usize)> = counts.into_values().collect();
     ranked.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -2630,13 +2600,14 @@ pub async fn get_downloads_state(state: State<'_, AppState>) -> Result<Downloads
             });
         }
     }
-    let limit_mb = state
-        .cache
-        .get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB)
-        .ok()
-        .flatten()
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(1024);
+    let limit_mb = crate::audio::audio_cache_limit_mb(
+        state
+            .cache
+            .get_setting(crate::cache::SETTING_AUDIO_CACHE_LIMIT_MB)
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse().ok()),
+    );
     let total_bytes = tokio::task::spawn_blocking(crate::audio::audio_cache_dir_size_bytes)
         .await
         .unwrap_or(0);
@@ -2835,7 +2806,7 @@ pub async fn set_audio_cache_limit_mb(
     state: State<'_, AppState>,
     limit_mb: u64,
 ) -> Result<u64, String> {
-    let clamped = limit_mb.clamp(256, 10240);
+    let clamped = crate::audio::audio_cache_limit_mb(Some(limit_mb));
     state
         .cache
         .set_setting(

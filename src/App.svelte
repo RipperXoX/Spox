@@ -24,6 +24,7 @@
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
+  import GlassLight from "./lib/components/GlassLight.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
   import { toCoverImage } from "./lib/coverImage";
   import { errorMessage } from "./lib/errorMessage";
@@ -54,6 +55,7 @@
     setEcoTrayEnabled,
     setPlaylistFollowed,
     retryConnection,
+    setFadeSeconds,
     setWebSdkState,
     syncOsMedia,
     toggleMiniPlayer,
@@ -178,11 +180,13 @@
   }
 
   const mainAmbientStyle = $derived.by(() => {
-    if (appState.ecoMode || !appState.ambientTintEnabled || !appState.coverTint) {
+    // The glass theme has the light behind its panels.
+    if (appState.ecoMode || appState.isGlass || !appState.ambientTintEnabled || !appState.coverTint) {
       return "";
     }
     const { r, g, b } = appState.coverTint;
-    return `background-image: linear-gradient(180deg, rgba(${r}, ${g}, ${b}, 0.085) 0%, rgba(25, 27, 31, 0) 240px);`;
+    const at = (alpha: number) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    return `background-image: linear-gradient(180deg, ${at(0.1)}, ${at(0.075)} 80px, ${at(0.035)} 180px, ${at(0.01)} 270px, ${at(0)} 340px);`;
   });
 
   const layouts: { id: LayoutProfile; label: string }[] = [
@@ -265,7 +269,7 @@
       appState.coverTint = null;
       return;
     }
-    if (appState.ecoMode || !appState.ambientTintEnabled) return;
+    if (appState.ecoMode) return;
     if (coverUrl === lastTintUrl) return;
     lastTintUrl = coverUrl;
     void extractCoverTint(coverUrl).then((tint) => {
@@ -410,13 +414,17 @@
     void setWebSdkState(spotifyStore.isWebSdkLoaded, spotifyStore.isWebSdkPlaying);
   });
 
-  // Smooth Crossfade monitor: ramps volume down during the final N seconds and restores on next track.
+  $effect(() => {
+    void setFadeSeconds(appState.crossfadeSeconds).catch(() => {});
+  });
+
+  // Fades out the songs of the official players. Spox's own engine does it by itself.
   let crossfadeActiveForUri: string | null = null;
   let crossfadeRestoreVol: number | null = null;
   let crossfadeSkippedUri: string | null = null;
   let crossfadeVolumePick = 0;
   $effect(() => {
-    const cfSec = appState.crossfadeSeconds;
+    const cfSec = spotifyStore.audioEngineMode === "native" ? 0 : appState.crossfadeSeconds;
     const pb = spotifyStore.playback;
     const tr = pb?.track;
     // A volume the user picks during the fade is the one to keep.
@@ -1019,10 +1027,12 @@
   }
 </script>
 
+<GlassLight tint={appState.coverTint} />
+
 <div
   class="{fullscreenPlayerOpen
     ? 'hidden'
-    : 'flex'} h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.ecoMode
+    : 'flex'} spox-clear h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.ecoMode
     ? 'eco-mode'
     : ''}"
 >

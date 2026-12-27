@@ -30,6 +30,7 @@
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import CoverWall from "./CoverWall.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import Icon from "./Icon.svelte";
@@ -224,7 +225,6 @@
   const heroHue = $derived(personHue(displayName));
 
   const WALL_COVERS = 12;
-  const WALL_ROWS = [0, 5, 9, 2];
   /// Covers of what this person listens to, for the wall behind the name.
   const wallCovers = $derived.by<string[]>(() => {
     if (appState.ecoMode) return [];
@@ -588,22 +588,7 @@
   <!-- Hero -->
   <div class="spox-profile-hero relative {wallCovers.length > 0 ? 'min-h-64' : ''}">
     {#if wallCovers.length > 0}
-      <div class="spox-cover-wall" aria-hidden="true">
-        <div class="spox-cover-wall-rows">
-          {#each WALL_ROWS as start, row (row)}
-            <div class="flex gap-3" style={`margin-left: ${row % 2 ? -64 : 0}px`}>
-              {#each wallCovers as _, i (i)}
-                <img
-                  src={cachedCoverUrl(wallCovers[(start + i) % wallCovers.length], 128)}
-                  alt=""
-                  decoding="async"
-                  class="h-32 w-32 shrink-0 rounded-xl object-cover"
-                />
-              {/each}
-            </div>
-          {/each}
-        </div>
-      </div>
+      <CoverWall covers={wallCovers} />
     {/if}
 
     <div class="relative flex flex-wrap items-end gap-6">

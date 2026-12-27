@@ -1,5 +1,7 @@
 //! SQLite metadata cache, persistent app settings, and 250 MB bounded LRU album-art disk cache.
 
+pub mod history;
+
 use chrono::Utc;
 use reqwest::Client;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -61,6 +63,7 @@ pub struct CacheStats {
 
 pub struct CacheStore {
     conn: Mutex<Connection>,
+    listening: Mutex<Option<history::Listening>>,
     db_path: PathBuf,
     covers_dir: PathBuf,
     clear_epoch: AtomicU64,
@@ -132,6 +135,7 @@ impl CacheStore {
 
         // Fails when the column is already there.
         let _ = conn.execute("ALTER TABLE downloaded_tracks ADD COLUMN bitrate_kbps INTEGER", []);
+        let _ = conn.execute("ALTER TABLE listening_history ADD COLUMN listened_ms INTEGER", []);
 
         // Prune expired metadata rows on startup so SQLite never grows unbounded.
         let now = Utc::now().timestamp();
@@ -142,6 +146,7 @@ impl CacheStore {
 
         Ok(Self {
             conn: Mutex::new(conn),
+            listening: Mutex::new(None),
             db_path,
             covers_dir,
             clear_epoch: AtomicU64::new(1),
@@ -461,54 +466,6 @@ fn detect_image_mime(bytes: &[u8]) -> &'static str {
 }
 
 impl CacheStore {
-    /// Logs a played track into local SQLite listening history (skips duplicate of same track within 90s).
-    pub fn record_play_history(&self, track_uri: &str, track_json: &str) {
-        let now = Utc::now().timestamp();
-        let Ok(conn) = self.conn.lock() else {
-            return;
-        };
-        let last: Option<(String, i64)> = conn
-            .query_row(
-                "SELECT track_uri, played_at FROM listening_history ORDER BY played_at DESC, id DESC LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .ok()
-            .flatten();
-
-        if let Some((last_uri, last_ts)) = last {
-            if last_uri == track_uri && (now - last_ts).abs() < 90 {
-                return;
-            }
-        }
-
-        let _ = conn.execute(
-            "INSERT INTO listening_history (track_uri, track_json, played_at) VALUES (?1, ?2, ?3)",
-            params![track_uri, track_json, now],
-        );
-        let _ = conn.execute(
-            "DELETE FROM listening_history WHERE id NOT IN (SELECT id FROM listening_history ORDER BY played_at DESC, id DESC LIMIT 500)",
-            [],
-        );
-    }
-
-    /// Returns up to `limit` most recent `(track_json, played_at_unix_secs)` entries.
-    pub fn get_play_history(&self, limit: usize) -> Vec<(String, i64)> {
-        let Ok(conn) = self.conn.lock() else {
-            return Vec::new();
-        };
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT track_json, played_at FROM listening_history ORDER BY played_at DESC, id DESC LIMIT ?1",
-        ) else {
-            return Vec::new();
-        };
-        stmt.query_map(params![limit.min(500) as i64], |r| Ok((r.get(0)?, r.get(1)?)))
-            .ok()
-            .map(|iter| iter.flatten().collect())
-            .unwrap_or_default()
-    }
-
     pub fn upsert_downloaded_track(&self, record: &DownloadedTrackRecord) {
         let Ok(conn) = self.conn.lock() else { return };
         let _ = conn.execute(

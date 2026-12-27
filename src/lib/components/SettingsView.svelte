@@ -25,6 +25,7 @@
   } from "../ipc/commands";
   import {
     appState,
+    FULLSCREEN_BACKGROUNDS,
     THEMES,
     UI_SCALE_PRESETS,
     type LayoutProfile,
@@ -41,7 +42,7 @@
   import Segmented from "./Segmented.svelte";
   import SettingRow from "./SettingRow.svelte";
   import Toggle from "./Toggle.svelte";
-  import { IS_MAC, MOD_KEY, WEB_SDK_SUPPORTED } from "../platform";
+  import { FULLSCREEN_KEY, IS_MAC, MOD_KEY, WEB_SDK_SUPPORTED } from "../platform";
 
   interface Props {
     health: SystemHealth | null;
@@ -535,6 +536,14 @@
             checked={appState.lyricsVisualizerEnabled}
             label="Kapak rengini sözlere yansıt"
             onToggle={() => appState.toggleLyricsVisualizer()}
+          />
+        </SettingRow>
+        <SettingRow title="Tam ekran arka planı" hint={`${FULLSCREEN_KEY} ekranında B tuşuyla da değişir. Eco modunda hep sadedir.`}>
+          <Segmented
+            label="Tam ekran arka planı"
+            value={appState.fullscreenBackground}
+            options={FULLSCREEN_BACKGROUNDS}
+            onSelect={(kind) => appState.setFullscreenBackground(kind)}
           />
         </SettingRow>
       {:else if section === "sound"}

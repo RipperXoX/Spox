@@ -23,6 +23,8 @@ import {
   loginSpotify,
   logoutSpotify,
   nextTrack,
+  clearListeningHistory,
+  reportWebPlayer,
   pauseSpotify,
   playOnDevice,
   playSpotify,
@@ -38,7 +40,6 @@ import {
   setRepeat,
   setShuffle,
   setSleepTimer,
-  fadeVolume,
   setVolume,
   startLocalEngine,
   startRadio,
@@ -595,6 +596,9 @@ class SpotifyStore {
         onStateChanged: (pb, nextQueue, options) => {
           if (this.officialPlayer !== player) return;
           this.updateOfficialIdleTimer(Boolean(pb?.isPlaying));
+          if (player === webSdkEngine && pb?.track) {
+            void reportWebPlayer(pb.track, pb.isPlaying, pb.progressMs).catch(() => {});
+          }
           if (pb) {
             this.officialError = null;
             this.restoredFromDisk = false;
@@ -814,6 +818,12 @@ class SpotifyStore {
       safeSaveJson(RECENT_TRACKS_KEY, next);
     }
     this.persistLastPlayback(track, progressMs, isNewTrack);
+  }
+
+  async clearHistory() {
+    await clearListeningHistory();
+    this.recentTracks = [];
+    safeSaveJson(RECENT_TRACKS_KEY, []);
   }
 
   private restoreLastPlaybackIfEmpty() {
@@ -1856,17 +1866,24 @@ class SpotifyStore {
     }
   }
 
+  /// No device holds the song on screen, so there is nothing to resume or to seek in.
+  private get songIsOnlyOnScreen(): boolean {
+    if (!this.playback?.track) return false;
+    return (
+      this.restoredFromDisk ||
+      (this.audioEngineMode === "native" &&
+        this.playback.device?.id === "local-spox" &&
+        this.localEngine?.connection === "connected" &&
+        !this.localEngine.currentTrackUri)
+    );
+  }
+
   /// Plays the song on screen again when the engine no longer holds it: after a restart of the
   /// app, or after a reconnect that could not resume. A plain "resume" has no device to go to then.
   private async resumeRestoredTrack(): Promise<boolean> {
     // The mini player does not know the list the song came from. Rust does.
     if (this.isMiniWindow && this.audioEngineMode === "native") return false;
-    const lostByEngine =
-      this.audioEngineMode === "native" &&
-      this.playback?.device?.id === "local-spox" &&
-      this.localEngine?.connection === "connected" &&
-      !this.localEngine.currentTrackUri;
-    if (!(this.restoredFromDisk || lostByEngine) || !this.playback?.track) return false;
+    if (!this.songIsOnlyOnScreen || !this.playback?.track) return false;
     const savedTrack = this.playback.track;
     const savedPos = this.playback.progressMs;
     const savedCtx = this.lastContextUri ?? undefined;
@@ -2023,7 +2040,7 @@ class SpotifyStore {
     }
   }
 
-  /// `remember: false` is for a volume that only passes by, such as a fade.
+  /// `remember: false` is for a volume that only passes by, such as a fade of an official player.
   async changeVolume(percent: number, { remember = true } = {}) {
     const clamped = Math.max(0, Math.min(100, Math.round(percent)));
     const prevMuted = this.muted;
@@ -2062,7 +2079,7 @@ class SpotifyStore {
         await player.setVolume(clamped);
         return;
       }
-      await (remember ? setVolume(clamped) : fadeVolume(clamped));
+      await setVolume(clamped);
     } catch (err) {
       if (seq !== this.volumeSeq) return;
       this.muted = prevMuted;
@@ -2475,6 +2492,11 @@ class SpotifyStore {
     this.seekGuardUntil = performance.now() + 1500;
     if (this.playback) {
       this.playback.progressMs = clamped;
+    }
+    if (this.songIsOnlyOnScreen && this.playback?.track) {
+      // Play starts it from here. The list is known to the main window only.
+      if (!this.isMiniWindow) this.persistLastPlayback(this.playback.track, clamped, true);
+      return;
     }
     try {
       const player = this.controlledPlayer;

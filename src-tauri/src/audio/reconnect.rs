@@ -23,6 +23,9 @@ const STALL_LIMIT: usize = 3;
 const LIMIT_WINDOW: Duration = Duration::from_secs(600);
 /// librespot gives up on a song after 8 s without data, so this has to come just before.
 const STALL_AFTER: Duration = Duration::from_secs(7);
+/// Spirc waits for Spotify's servers without a time limit and ignores every command meanwhile. A
+/// working one reacts well within this time, even when it has to look up a list first.
+const ANSWER_AFTER: Duration = Duration::from_secs(10);
 /// Rejected logins in a row before giving up (a single one can be a passing server problem).
 const REJECTION_LIMIT: usize = 3;
 const IDLE_TICK: Duration = Duration::from_secs(10);
@@ -71,16 +74,53 @@ pub(super) struct PendingTrack {
     pub playing: bool,
 }
 
+/// A song librespot should start next but has not reacted to yet.
+#[derive(Debug)]
+struct Unanswered {
+    since: Instant,
+    /// `None` when it is simply the next one in the list.
+    song: Option<ResumePoint>,
+}
+
 /// Follows player events to notice audio that silently stopped arriving.
 #[derive(Debug, Default)]
 pub(super) struct StallWatch {
     heard_at: Option<Instant>,
     playing: bool,
     loading: Option<PendingTrack>,
+    unanswered: Option<Unanswered>,
 }
 
 impl StallWatch {
+    /// A song was requested, or the last one ended and the next has to follow. Asking again does
+    /// not start the wait over, so clicking through songs cannot hide a stuck session.
+    pub fn ask(&mut self, song: Option<ResumePoint>, now: Instant) {
+        let since = self.unanswered.as_ref().map_or(now, |waiting| waiting.since);
+        self.unanswered = Some(Unanswered { since, song });
+    }
+
+    pub fn answered(&mut self) {
+        self.unanswered = None;
+    }
+
+    pub fn is_unanswered(&self) -> bool {
+        self.unanswered.is_some()
+    }
+
+    pub fn asked_song(&self) -> Option<&ResumePoint> {
+        self.unanswered.as_ref()?.song.as_ref()
+    }
+
+    /// A requested song must not start by itself after a pause.
+    pub fn pause_asked(&mut self) {
+        match self.unanswered.as_mut().and_then(|waiting| waiting.song.as_mut()) {
+            Some(song) => song.playing = false,
+            None => self.unanswered = None,
+        }
+    }
+
     pub fn loading(&mut self, uri: String, position_ms: u32, now: Instant) {
+        self.answered();
         let playing = match &self.loading {
             Some(current) if current.uri == uri => current.playing,
             _ => true,
@@ -108,10 +148,15 @@ impl StallWatch {
     }
 
     pub fn stalled(&self, now: Instant) -> bool {
-        (self.playing || self.loading.is_some())
+        let silent = (self.playing || self.loading.is_some())
             && self
                 .heard_at
-                .is_some_and(|at| now.saturating_duration_since(at) >= STALL_AFTER)
+                .is_some_and(|at| now.saturating_duration_since(at) >= STALL_AFTER);
+        let ignored = self
+            .unanswered
+            .as_ref()
+            .is_some_and(|waiting| now.saturating_duration_since(waiting.since) >= ANSWER_AFTER);
+        silent || ignored
     }
 }
 
@@ -555,6 +600,58 @@ mod tests {
 
         assert!(!watch.stalled(base + STALL_AFTER - Duration::from_millis(1)));
         assert!(watch.stalled(base + STALL_AFTER));
+    }
+
+    #[test]
+    fn stall_watch_notices_a_request_without_reaction() {
+        let base = Instant::now();
+        let wanted = song("spotify:track:1", Some("spotify:playlist:a"), 0);
+        let mut watch = StallWatch::default();
+        watch.ask(Some(wanted.clone()), base);
+
+        // The previous song playing on is no reaction.
+        watch.heard(base + ANSWER_AFTER - Duration::from_millis(1));
+        assert!(!watch.stalled(base + ANSWER_AFTER - Duration::from_millis(1)));
+        assert!(watch.stalled(base + ANSWER_AFTER));
+        assert_eq!(watch.asked_song(), Some(&wanted));
+    }
+
+    #[test]
+    fn stall_watch_asking_again_keeps_the_first_time_and_the_last_song() {
+        let base = Instant::now();
+        let last = song("spotify:track:2", None, 0);
+        let mut watch = StallWatch::default();
+        watch.ask(None, base);
+        watch.ask(Some(last.clone()), base + ANSWER_AFTER - Duration::from_secs(1));
+
+        assert!(watch.stalled(base + ANSWER_AFTER));
+        assert_eq!(watch.asked_song(), Some(&last));
+    }
+
+    #[test]
+    fn stall_watch_loading_answers_a_request() {
+        let base = Instant::now();
+        let mut watch = StallWatch::default();
+        watch.ask(Some(song("spotify:track:1", None, 0)), base);
+        watch.loading("spotify:track:1".to_string(), 0, base + Duration::from_secs(1));
+        watch.settled(false, base + Duration::from_secs(2));
+
+        assert!(!watch.is_unanswered());
+        assert!(!watch.stalled(base + ANSWER_AFTER * 2));
+    }
+
+    #[test]
+    fn stall_watch_pause_keeps_the_requested_song_quiet() {
+        let base = Instant::now();
+        let mut watch = StallWatch::default();
+        watch.ask(Some(ResumePoint { playing: true, ..song("spotify:track:1", None, 0) }), base);
+        watch.pause_asked();
+        assert!(watch.asked_song().is_some_and(|song| !song.playing));
+
+        let mut watch = StallWatch::default();
+        watch.ask(None, base);
+        watch.pause_asked();
+        assert!(!watch.stalled(base + ANSWER_AFTER));
     }
 
     #[test]

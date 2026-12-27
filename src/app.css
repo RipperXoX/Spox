@@ -14,6 +14,7 @@
   --spox-accent: #38d9e8;
   --spox-accent-rgb: 56, 217, 232;
   --spox-accent-soft: #5eead4;
+  --spox-on-accent: #ffffff;
 }
 
 .eco-mode *,
@@ -173,6 +174,52 @@ body {
 .spox-cover-card:focus-visible > :first-child {
   outline: 2px solid var(--spox-accent);
   outline-offset: -2px;
+}
+
+/* Someone is listening right now. */
+.spox-live-bars {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.spox-live-bars i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--spox-accent);
+  transform: scaleY(0.55);
+  transform-origin: bottom;
+  animation: spox-live-bar 1.1s ease-in-out infinite alternate;
+}
+
+.spox-live-bars i:nth-child(2) {
+  transform: scaleY(0.95);
+  animation-duration: 0.8s;
+  animation-delay: -0.5s;
+}
+
+.spox-live-bars i:nth-child(3) {
+  transform: scaleY(0.4);
+  animation-duration: 0.95s;
+  animation-delay: -0.3s;
+}
+
+@keyframes spox-live-bar {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spox-live-bars i {
+    animation: none;
+  }
 }
 
 /* Native GPU-accelerated layered diagonal theme sweep (Dark <-> Light) */
@@ -366,7 +413,8 @@ html.light input[type="range"].spox-slider {
 /* The dark themes. Their colours come from THEMES in app.svelte.ts. */
 html.dark.themed body,
 html.dark.themed .bg-\[\#111214\],
-html.dark.themed .bg-\[\#111317\] {
+html.dark.themed .bg-\[\#111317\],
+html.dark.themed .bg-\[\#0d0e11\] {
   background-color: var(--theme-0) !important;
 }
 html.dark.themed .bg-\[\#131418\],
@@ -392,6 +440,41 @@ html.dark.themed .bg-\[\#22242a\],
 html.dark.themed .bg-\[\#22262b\],
 html.dark.themed .bg-\[\#22262e\] {
   background-color: var(--theme-3) !important;
+}
+
+/* Hides the steps between the shades of a blurred picture. The tile comes from softLight.ts. */
+.spox-grain {
+  background-image: var(--spox-grain);
+}
+
+/* The glass theme: a soft light on the page itself, and panels that let it through. The panels
+   need no blur of their own, only what floats above other text does. */
+html.glass {
+  --theme-1: rgba(255, 255, 255, 0.045) !important;
+  --theme-2: rgba(255, 255, 255, 0.06) !important;
+  --theme-3: rgba(255, 255, 255, 0.1) !important;
+}
+html.dark.glass body[class] {
+  background-color: var(--theme-0) !important;
+}
+html.dark.glass .bg-\[\#111214\] {
+  background-color: rgba(0, 0, 0, 0.2) !important;
+}
+/* The light of the page goes on behind the bars and the full screen player. */
+html.dark.glass .spox-clear,
+html.dark.glass .bg-\[\#0d0e11\],
+html.dark.glass footer[class] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+html.glass .spox-page,
+html.glass aside.bg-\[\#16171b\] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+html.dark.glass :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="shadow-[0_"][class*=" bg-[#"]:not(button) {
+  background-color: rgba(30, 37, 51, 0.74) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
 }
 
 input[type="range"].spox-slider::-webkit-slider-thumb {
@@ -436,6 +519,7 @@ html.light {
 }
 
 html.light body,
+html.light .bg-\[\#0d0e11\],
 html.light .bg-\[\#111214\] {
   background-color: var(--theme-0, #eaecf0) !important;
   color: #181a20 !important;
@@ -465,7 +549,10 @@ html.light .bg-\[\#25272e\] {
 }
 
 html.light .bg-\[\#131418\],
+html.light .bg-\[\#16181d\],
 html.light .bg-\[\#181a1e\],
+html.light .bg-\[\#181a1f\],
+html.light .bg-\[\#22262e\],
 html.light .bg-\[\#22262b\] {
   background-color: var(--theme-1, #eff1f5) !important;
 }
@@ -477,6 +564,8 @@ html.light .bg-\[\#eceef2\] {
 
 html.light .text-\[\#eceef2\],
 html.light .text-\[\#d8dce3\],
+html.light .text-\[\#d5d8e0\],
+html.light .text-\[\#d0d4dc\],
 html.light .text-white {
   color: #181a20 !important;
 }
@@ -493,6 +582,12 @@ html.light .text-white\/32 {
   color: rgba(24, 26, 32, 0.34) !important;
 }
 
+html.light .spox-f11-line,
+html.light .text-white\/75,
+html.light .text-white\/80 {
+  color: #181a20 !important;
+}
+
 html.light .text-white\/56 {
   color: rgba(24, 26, 32, 0.58) !important;
 }
@@ -505,7 +600,12 @@ html.light .text-\[\#b7bcc6\],
 html.light .text-\[\#c5c9d2\],
 html.light .text-\[\#c7cbd4\],
 html.light .text-\[\#b6bac4\],
+html.light .text-\[\#b5bac6\],
+html.light .text-\[\#a5aab5\],
 html.light .text-\[\#a2a7b2\],
+html.light .text-\[\#9fa4b0\],
+html.light .text-\[\#989da8\],
+html.light .text-\[\#8f949f\],
 html.light .text-\[\#9a9fa8\],
 html.light .text-\[\#8e939f\],
 html.light .text-\[\#878c98\],
@@ -513,7 +613,14 @@ html.light .text-\[\#838894\] {
   color: #535966 !important;
 }
 
+html.light .text-\[\#8b909c\],
+html.light .text-\[\#8a8f9b\],
+html.light .text-\[\#8a8f9c\],
+html.light .text-\[\#7e838f\],
+html.light .text-\[\#7a7f8b\],
 html.light .text-\[\#7d828e\],
+html.light .text-\[\#757a86\],
+html.light .text-\[\#6f7480\],
 html.light .text-\[\#7c818d\],
 html.light .text-\[\#787d89\],
 html.light .text-\[\#727783\],
@@ -559,6 +666,11 @@ html.light .text-amber-300 {
   color: #92400e !important;
 }
 
+html.light .hover\:text-\[\#c5c9d2\]:hover,
+html.light .hover\:text-\[\#c7cbd4\]:hover,
+html.light .hover\:text-\[\#d0d4dc\]:hover,
+html.light .hover\:text-\[\#d5d8e0\]:hover,
+html.light .hover\:text-\[\#eceef2\]:hover,
 html.light .hover\:text-white:hover,
 html.light .group:hover .group-hover\:text-white {
   color: #181a20 !important;
@@ -615,16 +727,33 @@ html.light *::-webkit-scrollbar-thumb {
   contain-intrinsic-size: auto 42px;
 }
 
-/* Lightweight compositor-only (transform + opacity) F11 lyric animation */
+/* The F11 lyrics fill the screen. The weight stays the same, so lines never wrap anew, and
+   only transform and opacity move. */
+.spox-f11-lyrics {
+  --f11-size: clamp(1.25rem, min(2.7vw, 4.8vh), 3.25rem);
+  --f11-origin: left center;
+}
+
+.spox-f11-lyrics.is-cinema {
+  --f11-size: clamp(1.75rem, min(5vw, 8.6vh), 6rem);
+  --f11-origin: center;
+}
+
 .spox-f11-line {
-  opacity: 0.30;
-  font-weight: 500;
-  color: #cfd5df;
-  transform: translate3d(0, 2px, 0) scale(0.92);
+  font-size: var(--f11-size);
+  line-height: 1.22;
+  font-weight: 750;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+  contain-intrinsic-size: auto calc(var(--f11-size) * 1.6);
+  padding-block: calc(var(--f11-size) * 0.19);
+  opacity: 0.26;
+  color: #eceef2;
+  transform: scale(0.8);
+  transform-origin: var(--f11-origin);
   transition:
-    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 300ms ease,
-    color 240ms ease;
+    transform 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 420ms ease;
 }
 
 .spox-f11-line:hover {
@@ -632,20 +761,32 @@ html.light *::-webkit-scrollbar-thumb {
 }
 
 .spox-f11-line.is-past {
-  opacity: 0.20;
-  transform: translate3d(0, -2px, 0) scale(0.92);
+  opacity: 0.16;
 }
 
 .spox-f11-line.is-near {
-  opacity: 0.48;
-  transform: translate3d(0, 0, 0) scale(0.96);
+  opacity: 0.42;
 }
 
 .spox-f11-line.is-active {
-  opacity: 0.92;
-  font-weight: 800;
-  color: #d6dce6;
-  transform: translate3d(0, 0, 0) scale(1.12);
+  opacity: 1;
+  transform: none;
+}
+
+/* The blur is measured by the picture, which is also shown small to choose from. */
+.spox-f11-backdrop {
+  container-type: size;
+}
+
+/* The cover, blurred until only its colours are left. It is painted once and then stands still. */
+.spox-f11-cover {
+  position: absolute;
+  inset: -15%;
+  width: 130%;
+  max-width: none;
+  height: 130%;
+  object-fit: cover;
+  filter: blur(min(8cqmax, 110px)) saturate(1.45);
 }
 
 .eco-mode .spox-f11-line,

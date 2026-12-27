@@ -1,4 +1,5 @@
 import { setUiZoom, type CoverTint, type PodcastShow } from "../ipc/commands";
+import { grainTile, type Rgb } from "../softLight";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
@@ -9,6 +10,8 @@ interface Theme {
   id: string;
   label: string;
   light?: boolean;
+  /** Panels let a soft light behind them shine through. In Eco mode they are solid. */
+  glass?: boolean;
   /** Comes with the theme until the user picks a colour of their own. */
   accent: string;
   /** Page, side panels, main panel and what floats above them. */
@@ -25,11 +28,21 @@ export const THEMES = [
   { id: "violet", label: "Mor Gece", accent: "#b69cff", colors: ["#100d1a", "#161224", "#1c172e", "#26203d"] },
   { id: "wine", label: "Şarap", accent: "#f2788f", colors: ["#150b0f", "#1d1015", "#25151b", "#321d25"] },
   { id: "coffee", label: "Kahve", accent: "#e0a870", colors: ["#14100d", "#1b1612", "#231c17", "#2f2620"] },
+  { id: "glass", label: "Cam", glass: true, accent: "#8fd3ff", colors: ["#10141c", "#171c26", "#1c2230", "#262d3d"] },
   { id: "light", label: "Açık", light: true, accent: "#38d9e8", colors: ["#eaecf0", "#f3f4f7", "#fafbfc", "#ffffff"] },
   { id: "cream", label: "Krem", light: true, accent: "#c0703c", colors: ["#ece5d8", "#f4eee3", "#fbf7ef", "#fffdf8"] },
   { id: "lavender", label: "Lavanta", light: true, accent: "#7c5cd6", colors: ["#e6e2f1", "#efecf7", "#f8f6fc", "#ffffff"] },
 ] as const satisfies readonly Theme[];
 export type ThemeMode = (typeof THEMES)[number]["id"];
+
+/** What is behind the full screen player. */
+export const FULLSCREEN_BACKGROUNDS = [
+  { value: "cover", label: "Bulanık kapak" },
+  { value: "flow", label: "Akan renkler" },
+  { value: "tint", label: "Kapak rengi" },
+  { value: "plain", label: "Sade" },
+] as const;
+export type FullscreenBackground = (typeof FULLSCREEN_BACKGROUNDS)[number]["value"];
 
 function themeOf(id: string): Theme {
   return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
@@ -70,6 +83,7 @@ interface PersistedSettings {
   downloadIncludeCovers?: boolean;
   ambientTintEnabled: boolean;
   lyricsVisualizerEnabled: boolean;
+  fullscreenBackground?: FullscreenBackground;
   uiScale: number;
   sidebarWidth: number;
   splitWidth: number;
@@ -122,6 +136,9 @@ function applyAccentColor(hex: string) {
   root.setProperty("--spox-accent", normalized);
   root.setProperty("--spox-accent-rgb", `${r}, ${g}, ${b}`);
   root.setProperty("--spox-accent-soft", `rgb(${softR}, ${softG}, ${softB})`);
+  // White would vanish on a bright accent.
+  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+  root.setProperty("--spox-on-accent", brightness > 190 ? "#16181d" : "#ffffff");
 }
 
 class AppSettingsStore {
@@ -148,6 +165,7 @@ class AppSettingsStore {
   downloadIncludeCovers = $state(true);
   ambientTintEnabled = $state(true);
   lyricsVisualizerEnabled = $state(true);
+  fullscreenBackground = $state<FullscreenBackground>("cover");
   uiScale = $state(DEFAULT_UI_SCALE);
   sidebarWidth = $state(228);
   splitWidth = $state(336);
@@ -167,6 +185,11 @@ class AppSettingsStore {
 
   constructor() {
     this.reloadSaved();
+    if (typeof document === "undefined") return;
+    document.documentElement.style.setProperty("--spox-grain", grainTile());
+    $effect.root(() => {
+      $effect(() => this.paintGlass());
+    });
   }
 
   /// Also used by the mini player, when the main window has saved something.
@@ -227,6 +250,9 @@ class AppSettingsStore {
     if (typeof saved.lyricsVisualizerEnabled === "boolean") {
       this.lyricsVisualizerEnabled = saved.lyricsVisualizerEnabled;
     }
+    if (FULLSCREEN_BACKGROUNDS.some((background) => background.value === saved.fullscreenBackground)) {
+      this.fullscreenBackground = saved.fullscreenBackground!;
+    }
     if (typeof saved.uiScale === "number" && Number.isFinite(saved.uiScale)) {
       this.uiScale = Math.round(Math.max(0.85, Math.min(1.45, saved.uiScale)) * 100) / 100;
     }
@@ -253,6 +279,10 @@ class AppSettingsStore {
     applyAccentColor(this.accentColor);
   }
 
+  private paintGlass() {
+    document.documentElement.classList.toggle("glass", this.isGlass);
+  }
+
   private persist() {
     if (typeof localStorage === "undefined") return;
     try {
@@ -276,6 +306,7 @@ class AppSettingsStore {
         downloadIncludeCovers: this.downloadIncludeCovers,
         ambientTintEnabled: this.ambientTintEnabled,
         lyricsVisualizerEnabled: this.lyricsVisualizerEnabled,
+        fullscreenBackground: this.fullscreenBackground,
         uiScale: this.uiScale,
         sidebarWidth: this.sidebarWidth,
         splitWidth: this.splitWidth,
@@ -315,6 +346,11 @@ class AppSettingsStore {
     this.setUiScale(DEFAULT_UI_SCALE);
   }
 
+  setFullscreenBackground(kind: FullscreenBackground) {
+    this.fullscreenBackground = kind;
+    this.persist();
+  }
+
   toggleLyricsVisualizer() {
     this.lyricsVisualizerEnabled = !this.lyricsVisualizerEnabled;
     this.persist();
@@ -337,6 +373,19 @@ class AppSettingsStore {
 
   setEcoZen(on: boolean) {
     this.layout = on ? "zen" : this.chosenLayout;
+  }
+
+  /// Page, side panels, main panel and what floats above them.
+  themeColor(index: 0 | 1 | 2 | 3): Rgb {
+    return hexToRgbTuple(themeOf(this.theme).colors[index]);
+  }
+
+  get accentRgb(): Rgb {
+    return hexToRgbTuple(this.accentColor);
+  }
+
+  get isGlass(): boolean {
+    return Boolean(themeOf(this.theme).glass) && !this.ecoMode;
   }
 
   get isLight(): boolean {

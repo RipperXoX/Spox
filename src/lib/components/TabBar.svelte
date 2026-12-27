@@ -390,7 +390,7 @@
 
 <!-- On macOS the system draws its own window buttons over the left end of this bar. -->
 <header
-  class="relative z-30 flex h-12 shrink-0 items-center bg-[#111214] {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
+  class="spox-clear relative z-30 flex h-12 shrink-0 items-center bg-[#111214] {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
 >
   <!-- Left: Brand + Back/Forward history -->
   <div class="flex shrink-0 items-center gap-2">

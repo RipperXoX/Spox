@@ -172,6 +172,7 @@ pub fn run() {
         })
         .manage(app_state)
         .setup(|app| {
+            audio::start_log_file();
             let handle = app.handle();
             system::setup_tray(handle)?;
             system::spawn_power_watcher(handle.clone());
@@ -211,8 +212,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
-                let audio = Arc::clone(&window.app_handle().state::<AppState>().audio);
-                tauri::async_runtime::spawn(async move { audio.end_fade().await });
+                // The compatible player went with the page.
+                let state = window.app_handle().state::<AppState>();
+                state.cache.song_plays(cache::history::PlayedBy::WebPlayer, false);
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
@@ -260,7 +262,7 @@ pub fn run() {
             commands::next_track,
             commands::previous_track,
             commands::set_volume,
-            commands::fade_volume,
+            commands::set_fade_seconds,
             commands::transfer_playback,
             commands::get_sdk_oauth_token,
             commands::play_on_device,
@@ -325,6 +327,8 @@ pub fn run() {
             commands::set_eco_quality,
             commands::get_top_artists_month,
             commands::get_listening_activity,
+            commands::clear_listening_history,
+            commands::report_web_player,
             commands::get_resource_usage,
             commands::get_top_tracks_month,
             commands::get_followed_artists,
@@ -390,6 +394,7 @@ pub fn run() {
                 state.soloist.stop().await;
                 state.audio.shutdown().await;
             });
+            state.cache.save_listening();
         }
         _ => {}
     });
