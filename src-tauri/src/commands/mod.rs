@@ -2,7 +2,7 @@ use tauri::Emitter;
 use crate::audio::mixes::MixGroup;
 use crate::audio::eq::{AudioLevels, EqConfig};
 use crate::audio::links::LinkTarget;
-use crate::audio::people::{merge_people, person_matches};
+use crate::audio::people::{is_named, merge_people, person_matches};
 use crate::audio::reconnect::ResumePoint;
 use crate::audio::{AudioError, LocalAudioEngine, LocalEngineStatus};
 use crate::auth::{AuthManager, AuthStatus};
@@ -919,7 +919,7 @@ pub async fn search_profiles(
     if query.chars().count() < 2 {
         return Ok(Vec::new());
     }
-    let cache_key = format!("people_v2:{}", query.to_lowercase());
+    let cache_key = format!("people_v3:{}", query.to_lowercase());
     if let Ok(Some(cached)) = state.cache.get_cached_json::<Vec<ProfilePerson>>(&cache_key) {
         return Ok(cached);
     }
@@ -955,7 +955,9 @@ pub async fn search_profiles(
     };
     let (known, exact, found) = tokio::join!(known, exact, state.audio.search_people(query));
     let search_error = found.as_ref().err().cloned();
-    let people = merge_people([known, exact, found.unwrap_or_default()]);
+    let mut people = merge_people([known, exact, found.unwrap_or_default()]);
+    // The one who is called exactly so comes before the ones with a longer name.
+    people.sort_by_key(|person| !is_named(person, query));
     match search_error {
         Some(e) => {
             log::warn!("people search failed: {e}");

@@ -10,6 +10,7 @@
 - **Yumuşak Geçiş:** Yerel motorda pencere kapalıyken de çalışır ve ses çubuğunu oynatmaz.
 - **Söz Arka Planı:** Söz ekranı ve tam ekran artık her temada siyah kalmaz, temanın ve kapağın rengini alır.
 - **Açık Temalar:** Silik kalan yazılar ve düğmeler okunur hâle geldi.
+- **Kişi Arama:** Üst çubukta arayıp Enter'a basınca kişiler de aranır. Aradığın ad birine aitse o profil en üstte çıkar.
 - **Anahtarlar:** Vurgu rengi beyaz ya da çok açıkken açık anahtarların topuzu artık kaybolmaz.
 
 ### Yenilikler

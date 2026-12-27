@@ -16,6 +16,7 @@
     type UpdateInfo,
   } from "../ipc/commands";
   import { IS_MAC } from "../platform";
+  import { isSearchForPerson } from "../peopleMatch";
   import { hasSpotifyLink } from "../spotifyLink";
   import Icon from "./Icon.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
@@ -69,15 +70,31 @@
   let quickTracks = $state<TrackItem[]>([]);
   let quickProfiles = $state<ProfilePerson[]>([]);
   let quickLoading = $state(false);
+  let quickPeopleLoading = $state(false);
   let dropdownOpen = $state(false);
   let activeIdx = $state(-1);
   let recentSearches = $state<RecentSearchEntry[]>(loadRecentSearches());
 
+  const peopleFirst = $derived(
+    isSearchForPerson(quickQuery, quickProfiles, {
+      tracks: quickTracks,
+      artists: quickArtists,
+      albums: [],
+      playlists: quickPlaylists,
+    })
+  );
+  const quickPeopleItems = $derived(
+    quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile }))
+  );
+  /** Where the songs start in the list the arrow keys walk through. */
+  const songsFrom = $derived(peopleFirst ? quickProfiles.length : 0);
+
   const quickNavItems = $derived<QuickNavItem[]>([
+    ...(peopleFirst ? quickPeopleItems : []),
     ...quickTracks.map((track) => ({ kind: "track" as const, key: `t:${track.id}`, track })),
     ...quickPlaylists.map((playlist) => ({ kind: "playlist" as const, key: `p:${playlist.id}`, playlist })),
     ...quickArtists.map((artist) => ({ kind: "artist" as const, key: `a:${artist.id}`, artist })),
-    ...quickProfiles.map((profile) => ({ kind: "profile" as const, key: `u:${profile.uri}`, profile })),
+    ...(peopleFirst ? [] : quickPeopleItems),
   ]);
 
   const hasQuickResults = $derived(
@@ -118,6 +135,7 @@
   function clearTimers() {
     if (searchTimer) clearTimeout(searchTimer);
     if (peopleTimer) clearTimeout(peopleTimer);
+    quickPeopleLoading = false;
   }
 
   onMount(() => {
@@ -237,6 +255,7 @@
 
     quickProfiles = [];
     quickLoading = true;
+    quickPeopleLoading = true;
     searchTimer = setTimeout(() => {
       void searchSpotify(trimmed, 10)
         .then((res) => {
@@ -255,13 +274,20 @@
           if (seq === requestSeq) quickLoading = false;
         });
     }, 220);
-    // People come after the songs, below them.
+    // People are a second request, so they come after the songs.
     peopleTimer = setTimeout(() => {
       void searchProfiles(trimmed)
         .then((people) => {
-          if (seq === requestSeq) quickProfiles = people.slice(0, 3);
+          if (seq !== requestSeq) return;
+          // People may go above the rest, so the chosen row can move.
+          const chosen = quickNavItems[activeIdx]?.key;
+          quickProfiles = people.slice(0, 3);
+          activeIdx = chosen ? quickNavItems.findIndex((item) => item.key === chosen) : -1;
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (seq === requestSeq) quickPeopleLoading = false;
+        });
     }, 600);
   }
 
@@ -276,6 +302,7 @@
     tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
     if (trimmed) {
       void spotifyStore.search(trimmed);
+      void spotifyStore.searchPeople(trimmed);
     }
   }
 
@@ -375,6 +402,40 @@
     if (isTauriRuntime()) await getCurrentWindow().close();
   }
 </script>
+
+{#snippet quickPeople()}
+  <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+    Profiller
+  </div>
+  {#each quickProfiles as person, uIdx (person.uri)}
+    {@const navIdx =
+      (peopleFirst ? 0 : quickTracks.length + quickPlaylists.length + quickArtists.length) + uIdx}
+    <button
+      type="button"
+      onmouseenter={() => (activeIdx = navIdx)}
+      onclick={() => openQuickProfile(person)}
+      class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+        ? 'bg-white/[0.08]'
+        : 'hover:bg-white/[0.06]'}"
+    >
+      {#if person.imageUrl}
+        <img
+          src={cachedCoverUrl(person.imageUrl, 36)}
+          alt={person.name}
+          class="h-9 w-9 shrink-0 rounded-full object-cover"
+        />
+      {:else}
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
+          {person.name.slice(0, 1).toUpperCase()}
+        </div>
+      {/if}
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
+        <div class="truncate text-[11.5px] text-[#838894]">Profil</div>
+      </div>
+    </button>
+  {/each}
+{/snippet}
 
 {#snippet queueButton(track: TrackItem)}
   <button
@@ -537,7 +598,7 @@
         <div
           class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
-          {#if quickLoading && !hasQuickResults}
+          {#if (quickLoading || quickPeopleLoading) && !hasQuickResults}
             <div class="px-4 py-5 text-center text-xs text-[#7c818d]">Aranıyor...</div>
           {:else if !hasQuickResults && quickQuery.trim().length >= 2}
             <div class="px-4 py-5 text-center text-xs text-[#7c818d]">
@@ -545,12 +606,15 @@
             </div>
           {:else if hasQuickResults}
             <div class="no-scrollbar max-h-[min(520px,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
+              {#if peopleFirst}
+                {@render quickPeople()}
+              {/if}
               {#if quickTracks.length > 0}
                 <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
                   Şarkılar
                 </div>
                 {#each quickTracks as track, idx (track.id)}
-                  {@const navIdx = idx}
+                  {@const navIdx = songsFrom + idx}
                   <div
                     role="presentation"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -603,7 +667,7 @@
                   Çalma Listeleri
                 </div>
                 {#each quickPlaylists as pl, pIdx (pl.id)}
-                  {@const navIdx = quickTracks.length + pIdx}
+                  {@const navIdx = songsFrom + quickTracks.length + pIdx}
                   <button
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -635,7 +699,7 @@
                   Sanatçılar
                 </div>
                 {#each quickArtists as artist, aIdx (artist.id)}
-                  {@const navIdx = quickTracks.length + quickPlaylists.length + aIdx}
+                  {@const navIdx = songsFrom + quickTracks.length + quickPlaylists.length + aIdx}
                   <button
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
@@ -663,38 +727,8 @@
                 {/each}
               {/if}
 
-              {#if quickProfiles.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
-                  Profiller
-                </div>
-                {#each quickProfiles as person, uIdx (person.uri)}
-                  {@const navIdx =
-                    quickTracks.length + quickPlaylists.length + quickArtists.length + uIdx}
-                  <button
-                    type="button"
-                    onmouseenter={() => (activeIdx = navIdx)}
-                    onclick={() => openQuickProfile(person)}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
-                      ? 'bg-white/[0.08]'
-                      : 'hover:bg-white/[0.06]'}"
-                  >
-                    {#if person.imageUrl}
-                      <img
-                        src={cachedCoverUrl(person.imageUrl, 36)}
-                        alt={person.name}
-                        class="h-9 w-9 shrink-0 rounded-full object-cover"
-                      />
-                    {:else}
-                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
-                        {person.name.slice(0, 1).toUpperCase()}
-                      </div>
-                    {/if}
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">Profil</div>
-                    </div>
-                  </button>
-                {/each}
+              {#if quickProfiles.length > 0 && !peopleFirst}
+                {@render quickPeople()}
               {/if}
             </div>
           {/if}

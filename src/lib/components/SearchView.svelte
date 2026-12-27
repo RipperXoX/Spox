@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { cachedCoverUrl } from "../ipc/commands";
+  import { isSearchForPerson } from "../peopleMatch";
   import { hasSpotifyLink } from "../spotifyLink";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -23,10 +24,7 @@
   $effect(() => {
     const storeQ = spotifyStore.searchQuery;
     untrack(() => {
-      if (storeQ !== query.trim()) {
-        query = storeQ;
-        void spotifyStore.searchPeople(storeQ);
-      }
+      if (storeQ !== query.trim()) query = storeQ;
     });
   });
 
@@ -126,6 +124,7 @@
 
   const people = $derived(spotifyStore.people);
   const isLink = $derived(hasSpotifyLink(query));
+  const peopleFirst = $derived(filter === "all" && isSearchForPerson(query, people, results));
 
   // "Tümü" shows the songs first and a few of everything else below them.
   const TRACK_PREVIEW_COUNT = 5;
@@ -142,6 +141,52 @@
       people.length > 0
   );
 </script>
+
+{#snippet peopleSection()}
+  <div>
+    <div class="mb-2.5 flex items-center justify-between">
+      <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Profiller</h2>
+      {#if filter === "all" && people.length > PREVIEW_COUNT}
+        <button
+          type="button"
+          onclick={() => (filter = "profiles")}
+          class="text-[11px] text-[#7d828e] transition-colors hover:text-[#eceef2]"
+        >
+          Tümünü gör ({people.length})
+        </button>
+      {/if}
+    </div>
+    <div class="-mx-2.5 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
+      {#each preview(people) as person (person.uri)}
+        <button
+          type="button"
+          onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
+          class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
+        >
+          {#if person.imageUrl}
+            <img
+              src={cachedCoverUrl(person.imageUrl, 40)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              class="h-10 w-10 shrink-0 rounded-full object-cover"
+            />
+          {:else}
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs font-semibold text-[#5eead4]">
+              {person.name.slice(0, 1).toUpperCase()}
+            </div>
+          {/if}
+          <div class="min-w-0">
+            <div class="truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
+            <div class="truncate text-[11px] text-[#7d828e]">
+              {personHandle(person.uri)}
+            </div>
+          </div>
+        </button>
+      {/each}
+    </div>
+  </div>
+{/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-4 shrink-0">
@@ -256,7 +301,7 @@
         </div>
       {/if}
     </div>
-  {:else if filter !== "profiles" && spotifyStore.searching && !hasResults}
+  {:else if filter !== "profiles" && !hasResults && (spotifyStore.searching || (filter === "all" && spotifyStore.searchingPeople))}
     <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
       Aranıyor...
     </div>
@@ -280,6 +325,10 @@
         <div class="px-5 py-10 text-center text-xs text-[#787d89]">
           Bu arama için eşleşen çalma listesi bulunamadı.
         </div>
+      {/if}
+
+      {#if peopleFirst}
+        {@render peopleSection()}
       {/if}
 
       {#if filter === "all" && results.tracks.length > 0}
@@ -401,50 +450,8 @@
             profil bağlantısını yapıştırmayı dene.
           </div>
         {/if}
-      {:else if show("profiles") && people.length > 0}
-        <div>
-          <div class="mb-2.5 flex items-center justify-between">
-            <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Profiller</h2>
-            {#if filter === "all" && people.length > PREVIEW_COUNT}
-              <button
-                type="button"
-                onclick={() => (filter = "profiles")}
-                class="text-[11px] text-[#7d828e] transition-colors hover:text-[#eceef2]"
-              >
-                Tümünü gör ({people.length})
-              </button>
-            {/if}
-          </div>
-          <div class="-mx-2.5 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
-            {#each preview(people) as person (person.uri)}
-              <button
-                type="button"
-                onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
-                class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
-              >
-                {#if person.imageUrl}
-                  <img
-                    src={cachedCoverUrl(person.imageUrl, 40)}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    class="h-10 w-10 shrink-0 rounded-full object-cover"
-                  />
-                {:else}
-                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs font-semibold text-[#5eead4]">
-                    {person.name.slice(0, 1).toUpperCase()}
-                  </div>
-                {/if}
-                <div class="min-w-0">
-                  <div class="truncate text-xs font-medium text-[#eceef2]">{person.name}</div>
-                  <div class="truncate text-[11px] text-[#7d828e]">
-                    {personHandle(person.uri)}
-                  </div>
-                </div>
-              </button>
-            {/each}
-          </div>
-        </div>
+      {:else if show("profiles") && people.length > 0 && !peopleFirst}
+        {@render peopleSection()}
       {/if}
     </div>
   {/if}

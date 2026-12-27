@@ -41,6 +41,12 @@ pub fn person_matches(person: &ProfilePerson, query: &str) -> bool {
     fold(query).split_whitespace().all(|word| name.contains(word))
 }
 
+/// Whether this is the person's whole name or account id, not a part of it.
+pub fn is_named(person: &ProfilePerson, query: &str) -> bool {
+    let query = fold(query.trim());
+    fold(person.name.trim()) == query || person.uri.rsplit(':').next().map(fold) == Some(query)
+}
+
 /// Joins lists of people, best source first, without artists and repeats.
 pub fn merge_people(lists: impl IntoIterator<Item = Vec<ProfilePerson>>) -> Vec<ProfilePerson> {
     let mut seen = HashSet::new();
@@ -165,6 +171,13 @@ mod tests {
             assert!(person_matches(&someone, query), "{query}");
         }
         assert!(!person_matches(&someone, "ipek demir"));
+    }
+
+    #[test]
+    fn a_whole_name_is_not_a_part_of_one() {
+        assert!(is_named(&person("31xk", "mükerremece", false), "Mukerremece"));
+        assert!(is_named(&person("ripper42", "İpek Şahin", false), "ripper42"));
+        assert!(!is_named(&person("31xk", "mükerremece 2", false), "mükerremece"));
     }
 
     #[test]
