@@ -5,6 +5,7 @@
   import { fly, scale } from "svelte/transition";
   import { toCoverImage } from "../coverImage";
   import { errorMessage } from "../errorMessage";
+  import { followDrag } from "../followDrag";
   import {
     removeFolderFromSpotify,
     saveFolderToSpotify,
@@ -34,13 +35,9 @@
 
   let { compact, onCreatePlaylist }: Props = $props();
 
-  /** The pointer has to go this far before a press becomes a drag. */
-  const DRAG_START_PX = 5;
   /** A playlist held this long over another one makes a folder of the two. */
   const COMBINE_AFTER_MS = 350;
   const FOLDER_GONE = t("Boş kalan klasör silindi");
-  const SCROLL_EDGE_PX = 32;
-  const SCROLL_STEP_PX = 9;
 
   // Set heights, so the row under the pointer is known while the rows still move.
   const rowHeight = $derived(compact ? 44 : 36);
@@ -261,42 +258,11 @@
   function onRowPointerDown(e: PointerEvent, row: SidebarRow) {
     // A finger scrolls the list.
     if (e.button !== 0 || e.pointerType === "touch" || drag) return;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let scrollFrame = 0;
     let combineTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const update = () => {
-      if (!drag) return;
-      const heldOver = drag.over?.id;
-      drag = place(drag);
-      const id = drag.over?.id;
-      if (id === heldOver) return;
-      clearTimeout(combineTimer);
-      if (!id) return;
-      combineTimer = setTimeout(() => {
-        if (drag?.over?.id === id) drag = { ...drag, into: id };
-      }, COMBINE_AFTER_MS);
-    };
-
-    const scrollAtEdges = () => {
-      if (!drag || !listEl) return;
-      const box = listEl.getBoundingClientRect();
-      const step =
-        pointer.y < box.top + SCROLL_EDGE_PX
-          ? -SCROLL_STEP_PX
-          : pointer.y > box.bottom - SCROLL_EDGE_PX
-            ? SCROLL_STEP_PX
-            : 0;
-      const before = listEl.scrollTop;
-      if (step) listEl.scrollTop += step;
-      if (listEl.scrollTop !== before) update();
-      scrollFrame = requestAnimationFrame(scrollAtEdges);
-    };
-
-    const onMove = (move: PointerEvent) => {
-      if (!drag) {
-        if (Math.hypot(move.clientX - startX, move.clientY - startY) < DRAG_START_PX) return;
+    followDrag(e, {
+      list: () => listEl,
+      start: () => {
         const order = shownOrder(spotifyStore.playlists, appState.playlistLayout);
         const folderId = row.kind === "playlist" ? row.folderId : null;
         drag = {
@@ -308,46 +274,35 @@
           into: null,
           over: null,
         };
-        scrollFrame = requestAnimationFrame(scrollAtEdges);
-      }
-      pointer = { x: move.clientX, y: move.clientY };
-      update();
-    };
-
-    const end = (keep: boolean) => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      window.removeEventListener("blur", onCancel);
-      window.removeEventListener("keydown", onKey, true);
-      cancelAnimationFrame(scrollFrame);
-      clearTimeout(combineTimer);
-      const done = drag;
-      if (!done) return;
-      if (keep) {
-        dropped = done.into ? [done.row.id, done.into] : [done.row.id];
-        setTimeout(() => (dropped = []), motionMs);
-        drop(done);
-      }
-      drag = null;
-      // The click that follows a drag must not open the playlist.
-      justDragged = true;
-      setTimeout(() => (justDragged = false));
-    };
-    const onUp = () => end(true);
-    const onCancel = () => end(false);
-    const onKey = (key: KeyboardEvent) => {
-      if (key.key !== "Escape" || !drag) return;
-      key.preventDefault();
-      key.stopPropagation();
-      end(false);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("blur", onCancel);
-    window.addEventListener("keydown", onKey, true);
+      },
+      move: (at) => {
+        pointer = at;
+        if (!drag) return;
+        const heldOver = drag.over?.id;
+        drag = place(drag);
+        const id = drag.over?.id;
+        if (id === heldOver) return;
+        clearTimeout(combineTimer);
+        if (!id) return;
+        combineTimer = setTimeout(() => {
+          if (drag?.over?.id === id) drag = { ...drag, into: id };
+        }, COMBINE_AFTER_MS);
+      },
+      end: (keep) => {
+        clearTimeout(combineTimer);
+        const done = drag;
+        if (!done) return;
+        if (keep) {
+          dropped = done.into ? [done.row.id, done.into] : [done.row.id];
+          setTimeout(() => (dropped = []), motionMs);
+          drop(done);
+        }
+        drag = null;
+        // The click that follows a drag must not open the playlist.
+        justDragged = true;
+        setTimeout(() => (justDragged = false));
+      },
+    });
   }
 
   // --- Songs dropped on a playlist ----------------------------------------------------------------
@@ -938,6 +893,18 @@
         <button type="button" role="menuitem" class="{MENU_ITEM} mt-1" onclick={() => togglePin(playlist)}>
           <Icon name="pin" size={13} />
           <span>{appState.isPlaylistPinned(playlist.id) ? t("Sabitlemeyi kaldır") : t("Üste sabitle")}</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          class={MENU_ITEM}
+          onclick={() => {
+            void spotifyStore.enqueuePlaylist(playlist.id, playlist.uri);
+            menu = null;
+          }}
+        >
+          <Icon name="queue" size={13} />
+          <span>{t("Sıraya ekle")}</span>
         </button>
         {#if current}
           <button type="button" role="menuitem" class={MENU_ITEM} onclick={() => moveToFolder(playlist.id, null)}>

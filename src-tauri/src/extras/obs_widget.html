@@ -109,6 +109,8 @@
     text-shadow: var(--text-shadow);
   }
   .line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* An empty line keeps its height, so the size Spox names for OBS holds for every song. */
+  .line span:empty::before, .time:empty::before { content: "\200b"; }
   .line.long { text-overflow: clip; }
   .line.long span { display: inline-block; animation: slide var(--time) ease-in-out infinite alternate; }
   @keyframes slide {
@@ -284,10 +286,13 @@
   /** The first one with which the sung line fits into its room. */
   const SUNG_SIZES = [24, 21, 18, 16];
   const PARTS = ["cover", "eq", "bar", "time", "album"];
+  /** The free space around the card, on both sides together (the padding of the body). */
+  const ROOM = 20;
 
   let options = null;
   let hidePaused = false;
   let scrollLong = true;
+  let wantedZoom = 1;
   let song = {};
   let songKey = null;
   let syncedAt = 0;
@@ -322,7 +327,8 @@
     root.style.setProperty("--radius", radius);
     root.style.setProperty("--cover-radius", coverRadius);
     el("bg").style.opacity = Math.min(100, Math.max(20, Number(params.get("opacity")) || 100)) / 100;
-    widget.style.zoom = Math.min(200, Math.max(60, Number(params.get("size")) || 100)) / 100;
+    wantedZoom = Math.min(200, Math.max(60, Number(params.get("size")) || 100)) / 100;
+    fitBox();
     hidePaused = params.get("hidePaused") === "1";
     scrollLong = params.get("scroll") !== "0";
     fitText();
@@ -330,15 +336,20 @@
     showLine();
     loadLines();
     showState();
+  }
+
+  /** The box in OBS keeps its size when the layout changes, so a card too big for it gets smaller
+      instead of being cut off. The preview has a box as big as the card asks for. */
+  function fitBox() {
+    widget.style.zoom = wantedZoom;
+    const { offsetWidth: width, offsetHeight: height } = widget;
     if (isPreview) {
-      // The free space around the card is part of the size OBS needs.
-      const zoom = Number(widget.style.zoom);
-      const size = {
-        width: Math.ceil(widget.offsetWidth * zoom) + 20,
-        height: Math.ceil(widget.offsetHeight * zoom) + 20,
-      };
+      const size = { width: Math.ceil(width * wantedZoom) + ROOM, height: Math.ceil(height * wantedZoom) + ROOM };
       window.parent.postMessage({ obsWidget: size }, "*");
+      return;
     }
+    const fits = Math.min((innerWidth - ROOM) / width, (innerHeight - ROOM) / height);
+    if (fits > 0 && fits < wantedZoom) widget.style.zoom = fits;
   }
 
   function fitText() {
@@ -474,6 +485,10 @@
     window.parent.postMessage({ obsWidget: { ready: true } }, "*");
   } else {
     applyOptions(location.search.slice(1));
+    window.addEventListener("resize", () => {
+      fitBox();
+      fitText();
+    });
     poll();
     setInterval(poll, 1200);
   }

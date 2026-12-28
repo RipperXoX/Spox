@@ -332,6 +332,8 @@ pub fn run() {
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_artist_detail,
+            commands::get_artist_playlists,
+            commands::get_liked_tracks_of_artist,
             commands::get_album_detail,
             commands::get_queue,
             commands::set_sleep_timer,

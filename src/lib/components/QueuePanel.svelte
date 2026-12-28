@@ -1,6 +1,8 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { flip } from "svelte/animate";
+  import { scale } from "svelte/transition";
   import {
     cachedCoverUrl,
     clearQueue,
@@ -10,6 +12,9 @@
     type TrackItem,
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
+  import { followDrag } from "../followDrag";
+  import { portal } from "../portal";
+  import { moveInQueue, withKeys } from "../queueOrder";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
@@ -89,11 +94,112 @@
   }
 
   function handleMove(from: number, to: number) {
-    if (to < 0 || to >= remoteQueue.length || from === to) return;
-    const next = [...remoteQueue];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    void changeQueue(next, queued, () => moveQueueTrack(moved.uri, from, to));
+    if (to < 0 || to >= displayQueue.length || from === to || from >= remoteQueue.length) return;
+    const { uri } = remoteQueue[from];
+    const next = moveInQueue(remoteQueue, queued, from, to);
+    void changeQueue(next.songs, next.queued, () => moveQueueTrack(uri, from, to));
+  }
+
+  // --- Moving songs -------------------------------------------------------------------------------
+
+  // Set heights, so the place under the pointer is known while the rows still move.
+  const SONG_HEIGHT = 44;
+  const LABEL_HEIGHT = 24;
+  const ROW_GAP = 2;
+  const motionMs = $derived(
+    appState.calm || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220
+  );
+
+  interface Drag {
+    /** The queue as it was when the song was picked up. A new song may start meanwhile. */
+    songs: TrackItem[];
+    queued: number;
+    from: number;
+    to: number;
+  }
+
+  let listEl = $state<HTMLElement | null>(null);
+  let drag = $state.raw<Drag | null>(null);
+  let pointer = $state.raw({ x: 0, y: 0 });
+  let ghostWidth = $state(0);
+  let justDragged = false;
+  /// The row that was just dropped is where it belongs, so it must not slide there.
+  let dropped = $state<string | null>(null);
+
+  type Row = { key: string; label: string } | { key: string; label?: undefined; song: TrackItem; index: number };
+
+  const shown = $derived.by(() => {
+    const base = { songs: withKeys(drag?.songs ?? displayQueue), queued: drag?.queued ?? queued };
+    return drag ? moveInQueue(base.songs, base.queued, drag.from, drag.to) : base;
+  });
+  const dragKey = $derived(drag ? shown.songs[drag.to].key : null);
+  const rows = $derived.by(() => {
+    const list: Row[] = shown.songs.map(({ key, song }, index) => ({ key, song, index }));
+    if (shown.queued > 0) {
+      if (shown.queued < list.length) list.splice(shown.queued, 0, { key: "rest", label: t("Listeden devam") });
+      list.unshift({ key: "added", label: t("Senin eklediklerin") });
+    }
+    return list;
+  });
+
+  function heightOf(row: Row) {
+    return row.label === undefined ? SONG_HEIGHT : LABEL_HEIGHT;
+  }
+
+  /// The place in the queue at this height of the list. Over a label the song stays where it is.
+  function placeAt(y: number, current: number): number {
+    let bottom = 0;
+    for (const row of rows) {
+      bottom += heightOf(row) + ROW_GAP;
+      if (y < bottom) return row.label === undefined ? row.index : current;
+    }
+    return shown.songs.length - 1;
+  }
+
+  function onRowPointerDown(e: PointerEvent, from: number) {
+    // A finger scrolls the list.
+    if (e.button !== 0 || e.pointerType === "touch" || drag || remoteQueue.length === 0) return;
+    followDrag(e, {
+      list: () => listEl,
+      start: () => (drag = { songs: displayQueue, queued: Math.min(queued, displayQueue.length), from, to: from }),
+      move: (at) => {
+        pointer = at;
+        if (!drag || !listEl) return;
+        const to = placeAt(at.y - listEl.getBoundingClientRect().top + listEl.scrollTop, drag.to);
+        if (to !== drag.to) drag = { ...drag, to };
+      },
+      end: (keep) => {
+        const done = drag;
+        if (done && keep) {
+          dropped = dragKey;
+          setTimeout(() => (dropped = null), motionMs);
+          drop(done);
+        }
+        drag = null;
+        // The click that follows a drag must not play the song.
+        justDragged = true;
+        setTimeout(() => (justDragged = false));
+      },
+    });
+  }
+
+  function drop({ songs, from, to }: Drag) {
+    const { uri } = songs[from];
+    // Songs may have been played since, and all others moved up.
+    const at = remoteQueue
+      .map((song, index) => ({ uri: song.uri, index }))
+      .filter((song) => song.uri === uri)
+      .sort((a, b) => Math.abs(a.index - from) - Math.abs(b.index - from))[0]?.index;
+    if (at !== undefined) handleMove(at, Math.max(0, Math.min(displayQueue.length - 1, at + to - from)));
+  }
+
+  function onRowKeyDown(e: KeyboardEvent, index: number) {
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const row = e.currentTarget as HTMLElement;
+    handleMove(index, e.key === "ArrowUp" ? index - 1 : index + 1);
+    // Moving the row in the page takes the focus away.
+    void tick().then(() => row.focus());
   }
 
   function handleRemove(idx: number) {
@@ -150,6 +256,77 @@
     return () => clearTimeout(timer);
   });
 </script>
+
+{#snippet songRow(track: TrackItem, idx: number, held: boolean)}
+  <div
+    class="group flex h-full w-full items-center gap-2 rounded-xl px-2 transition {drag
+      ? ''
+      : 'hover:bg-white/[0.05]'} {held ? 'bg-white/[0.05] opacity-35' : ''}"
+  >
+    <button
+      type="button"
+      onpointerdown={(e) => onRowPointerDown(e, idx)}
+      onkeydown={(e) => onRowKeyDown(e, idx)}
+      onclick={() => {
+        if (!justDragged) void play(track, idx);
+      }}
+      title={drag || remoteQueue.length === 0 ? undefined : t("Taşımak için sürükle ya da Alt + ↑ / ↓ kullan")}
+      class="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left {drag ? 'cursor-grabbing' : ''}"
+    >
+      {#if !ecoHideCovers}
+        {#if track.albumImageUrl}
+          <img
+            src={cachedCoverUrl(track.albumImageUrl, 32)}
+            alt={track.albumName}
+            loading="lazy"
+            decoding="async"
+            class="h-8 w-8 shrink-0 rounded-lg object-cover"
+          />
+        {:else}
+          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+            <Icon name="music" size={12} />
+          </div>
+        {/if}
+      {:else}
+        <span class="w-4 shrink-0 text-center text-[10.5px] tabular-nums text-[#6d727e]">
+          {idx + 1}
+        </span>
+      {/if}
+      <div class="min-w-0">
+        <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
+        <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
+      </div>
+    </button>
+
+    <div
+      class="shrink-0 items-center gap-0.5 {drag ? 'hidden' : 'hidden group-hover:flex group-focus-within:flex'}"
+    >
+      <AddToPlaylistMenu tracks={[track]} position="up" />
+      <button
+        type="button"
+        onclick={() => void spotifyStore.toggleLikeTrack(track)}
+        class="flex h-6 w-6 items-center justify-center rounded transition-colors {spotifyStore.isTrackLiked(track.id)
+          ? 'text-[#38d9e8]'
+          : 'text-[#8e939f] hover:text-white'}"
+        title={t("Beğen")}
+        aria-label={t("Beğen")}
+      >
+        <Icon name={spotifyStore.isTrackLiked(track.id) ? "heart-filled" : "heart"} size={12} />
+      </button>
+      {#if remoteQueue.length > 0}
+        <button
+          type="button"
+          onclick={() => handleRemove(idx)}
+          class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
+          title={t("Sıradan kaldır")}
+          aria-label={t("Sıradan kaldır")}
+        >
+          <Icon name="close" size={10} />
+        </button>
+      {/if}
+    </div>
+  </div>
+{/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">
   {#if spotifyStore.playback?.track}
@@ -212,98 +389,52 @@
       {t("Sırada parça görünmüyor.")}
     </div>
   {:else}
-    <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto">
-      {#each displayQueue as track, idx (track.id + ":" + idx)}
-        {#if queued > 0 && (idx === 0 || idx === queued)}
-          <div class="px-2 pt-1.5 pb-0.5 text-[10.5px] font-medium text-[#727783]">
-            {idx === 0 ? t("Senin eklediklerin") : t("Listeden devam")}
-          </div>
-        {/if}
+    <div
+      bind:this={listEl}
+      role="list"
+      ondragstart={(e) => e.preventDefault()}
+      style="gap: {ROW_GAP}px;"
+      class="spox-page-scroll no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto {drag
+        ? 'cursor-grabbing'
+        : ''}"
+    >
+      {#each rows as row (row.key)}
         <div
-          class="group flex w-full items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.05]"
+          role="listitem"
+          animate:flip={{ duration: dropped === row.key ? 0 : motionMs }}
+          style="height: {heightOf(row)}px;"
+          class="shrink-0"
         >
-          <button
-            type="button"
-            onclick={() => void play(track, idx)}
-            class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            {#if !ecoHideCovers}
-              {#if track.albumImageUrl}
-                <img
-                  src={cachedCoverUrl(track.albumImageUrl, 32)}
-                  alt={track.albumName}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-8 w-8 shrink-0 rounded-lg object-cover"
-                />
-              {:else}
-                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
-                  <Icon name="music" size={12} />
-                </div>
-              {/if}
-            {:else}
-              <span class="w-4 shrink-0 text-center text-[10.5px] tabular-nums text-[#6d727e]">
-                {idx + 1}
-              </span>
-            {/if}
-            <div class="min-w-0">
-              <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
-              <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
-            </div>
-          </button>
-
-          <div class="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-            <AddToPlaylistMenu tracks={[track]} position="up" />
-            <button
-              type="button"
-              onclick={() => void spotifyStore.toggleLikeTrack(track)}
-              class="flex h-6 w-6 items-center justify-center rounded transition-colors {spotifyStore.isTrackLiked(track.id)
-                ? 'text-[#38d9e8]'
-                : 'text-[#8e939f] hover:text-white'}"
-              title={t("Beğen")}
-              aria-label={t("Beğen")}
-            >
-              <Icon name={spotifyStore.isTrackLiked(track.id) ? "heart-filled" : "heart"} size={12} />
-            </button>
-          </div>
-
-          {#if remoteQueue.length > 0}
-            <div class="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-              {#if idx > 0}
-                <button
-                  type="button"
-                  onclick={() => handleMove(idx, idx - 1)}
-                  class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
-                  title={t("Yukarı taşı")}
-                  aria-label={t("Yukarı taşı")}
-                >
-                  ↑
-                </button>
-              {/if}
-              {#if idx < remoteQueue.length - 1}
-                <button
-                  type="button"
-                  onclick={() => handleMove(idx, idx + 1)}
-                  class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
-                  title={t("Aşağı taşı")}
-                  aria-label={t("Aşağı taşı")}
-                >
-                  ↓
-                </button>
-              {/if}
-              <button
-                type="button"
-                onclick={() => handleRemove(idx)}
-                class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
-                title={t("Sıradan kaldır")}
-                aria-label={t("Sıradan kaldır")}
-              >
-                <Icon name="close" size={10} />
-              </button>
-            </div>
+          {#if row.label !== undefined}
+            <div class="px-2 pt-1.5 text-[10.5px] font-medium text-[#727783]">{row.label}</div>
+          {:else}
+            {@render songRow(row.song, row.index, dragKey === row.key)}
           {/if}
         </div>
       {/each}
     </div>
   {/if}
 </div>
+
+{#if drag}
+  {@const track = drag.songs[drag.from]}
+  <div
+    use:portal
+    bind:offsetWidth={ghostWidth}
+    style="transform: translate3d({Math.min(pointer.x + 12, window.innerWidth - ghostWidth - 8)}px, {pointer.y - 22}px, 0);"
+    class="pointer-events-none fixed top-0 left-0 z-[60]"
+  >
+    <div
+      in:scale={{ start: 0.92, duration: motionMs / 2 }}
+      class="flex max-w-64 items-center gap-2.5 rounded-xl bg-[#1e2026] p-1.5 pr-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
+    >
+      {#if track.albumImageUrl && !ecoHideCovers}
+        <img src={cachedCoverUrl(track.albumImageUrl, 32)} alt="" class="h-8 w-8 shrink-0 rounded-lg object-cover" />
+      {/if}
+      <div class="min-w-0">
+        <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
+        <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
+      </div>
+    </div>
+  </div>
+{/if}

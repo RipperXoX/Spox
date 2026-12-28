@@ -61,7 +61,12 @@ fn moved(mut tracks: Vec<Value>, from: usize, to: usize, track_uri: &str) -> Res
     let (shown, place) = place_of(&tracks, from, track_uri)?;
     let places = song_places(&tracks);
     let target = (shown + to).saturating_sub(from).min(places.len() - 1);
-    let track = tracks.remove(place);
+    let mut track = tracks.remove(place);
+    // Between songs the user added it is one of them. As a song of the list it would split them.
+    if places[target] < tracks.iter().take_while(|t| is_queued(t)).count() {
+        track["provider"] = "queue".into();
+        track["metadata"]["is_queued"] = "true".into();
+    }
     tracks.insert(places[target], track);
     Ok(tracks)
 }
@@ -273,6 +278,22 @@ mod tests {
         assert_eq!(names(&moved(tracks(), 1, 2, "spotify:track:b").unwrap()), "adcbb");
         assert_eq!(names(&moved(tracks(), 2, 1, "spotify:track:c").unwrap()), "adcbb");
         assert_eq!(names(&moved(tracks(), 1, 0, "spotify:track:b").unwrap()), "badcb");
+    }
+
+    #[test]
+    fn a_song_moved_between_added_ones_becomes_one_of_them() {
+        let queue = || {
+            let mut queue = tracks();
+            queue.remove(1);
+            queue[0]["provider"] = "queue".into();
+            queue[1]["provider"] = "queue".into();
+            queue
+        };
+        let between = moved(queue(), 2, 1, "spotify:track:c").unwrap();
+        assert_eq!(names(&between), "acbb");
+        assert!(is_queued(&between[1]) && between[1]["metadata"]["is_queued"] == "true");
+        let behind = moved(queue(), 3, 2, "spotify:track:b").unwrap();
+        assert!(!is_queued(&behind[2]));
     }
 
     #[test]

@@ -312,7 +312,7 @@
           </button>
         </div>
         <div class="text-[11px] leading-snug text-[#787d89]">
-          {t("OBS'te Kaynaklar (+) → Tarayıcı'yı seç, bağlantıyı yapıştır ve boyutu {0} × {1} yap. Burada değiştirdiklerin yayına kendiliğinden yansır.", size.width, size.height)}
+          {t("OBS'te Kaynaklar (+) → Tarayıcı'yı seç, bağlantıyı yapıştır ve boyutu {0} × {1} yap. Düzeni değiştirince boyutu da yenile, yoksa kart kutuya sığmak için küçülür. Burada değiştirdiklerin yayına kendiliğinden yansır.", size.width, size.height)}
         </div>
       </div>
     {/if}

@@ -18,7 +18,11 @@
   import {
     cachedCoverUrl,
     getArtistDetail,
+    getArtistPlaylists,
+    getLikedTracksOfArtist,
     setArtistFollowed,
+    type PlaylistSummary,
+    type TrackItem,
   } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -87,6 +91,21 @@
         void load(id, false);
       }
     });
+  });
+
+  // Not part of the page itself: it is there at once, and stays when one of these fails.
+  let liked = $state.raw<TrackItem[]>([]);
+  let playlists = $state.raw<PlaylistSummary[]>([]);
+
+  $effect(() => {
+    const id = artistId;
+    if (!id || !engineRunning) return;
+    void getLikedTracksOfArtist(id)
+      .then((songs) => id === artistId && (liked = songs))
+      .catch(() => {});
+    void getArtistPlaylists(id)
+      .then((lists) => id === artistId && (playlists = lists))
+      .catch(() => {});
   });
 
   let following = $state(false);
@@ -201,6 +220,36 @@
         <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">{t("Popüler Parçalar")}</h2>
         <div class="flex flex-col" style="height: {Math.min(artist.topTracks.length * 52 + 44, 420)}px;">
           <TrackList tracks={artist.topTracks} contextUri={artist.uri} />
+        </div>
+      </div>
+    {/if}
+
+    {#if liked.length > 0}
+      <div>
+        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">{t("Beğendiğin Parçalar ({0})", liked.length)}</h2>
+        <div class="flex flex-col" style="height: {Math.min(liked.length * 52 + 44, 420)}px;">
+          <TrackList tracks={liked} playAsShown />
+        </div>
+      </div>
+    {/if}
+
+    {#if playlists.length > 0}
+      <div>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Çalma Listeleri")}</h2>
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+          {#each playlists as playlist (playlist.id)}
+            <button
+              type="button"
+              onclick={() => tabsStore.openPlaylistTab(playlist)}
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
+            >
+              <PlaylistCover imageUrl={playlist.imageUrl} alt={playlist.name} sizeClass="aspect-square w-full" />
+              <div class="min-w-0">
+                <div class="truncate text-xs font-medium text-[#eceef2]">{playlist.name}</div>
+                <div class="truncate text-[11px] text-[#7d828e]">{playlist.ownerName}</div>
+              </div>
+            </button>
+          {/each}
         </div>
       </div>
     {/if}

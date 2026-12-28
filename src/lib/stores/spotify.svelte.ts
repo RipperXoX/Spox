@@ -166,6 +166,8 @@ function safeSaveJson(key: string, value: unknown) {
   }
 }
 
+/// A longer queue makes the players of Spotify slow. This is also one page of a playlist.
+const QUEUE_LIST_MAX = 100;
 const PLAYLIST_PAGE = 50;
 const MAX_PLAYLISTS = 1000;
 
@@ -2403,6 +2405,26 @@ class SpotifyStore {
     } catch (err) {
       this.showToast(t("Sıraya eklenemedi: {0}", errorMessage(err)));
       return false;
+    }
+  }
+
+  /// Adds the songs in the order on screen, up to `QUEUE_LIST_MAX` of them.
+  async enqueuePlaylist(id: string, uri: string) {
+    try {
+      const sorted = this.songsAsShown(uri);
+      let songs = sorted.length > 0 ? sorted : (this.playlistTracks[id] ?? []);
+      let total = Math.max(songs.length, this.playlistMeta[id]?.total ?? 0);
+      if (songs.length === 0) {
+        const page = await getPlaylistTracks(id, QUEUE_LIST_MAX, 0);
+        [songs, total] = [page.items, page.total];
+      }
+      songs = songs.filter((song) => song.uri.startsWith("spotify:track:")).slice(0, QUEUE_LIST_MAX);
+      if (songs.length === 0) return this.showToast(t("Bu listede sıraya eklenecek şarkı yok"));
+      if ((await this.enqueueTracks(songs)) && total > QUEUE_LIST_MAX) {
+        this.showToast(t("Listenin ilk {0} şarkısı sıraya eklendi", songs.length));
+      }
+    } catch (err) {
+      this.showToast(t("Sıraya eklenemedi: {0}", errorMessage(err)));
     }
   }
 

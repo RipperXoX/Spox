@@ -570,6 +570,30 @@ pub async fn get_artist_detail(
     Ok(detail)
 }
 
+/// "This Is …" and the other playlists on the page of the artist.
+#[tauri::command]
+pub async fn get_artist_playlists(
+    state: State<'_, AppState>,
+    artist_id: String,
+) -> Result<Vec<PlaylistSummary>, String> {
+    let id = artist_id.rsplit(':').next().unwrap_or(&artist_id);
+    let cache_key = format!("artist_playlists_v1:{id}");
+    if let Ok(Some(cached)) = state.cache.get_cached_json(&cache_key) {
+        return Ok(cached);
+    }
+    let playlists = state.audio.fetch_artist_playlists(id).await?;
+    let _ = state.cache.set_cached_json(&cache_key, &playlists, 6 * 3600);
+    Ok(playlists)
+}
+
+#[tauri::command]
+pub async fn get_liked_tracks_of_artist(
+    state: State<'_, AppState>,
+    artist_id: String,
+) -> Result<Vec<TrackItem>, String> {
+    state.audio.fetch_liked_of_artist(artist_id.rsplit(':').next().unwrap_or(&artist_id)).await
+}
+
 #[tauri::command]
 pub async fn get_album_detail(
     state: State<'_, AppState>,

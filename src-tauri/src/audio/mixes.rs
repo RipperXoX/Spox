@@ -49,8 +49,7 @@ fn plain_text(html: &str) -> String {
     text.replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&amp;", "&")
 }
 
-fn parse_mix(item: &Value) -> Option<PlaylistSummary> {
-    let data = item.pointer("/content/data")?;
+pub(super) fn parse_playlist(data: &Value) -> Option<PlaylistSummary> {
     let field = |path: &str| data.pointer(path).and_then(Value::as_str).unwrap_or("");
     let uri = field("/uri");
     let id = uri.strip_prefix("spotify:playlist:")?;
@@ -83,7 +82,7 @@ fn parse_groups(root: &Value) -> Vec<MixGroup> {
             .filter(|section| section.get("uri").and_then(Value::as_str) == Some(uri))
             .filter_map(|section| section.pointer("/sectionItems/items")?.as_array())
             .flatten()
-            .filter_map(parse_mix)
+            .filter_map(|item| parse_playlist(item.pointer("/content/data")?))
             .collect();
         match groups.iter_mut().find(|group| group.kind == *kind) {
             Some(group) => group.mixes.extend(mixes),

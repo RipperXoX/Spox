@@ -1664,6 +1664,18 @@
                         type="button"
                         onclick={() => {
                           playlistMenuOpen = false;
+                          void spotifyStore.enqueuePlaylist(pid, `spotify:playlist:${pid}`);
+                        }}
+                        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                      >
+                        <Icon name="queue" size={13} />
+                        <span>{t("Sıraya Ekle")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onclick={() => {
+                          playlistMenuOpen = false;
                           const pinnedNow = appState.togglePinPlaylist(pid);
                           spotifyStore.showToast(
                             pinnedNow ? t("Liste üstte sabitlendi") : t("Sabitleme kaldırıldı")

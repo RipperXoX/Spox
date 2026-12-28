@@ -838,6 +838,18 @@ export async function getArtistDetail(
   return invoke<ArtistDetail>("get_artist_detail", { artistId, forceRefresh });
 }
 
+/** "This Is …" and the other playlists on the page of the artist. */
+export async function getArtistPlaylists(artistId: string): Promise<PlaylistSummary[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PlaylistSummary[]>("get_artist_playlists", { artistId });
+}
+
+/** The liked songs the artist sings in, last liked first. */
+export async function getLikedTracksOfArtist(artistId: string): Promise<TrackItem[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<TrackItem[]>("get_liked_tracks_of_artist", { artistId });
+}
+
 export async function getAlbumDetail(albumId: string, forceRefresh = false): Promise<AlbumDetail> {
   if (!isTauriRuntime()) {
     throw new Error(t("Albüm detayı masaüstü uygulamasında kullanılabilir."));

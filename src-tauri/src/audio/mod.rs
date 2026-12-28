@@ -1,6 +1,7 @@
 //! Local native Rust audio playback engine powered by librespot 0.8 (Rodio + Spotify Connect)
 //! plus zero-rate-limit Spotify SpClient metadata/playlist access and 10-band Biquad EQ.
 
+mod artist;
 mod avatar;
 mod cover;
 mod device_settings;
@@ -223,6 +224,8 @@ pub struct LocalAudioEngine {
     volume_picks: Arc<AtomicU64>,
     /// The songs of the queue as it was last read, by address.
     queue_songs: Mutex<HashMap<String, TrackItem>>,
+    /// Held while the artists of the liked songs are looked up.
+    singers: Mutex<()>,
     watched_friends: Mutex<friends::WatchedFriends>,
     recovery: Arc<Recovery>,
     key_retry: mpsc::UnboundedSender<Duration>,
@@ -277,6 +280,7 @@ impl LocalAudioEngine {
             stop_after: Arc::default(),
             volume_picks: Arc::default(),
             queue_songs: Mutex::new(HashMap::new()),
+            singers: Mutex::default(),
             watched_friends: Mutex::default(),
             recovery: Arc::new(Recovery::default()),
             key_retry,
