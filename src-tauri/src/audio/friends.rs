@@ -38,9 +38,9 @@ struct Listening {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Person {
-    name: String,
-    image_url: Option<String>,
+pub(super) struct Person {
+    pub(super) name: String,
+    pub(super) image_url: Option<String>,
 }
 
 fn parse_feed(root: &Value) -> Vec<Listening> {
@@ -71,7 +71,7 @@ fn parse_feed(root: &Value) -> Vec<Listening> {
 fn context_of(song: &TrackItem, context: Option<&str>) -> (Option<String>, Option<String>) {
     if let Some(uri) = context {
         if uri.ends_with(":collection") {
-            return (Some("Beğenilen Şarkılar".to_string()), Some(uri.to_string()));
+            return (Some(crate::i18n::tr("Beğenilen Şarkılar").to_string()), Some(uri.to_string()));
         }
         if let Some(i) = song.artist_uris.iter().position(|artist| artist == uri) {
             return (song.artists.get(i).cloned(), Some(uri.to_string()));
@@ -187,7 +187,7 @@ impl LocalAudioEngine {
         }
     }
 
-    async fn person(&self, session: &Session, username: &str) -> Option<Person> {
+    pub(super) async fn person(&self, session: &Session, username: &str) -> Option<Person> {
         let key = format!("person_v1:{username}");
         if let Some(Ok(Some(person))) = self.cache.as_ref().map(|c| c.get_cached_json::<Person>(&key)) {
             return Some(person);
@@ -283,6 +283,7 @@ mod tests {
             explicit: false,
             added_by: None,
             added_by_id: None,
+            added_at: None,
         };
         let name = |context| context_of(&song, context).0.unwrap();
         assert_eq!(name(None), "Album");

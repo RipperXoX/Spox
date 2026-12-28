@@ -44,10 +44,10 @@ fn cover(value: &Value) -> Option<String> {
 
 fn album_kind(album_type: &str) -> &'static str {
     match album_type.to_ascii_uppercase().as_str() {
-        "SINGLE" => "Tekli",
+        "SINGLE" => crate::i18n::tr("Tekli"),
         "EP" => "EP",
-        "COMPILATION" => "Derleme",
-        _ => "Albüm",
+        "COMPILATION" => crate::i18n::tr("Derleme"),
+        _ => crate::i18n::tr("Albüm"),
     }
 }
 
@@ -82,7 +82,7 @@ fn parse_item(item: &Value) -> Option<NotificationItem> {
             id,
             title,
             subtitle: text(show, "/name").unwrap_or("Podcast").to_string(),
-            kind: "Podcast bölümü".to_string(),
+            kind: crate::i18n::tr("Podcast bölümü").to_string(),
             uri: uri.to_string(),
             image_url: cover(data).or_else(|| cover(show)),
             release_date: data.get("releaseDate").and_then(known_date),
@@ -200,8 +200,8 @@ impl LocalAudioEngine {
         };
         let items = albums
             .into_iter()
-            .map(|a| item(a, "Albüm"))
-            .chain(singles.into_iter().map(|a| item(a, "Tekli")))
+            .map(|a| item(a, crate::i18n::tr("Albüm")))
+            .chain(singles.into_iter().map(|a| item(a, crate::i18n::tr("Tekli"))))
             .filter(|i| i.release_date.as_deref().is_some_and(|date| date >= oldest.as_str()))
             .collect();
         Ok(newest_first(items))

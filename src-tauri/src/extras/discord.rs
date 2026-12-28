@@ -102,11 +102,11 @@ impl DiscordRpcManager {
             return;
         }
 
-        let track_title = clamp_discord_field(title.unwrap_or("Müzik"));
+        let track_title = clamp_discord_field(title.unwrap_or(crate::i18n::tr("Müzik")));
         let raw_state = match (artist, album) {
             (Some(a), Some(al)) if !a.is_empty() && !al.is_empty() => format!("{a} • {al}"),
             (Some(a), _) if !a.is_empty() => a.to_string(),
-            _ => "Spox ile dinliyor".to_string(),
+            _ => crate::i18n::tr("Spox ile dinliyor").to_string(),
         };
         let state_text = clamp_discord_field(&raw_state);
         let album_tooltip = album

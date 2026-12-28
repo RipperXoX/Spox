@@ -1,6 +1,9 @@
 //! SQLite metadata cache, persistent app settings, and 250 MB bounded LRU album-art disk cache.
 
 pub mod history;
+pub mod recap;
+pub mod scrobbles;
+pub mod snapshots;
 
 use chrono::Utc;
 use reqwest::Client;
@@ -19,6 +22,7 @@ pub const SETTING_AUDIO_CACHE_LIMIT_MB: &str = "audio_cache_limit_mb";
 /// Set once every recorded download was looked up on disk, so a missing one is really missing.
 pub const SETTING_DOWNLOADS_CHECKED: &str = "downloads_checked_v1";
 pub const SETTING_AUDIO_OUTPUT_DEVICE: &str = "audio_output_device";
+pub const SETTING_SOLOIST: &str = "soloist_settings";
 pub const SETTING_LOCAL_MUSIC_FOLDERS: &str = "local_music_folders";
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,20 +74,29 @@ pub struct CacheStore {
     tmp_seq: AtomicU64,
 }
 
+const DB_FILE: &str = "spox_cache.db";
+
+fn data_dir() -> PathBuf {
+    dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("Spox")
+}
+
 impl CacheStore {
     pub fn open_default() -> Result<Self, CacheError> {
-        Self::open(
-            &dirs::data_local_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("Spox"),
-        )
+        Self::open(&data_dir())
+    }
+
+    /// For a Spox that only answers in the terminal and leaves the database as it is.
+    pub fn saved_setting(key: &str) -> Option<String> {
+        let path = data_dir().join(DB_FILE);
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        conn.query_row("SELECT value FROM app_settings WHERE key = ?1", [key], |row| row.get(0)).ok()
     }
 
     fn open(base_dir: &Path) -> Result<Self, CacheError> {
         let covers_dir = base_dir.join("covers");
         fs::create_dir_all(&covers_dir)?;
 
-        let db_path = base_dir.join("spox_cache.db");
+        let db_path = base_dir.join(DB_FILE);
         let conn = Connection::open(&db_path)?;
 
         // WAL mode + NORMAL sync keeps disk I/O fast and battery-friendly.
@@ -133,9 +146,15 @@ impl CacheStore {
                  ON downloaded_tracks (downloaded_at DESC);",
         )?;
 
+        conn.execute_batch(snapshots::TABLE)?;
+
         // Fails when the column is already there.
         let _ = conn.execute("ALTER TABLE downloaded_tracks ADD COLUMN bitrate_kbps INTEGER", []);
         let _ = conn.execute("ALTER TABLE listening_history ADD COLUMN listened_ms INTEGER", []);
+        let _ = conn.execute(
+            "ALTER TABLE listening_history ADD COLUMN scrobbled INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
 
         // Prune expired metadata rows on startup so SQLite never grows unbounded.
         let now = Utc::now().timestamp();

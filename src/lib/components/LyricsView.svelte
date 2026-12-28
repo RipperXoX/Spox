@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { errorMessage } from "../errorMessage";
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import { cachedCoverUrl, getLyrics, type LyricsResult } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -7,6 +9,8 @@
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+  import SungLine from "./SungLine.svelte";
+  import { followLines } from "../sungLine.svelte";
 
   let loading = $state(false);
   let lyrics = $state<LyricsResult | null>(null);
@@ -36,27 +40,21 @@
     if (!text.trim()) return;
     try {
       await navigator.clipboard.writeText(text);
-      spotifyStore.showToast("Şarkı sözleri kopyalandı");
+      spotifyStore.showToast(t("Şarkı sözleri kopyalandı"));
     } catch {
-      spotifyStore.showToast("Sözler kopyalanamadı");
+      spotifyStore.showToast(t("Sözler kopyalanamadı"));
     }
   }
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
 
-  const activeLineIndex = $derived.by(() => {
-    if (!lyrics || lyrics.synced.length === 0) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.synced.length; i++) {
-      if (lyrics.synced[i].timeMs <= progressMs + 180 + syncOffsetMs) {
-        idx = i;
-      } else {
-        break;
-      }
-    }
-    return idx;
-  });
+  const sung = followLines(() => ({
+    lines: lyrics?.synced,
+    progressMs: progressMs + syncOffsetMs,
+    playing: Boolean(spotifyStore.playback?.isPlaying),
+  }));
+  const activeLineIndex = $derived(sung.index);
 
   $effect(() => {
     const current = track;
@@ -94,7 +92,7 @@
         })
         .catch((err) => {
           if (seq === lyricsSeq) {
-            errorText = String(err);
+            errorText = errorMessage(err);
             lyrics = null;
           }
         })
@@ -112,7 +110,7 @@
     if (performance.now() < userScrollPausedUntil) return;
     const el = lineEls[idx];
     if (el) {
-      el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "center" });
+      el.scrollIntoView({ behavior: appState.calm ? "auto" : "smooth", block: "center" });
     }
   });
 
@@ -154,7 +152,7 @@
               }
             }}
             class="shrink-0 overflow-hidden rounded-xl shadow-md transition-transform hover:scale-[1.03]"
-            title="Albüme git"
+            title={t("Albüme git")}
           >
             <img
               src={cachedCoverUrl(track.albumImageUrl, 48)}
@@ -171,7 +169,7 @@
                 type="button"
                 onclick={() => {
                   const uri = track.artistUris?.[0];
-                  if (uri) tabsStore.openArtistTab({ uri, name: track.artists[0] ?? "Sanatçı" });
+                  if (uri) tabsStore.openArtistTab({ uri, name: track.artists[0] ?? t("Sanatçı") });
                 }}
                 class="truncate hover:text-[#eceef2] hover:underline"
               >
@@ -199,7 +197,7 @@
         </div>
       </div>
     {:else}
-      <div class="text-sm font-medium text-[#eceef2]">Şarkı Sözleri</div>
+      <div class="text-sm font-medium text-[#eceef2]">{t("Şarkı Sözleri")}</div>
     {/if}
 
     <div class="flex shrink-0 items-center gap-1.5">
@@ -213,8 +211,8 @@
           class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 {likedTrack
             ? 'bg-white/[0.08] text-[#2ec26b]'
             : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
-          title={likedTrack ? "Beğenilenlerden çıkar" : "Beğen"}
-          aria-label="Beğen"
+          title={likedTrack ? t("Beğenilenlerden çıkar") : t("Beğen")}
+          aria-label={t("Beğen")}
         >
           <Icon name={likedTrack ? "heart-filled" : "heart"} size={14} />
         </button>
@@ -225,20 +223,20 @@
           class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 disabled:opacity-50 {downloadedTrack
             ? 'bg-[#38d9e8]/15 text-[#5eead4]'
             : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
-          title={downloadingTrack ? "İndiriliyor..." : downloadedTrack ? "İndirildi (Çevrimdışı)" : "İndir"}
-          aria-label="Parçayı indir"
+          title={downloadingTrack ? t("İndiriliyor...") : downloadedTrack ? t("İndirildi (Çevrimdışı)") : t("İndir")}
+          aria-label={t("Parçayı indir")}
         >
           <Icon name={downloadedTrack ? "check" : "download"} size={14} />
         </button>
         <AddToPlaylistMenu
-          {track}
+          tracks={[track]}
           position="down"
           triggerClass="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.04] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
         />
       {/if}
       {#if lyrics && (lyrics.synced.length > 0 || lyrics.plain)}
         {#if lyrics.synced.length > 0}
-          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title="Senkron zaman kaydırma">
+          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title={t("Senkron zaman kaydırma")}>
             <button
               type="button"
               onclick={() => (syncOffsetMs -= 500)}
@@ -250,7 +248,7 @@
               type="button"
               onclick={() => (syncOffsetMs = 0)}
               class="px-1 tabular-nums text-[10.5px] text-[#c5c9d2]"
-              title="Sıfırla"
+              title={t("Sıfırla")}
             >
               {syncOffsetMs === 0 ? "0s" : `${syncOffsetMs > 0 ? "+" : ""}${(syncOffsetMs / 1000).toFixed(1)}s`}
             </button>
@@ -267,22 +265,22 @@
           type="button"
           onclick={() => void copyLyricsText()}
           class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 text-xs text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
-          title="Şarkı sözlerini panoya kopyala"
+          title={t("Şarkı sözlerini panoya kopyala")}
         >
           <Icon name="link" size={13} />
-          <span class="hidden @5xl:inline">Kopyala</span>
+          <span class="hidden @5xl:inline">{t("Kopyala")}</span>
         </button>
       {/if}
       <button
         type="button"
         onclick={() => appState.toggleLyricsVisualizer()}
-        class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.lyricsVisualizerEnabled && !appState.ecoMode
+        class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.lyricsVisualizerEnabled && !appState.calm
           ? 'bg-white/[0.12] text-[#eceef2]'
           : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
-        title="Albüm rengi temasını aç/kapat"
+        title={t("Albüm rengi temasını aç/kapat")}
       >
         <Icon name="disc" size={14} />
-        <span class="hidden @5xl:inline">Albüm Teması</span>
+        <span class="hidden @5xl:inline">{t("Albüm Teması")}</span>
       </button>
 
       <button
@@ -292,18 +290,18 @@
           tabsStore.openNowPlayingSplit();
         }}
         class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
-        title="Sağ panelde albüm ve parça bilgisini aç"
+        title={t("Sağ panelde albüm ve parça bilgisini aç")}
       >
         <Icon name="info" size={14} />
-        <span class="hidden @5xl:inline">Albüm Bilgisi</span>
+        <span class="hidden @5xl:inline">{t("Albüm Bilgisi")}</span>
       </button>
 
       <button
         type="button"
         onclick={() => tabsStore.toggleLyricsMain()}
         class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
-        title="Sözler görünümünden çık"
-        aria-label="Kapat"
+        title={t("Sözler görünümünden çık")}
+        aria-label={t("Kapat")}
       >
         <Icon name="close" size={14} />
       </button>
@@ -313,7 +311,7 @@
   <!-- Main Large Lyrics Stage -->
   <div
     role="region"
-    aria-label="Şarkı sözleri"
+    aria-label={t("Şarkı sözleri")}
     class="no-scrollbar spox-lyrics-mask relative z-10 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-8 py-10 sm:px-14"
     onwheel={pauseAutoScrollBriefly}
     ontouchstart={pauseAutoScrollBriefly}
@@ -323,16 +321,16 @@
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#38d9e8]/12 text-[#38d9e8]">
           <Icon name="leaf" size={24} />
         </div>
-        <div class="text-base font-medium text-[#eceef2]">Sade Eco Modunda Sözler Duraklatıldı</div>
+        <div class="text-base font-medium text-[#eceef2]">{t("Sade Eco Modunda Sözler Duraklatıldı")}</div>
         <p class="max-w-sm text-xs leading-relaxed text-[#8e939f]">
-          RAM ve ağ kullanımını minimumda tutmak için şarkı sözleri otomatik yüklenmiyor.
+          {t("RAM ve ağ kullanımını minimumda tutmak için şarkı sözleri otomatik yüklenmiyor.")}
         </p>
         <button
           type="button"
           onclick={() => (ecoOverride = true)}
           class="mt-1 rounded-xl bg-[#38d9e8]/15 px-4 py-2 text-xs font-medium text-[#38d9e8] transition-colors hover:bg-[#38d9e8]/25"
         >
-          Yine de Yükle
+          {t("Yine de Yükle")}
         </button>
       </div>
     {:else if !track}
@@ -340,23 +338,23 @@
         <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-[#8e939f]">
           <Icon name="lyrics" size={24} />
         </div>
-        <div class="text-base font-medium text-[#eceef2]">Şu an çalan parça yok</div>
+        <div class="text-base font-medium text-[#eceef2]">{t("Şu an çalan parça yok")}</div>
         <p class="max-w-sm text-xs leading-relaxed text-[#8e939f]">
-          Bir parça çalmaya başladığında senkronize şarkı sözleri ve şarkıyla uyumlu ses akışı burada büyük ekranda görünür.
+          {t("Bir parça çalmaya başladığında senkronize şarkı sözleri ve şarkıyla uyumlu ses akışı burada büyük ekranda görünür.")}
         </p>
       </div>
     {:else if loading}
       <div class="my-auto flex flex-col items-center justify-center gap-2 text-sm text-[#a2a7b2]">
-        <span>Şarkı sözleri yükleniyor...</span>
+        <span>{t("Şarkı sözleri yükleniyor...")}</span>
       </div>
     {:else if errorText}
       <div class="my-auto mx-auto max-w-md rounded-2xl bg-white/[0.04] p-5 text-center text-xs text-[#a2a7b2]">
-        Sözler alınamadı: {errorText}
+        {t("Sözler alınamadı: {0}", errorText)}
       </div>
     {:else if !lyrics || !lyrics.found}
       <div class="my-auto flex flex-col items-center justify-center gap-2 text-center">
         <div class="text-lg font-medium text-[#eceef2]">{track.name}</div>
-        <p class="text-xs text-[#989da8]">Bu parça için LRCLIB üzerinde şarkı sözü bulunamadı.</p>
+        <p class="text-xs text-[#989da8]">{t("Bu parça için LRCLIB üzerinde şarkı sözü bulunamadı.")}</p>
       </div>
     {:else if lyrics.instrumental}
       <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
@@ -364,10 +362,10 @@
           <Icon name="music" size={24} />
         </div>
         <div class="text-xl font-semibold text-[#eceef2]">{track.name}</div>
-        <p class="text-sm text-[#a2a7b2]">Enstrümantal parça — ritmin tadını çıkar</p>
+        <p class="text-sm text-[#a2a7b2]">{t("Enstrümantal parça — ritmin tadını çıkar")}</p>
       </div>
     {:else if lyrics.synced.length > 0}
-      <div class="mx-auto w-full max-w-3xl py-[28vh]">
+      <div class="@container mx-auto w-full max-w-4xl py-[28vh]">
         {#each lyrics.synced as line, idx (line.timeMs + ":" + idx)}
           {@const isCurrent = idx === activeLineIndex}
           {@const opacity = lineOpacity(idx)}
@@ -376,13 +374,19 @@
             bind:this={lineEls[idx]}
             style:--line-opacity={opacity}
             onclick={() => handleSeekLine(line.timeMs)}
-            class="block w-full origin-left rounded-2xl px-3 py-2 text-left text-2xl font-semibold leading-[1.3] tracking-tight text-white opacity-(--line-opacity) transition-all duration-500 ease-out hover:opacity-80 focus-visible:opacity-80 sm:text-[28px] lg:text-[32px] {isCurrent
-              ? 'scale-[1.05] hover:opacity-100'
+            class="block w-full origin-left rounded-2xl px-3 py-2 text-left text-[clamp(26px,5.4cqi,42px)] font-semibold leading-[1.3] tracking-tight text-white opacity-(--line-opacity) transition-all duration-500 ease-out hover:opacity-80 focus-visible:opacity-80 {isCurrent
+              ? 'hover:opacity-100'
               : opacity === 0
-                ? 'pointer-events-none scale-[0.86]'
-                : 'scale-[0.86]'}"
+                ? 'pointer-events-none scale-[0.88]'
+                : 'scale-[0.88]'}"
           >
-            {line.text || "···"}
+            <SungLine
+              {line}
+              active={isCurrent}
+              progressMs={progressMs + syncOffsetMs}
+              playing={Boolean(spotifyStore.playback?.isPlaying)}
+              nextMs={lyrics.synced[idx + 1]?.timeMs}
+            />
           </button>
         {/each}
       </div>

@@ -90,12 +90,9 @@ impl LocalAudioEngine {
         self.change_playlist_attributes(playlist_id, values, cleared).await
     }
 
-    /// Returns the address of the new cover.
-    pub async fn spclient_upload_playlist_cover(
-        &self,
-        playlist_id: &str,
-        jpeg_bytes: &[u8],
-    ) -> Result<String, String> {
+    /// Hands a picture to Spotify and returns the token that puts it to use. `kind` is what the
+    /// picture is for: "playlist" or "user-profile".
+    pub(super) async fn upload_image(&self, kind: &str, jpeg_bytes: &[u8]) -> Result<String, String> {
         let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
         let token = session
             .login5()
@@ -106,7 +103,7 @@ impl LocalAudioEngine {
 
         let uploaded = self
             .http
-            .post("https://image-upload.spotify.com/v4/playlist")
+            .post(format!("https://image-upload.spotify.com/v4/{kind}"))
             .bearer_auth(&token.access_token)
             .header("client-token", client_token)
             .header("Content-Type", "image/jpeg")
@@ -119,11 +116,22 @@ impl LocalAudioEngine {
             return Err(format!("görsel yüklenemedi ({})", uploaded.status()));
         }
         let uploaded: serde_json::Value = uploaded.json().await.map_err(|e| e.to_string())?;
-        let upload_token = uploaded
+        uploaded
             .get("uploadToken")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or("uploadToken alınamadı")?;
+            .map(str::to_string)
+            .ok_or_else(|| "uploadToken alınamadı".to_string())
+    }
+
+    /// Returns the address of the new cover.
+    pub async fn spclient_upload_playlist_cover(
+        &self,
+        playlist_id: &str,
+        jpeg_bytes: &[u8],
+    ) -> Result<String, String> {
+        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let upload_token = self.upload_image("playlist", jpeg_bytes).await?;
 
         let mut headers = http::HeaderMap::new();
         headers.insert(

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { IS_WINDOWS } from "../platform";
@@ -44,6 +45,14 @@ export interface LocalPlayerPayload {
 export interface LyricLine {
   timeMs: number;
   text: string;
+  /** When each word is sung. Missing when only the line has a time. */
+  words?: LyricWord[];
+}
+
+export interface LyricWord {
+  timeMs: number;
+  /** With the space behind it. */
+  text: string;
 }
 
 export interface LyricsResult {
@@ -64,7 +73,8 @@ export interface PowerStatusPayload {
 }
 
 export interface MediaKeyPayload {
-  action: "play" | "pause" | "toggle" | "next" | "previous";
+  /** `play`, `next`, `volume_up`, … or, with a value behind a colon, `volume:40` and `open:<link>`. */
+  action: string;
 }
 
 export interface EqConfig {
@@ -165,6 +175,8 @@ export interface TrackItem {
   explicit: boolean;
   addedBy?: string | null;
   addedById?: string | null;
+  /** When it was added to the list, in Unix milliseconds. */
+  addedAt?: number | null;
 }
 
 export interface NotificationItem {
@@ -239,7 +251,29 @@ export interface GlobalShortcutsConfig {
   nextTrack: string;
   prevTrack: string;
   miniPlayer: string;
+  volumeUp: string;
+  volumeDown: string;
+  mute: string;
+  like: string;
+  showWindow: string;
 }
+
+/** `taken` are the keys that do not work, because another program holds them. */
+export type GlobalShortcutsState = GlobalShortcutsConfig & { taken: string[] };
+
+/** The same as in `shortcuts.rs`. An empty one is not set. */
+export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
+  enabled: false,
+  playPause: "Ctrl+Alt+P",
+  nextTrack: "Ctrl+Alt+Right",
+  prevTrack: "Ctrl+Alt+Left",
+  miniPlayer: "Ctrl+Alt+O",
+  volumeUp: "",
+  volumeDown: "",
+  mute: "",
+  like: "",
+  showWindow: "",
+};
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -314,7 +348,7 @@ export async function saveSpotifyClientId(clientId: string): Promise<void> {
 
 export async function loginSpotify(clientId?: string): Promise<SpotifyUser> {
   if (!isTauriRuntime()) {
-    throw new Error("Spotify OAuth girişi için Spox masaüstü uygulamasını (`pnpm tauri dev`) çalıştırın.");
+    throw new Error(t("Spotify OAuth girişi için Spox masaüstü uygulamasını (`pnpm tauri dev`) çalıştırın."));
   }
   return invoke<SpotifyUser>("login_spotify", { clientId: clientId ?? null });
 }
@@ -326,7 +360,7 @@ export async function logoutSpotify(): Promise<void> {
 
 export async function getCurrentUser(forceRefresh = false): Promise<SpotifyUser> {
   if (!isTauriRuntime()) {
-    return { id: "preview", displayName: "Spox Önizleme", email: null, product: null, avatarUrl: null };
+    return { id: "preview", displayName: t("Spox Önizleme"), email: null, product: null, avatarUrl: null };
   }
   return invoke<SpotifyUser>("get_current_user", { forceRefresh });
 }
@@ -338,6 +372,30 @@ export async function getUserPlaylists(
 ): Promise<PlaylistSummary[]> {
   if (!isTauriRuntime()) return [];
   return invoke<PlaylistSummary[]>("get_user_playlists", { limit, offset, forceRefresh });
+}
+
+/** A playlist folder made in one of Spotify's own apps. */
+export interface SpotifyFolder {
+  id: string;
+  name: string;
+  playlistIds: string[];
+}
+
+export async function getPlaylistFolders(): Promise<SpotifyFolder[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<SpotifyFolder[]>("get_playlist_folders");
+}
+
+/** Makes the folder in Spotify, or makes it look like this again. */
+export async function saveFolderToSpotify(id: string, name: string, playlistIds: string[]): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("save_folder_to_spotify", { id, name, playlistIds });
+}
+
+/** The playlists of the folder stay in the library. */
+export async function removeFolderFromSpotify(id: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_folder_from_spotify", { id });
 }
 
 export async function getLikedTrackIds(): Promise<string[]> {
@@ -387,6 +445,8 @@ export async function playSpotify(options?: {
   positionMs?: number;
   /** The song shown while resuming. It starts here when Spotify has no active device any more. */
   onScreen?: { trackUri: string; contextUri: string | null; positionMs: number };
+  /** Played around `trackUri` in this order, instead of a list of Spotify. */
+  songs?: string[];
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_spotify", {
@@ -396,6 +456,7 @@ export async function playSpotify(options?: {
     deviceId: options?.deviceId ?? null,
     shuffle: options?.shuffle ?? null,
     onScreen: options?.onScreen ?? null,
+    songs: options?.songs ?? null,
   });
 }
 
@@ -437,7 +498,7 @@ export async function transferPlayback(deviceId: string, play = true): Promise<v
 }
 
 export async function getSdkOauthToken(): Promise<string> {
-  if (!isTauriRuntime()) throw new Error("Masaüstü uygulaması gerekli");
+  if (!isTauriRuntime()) throw new Error(t("Masaüstü uygulaması gerekli"));
   return invoke<string>("get_sdk_oauth_token");
 }
 
@@ -461,7 +522,7 @@ export async function playOnDevice(params: {
 export async function getCacheStats(): Promise<CacheStats> {
   if (!isTauriRuntime()) {
     return {
-      dbPath: "(tarayıcı önizleme)",
+      dbPath: t("(tarayıcı önizleme)"),
       cachedEntries: 0,
       dbSizeBytes: 0,
       coverCount: 0,
@@ -496,7 +557,7 @@ export async function getLocalEngineStatus(): Promise<LocalEngineStatus> {
 
 export async function startLocalEngine(): Promise<LocalEngineStatus> {
   if (!isTauriRuntime()) {
-    throw new Error("Yerel librespot ses motoru masaüstü uygulamasında çalışır.");
+    throw new Error(t("Yerel librespot ses motoru masaüstü uygulamasında çalışır."));
   }
   return invoke<LocalEngineStatus>("start_local_engine");
 }
@@ -772,36 +833,39 @@ export async function getArtistDetail(
   forceRefresh = false
 ): Promise<ArtistDetail> {
   if (!isTauriRuntime()) {
-    throw new Error("Sanatçı detayı masaüstü uygulamasında kullanılabilir.");
+    throw new Error(t("Sanatçı detayı masaüstü uygulamasında kullanılabilir."));
   }
   return invoke<ArtistDetail>("get_artist_detail", { artistId, forceRefresh });
 }
 
 export async function getAlbumDetail(albumId: string, forceRefresh = false): Promise<AlbumDetail> {
   if (!isTauriRuntime()) {
-    throw new Error("Albüm detayı masaüstü uygulamasında kullanılabilir.");
+    throw new Error(t("Albüm detayı masaüstü uygulamasında kullanılabilir."));
   }
   return invoke<AlbumDetail>("get_album_detail", { albumId, forceRefresh });
 }
 
-export async function getGlobalShortcuts(): Promise<GlobalShortcutsConfig> {
-  if (!isTauriRuntime()) {
-    return {
-      enabled: false,
-      playPause: "Ctrl+Alt+Space",
-      nextTrack: "Ctrl+Alt+Right",
-      prevTrack: "Ctrl+Alt+Left",
-      miniPlayer: "Ctrl+Alt+M",
-    };
-  }
-  return invoke<GlobalShortcutsConfig>("get_global_shortcuts");
+/** Whether `spox` works as a command in the terminal. */
+export async function isTerminalCommandSet(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke("is_terminal_command_set");
+}
+
+export async function setTerminalCommand(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke("set_terminal_command", { enabled });
+}
+
+export async function getGlobalShortcuts(): Promise<GlobalShortcutsState> {
+  if (!isTauriRuntime()) return { ...DEFAULT_GLOBAL_SHORTCUTS, taken: [] };
+  return invoke<GlobalShortcutsState>("get_global_shortcuts");
 }
 
 export async function setGlobalShortcuts(
   config: GlobalShortcutsConfig
-): Promise<GlobalShortcutsConfig> {
-  if (!isTauriRuntime()) return config;
-  return invoke<GlobalShortcutsConfig>("set_global_shortcuts", { config });
+): Promise<GlobalShortcutsState> {
+  if (!isTauriRuntime()) return { ...config, taken: [] };
+  return invoke<GlobalShortcutsState>("set_global_shortcuts", { config });
 }
 
 export interface ObsOverlayStatus {
@@ -876,6 +940,30 @@ export interface SoloistMessage {
   volume?: number;
   options?: { shuffle: boolean; repeat: RepeatMode };
   upcoming?: { item: SoloistEntity }[];
+  audio_quality?: {
+    tier: "low" | "normal" | "high" | "very_high" | "lossless" | "unknown";
+    source_bit_depth: number | null;
+  };
+}
+
+export type SoloistQuality = "auto" | "normal" | "high" | "very_high" | "lossless";
+export type SoloistLoudness = "auto" | "off" | "quiet" | "normal" | "loud";
+
+export interface SoloistSettings {
+  quality: SoloistQuality;
+  loudness: SoloistLoudness;
+  exclusive: boolean;
+}
+
+export async function getSoloistSettings(): Promise<SoloistSettings> {
+  if (!isTauriRuntime()) return { quality: "auto", loudness: "auto", exclusive: false };
+  return invoke("get_soloist_settings");
+}
+
+/** They count from the next start. Resolves to why Spotify did not take the quality, if so. */
+export async function setSoloistSettings(settings: SoloistSettings): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke("set_soloist_settings", { settings });
 }
 
 const NO_SOLOIST: SoloistStatus = {
@@ -955,9 +1043,10 @@ export async function setRepeat(mode: RepeatMode): Promise<void> {
   return invoke("set_repeat", { mode });
 }
 
-export async function addToQueue(trackUri: string): Promise<void> {
+/** `first` puts the songs right after the one that plays. */
+export async function addToQueue(trackUris: string[], first = false): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("add_to_queue", { trackUri });
+  return invoke("add_to_queue", { trackUris, first });
 }
 
 export async function moveQueueTrack(
@@ -967,6 +1056,12 @@ export async function moveQueueTrack(
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("move_queue_track", { trackUri, fromIndex, toIndex });
+}
+
+/** Plays a song of the queue. The songs after it stay as they are. */
+export async function jumpInQueue(trackUri: string, index: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("jump_in_queue", { trackUri, index });
 }
 
 export async function removeQueueTrack(trackUri: string, index: number): Promise<void> {
@@ -979,34 +1074,36 @@ export async function clearQueue(): Promise<void> {
   return invoke("clear_queue");
 }
 
-export async function saveTrack(trackId: string): Promise<void> {
+export async function setTracksLiked(trackIds: string[], liked: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("save_track", { trackId });
+  return invoke("set_tracks_liked", { trackIds, liked });
 }
 
-export async function removeSavedTrack(trackId: string): Promise<void> {
+/** A song and the row it is shown at, or the place it should get. */
+export interface SongAt {
+  uri: string;
+  at: number;
+}
+
+/** Returns the songs that were added. Without `allowRepeat` those already in the list are left out. */
+export async function addTracksToPlaylist(
+  playlistId: string,
+  trackUris: string[],
+  allowRepeat = false
+): Promise<string[]> {
+  if (!isTauriRuntime()) return trackUris;
+  return invoke<string[]>("add_tracks_to_playlist", { playlistId, trackUris, allowRepeat });
+}
+
+/** Returns the places the songs had in the whole list, from the top down. */
+export async function removeTracksFromPlaylist(playlistId: string, songs: SongAt[]): Promise<number[]> {
+  if (!isTauriRuntime()) return songs.map((song) => song.at);
+  return invoke<number[]>("remove_tracks_from_playlist", { playlistId, songs });
+}
+
+export async function putBackPlaylistTracks(playlistId: string, songs: SongAt[]): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("remove_saved_track", { trackId });
-}
-
-/** False when the song is in the list already and `allowRepeat` is not set. */
-export async function addTrackToPlaylist(
-  playlistId: string,
-  trackUri: string,
-  options: { position?: number; allowRepeat?: boolean } = {}
-): Promise<boolean> {
-  if (!isTauriRuntime()) return true;
-  return invoke<boolean>("add_track_to_playlist", { playlistId, trackUri, ...options });
-}
-
-/** `index` is where the song is shown. Returns its place in the whole list. */
-export async function removeTrackFromPlaylist(
-  playlistId: string,
-  trackUri: string,
-  index: number
-): Promise<number> {
-  if (!isTauriRuntime()) return index;
-  return invoke<number>("remove_track_from_playlist", { playlistId, trackUri, index });
+  return invoke("put_back_playlist_tracks", { playlistId, songs });
 }
 
 export async function createPlaylist(
@@ -1015,7 +1112,7 @@ export async function createPlaylist(
   isPublic = false
 ): Promise<PlaylistSummary> {
   if (!isTauriRuntime()) {
-    throw new Error("Çalma listesi oluşturma masaüstü uygulamasında kullanılabilir.");
+    throw new Error(t("Çalma listesi oluşturma masaüstü uygulamasında kullanılabilir."));
   }
   return invoke<PlaylistSummary>("create_playlist", { name, description, isPublic });
 }
@@ -1043,6 +1140,23 @@ export async function removePlaylistCover(playlistId: string): Promise<void> {
   return invoke("remove_playlist_cover", { playlistId });
 }
 
+/** Puts a picture (JPEG data URL) on the signed-in account's own profile. */
+export async function setProfilePhoto(imageBase64: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_profile_photo", { imageBase64 });
+}
+
+export async function removeProfilePhoto(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("remove_profile_photo");
+}
+
+/** Opens the settings page of the installed Spotify app. */
+export async function openSpotifySettings(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("open_spotify_settings");
+}
+
 /** What a link shared from Spotify points to. */
 export interface LinkTarget {
   kind: "track" | "album" | "artist" | "playlist" | "user" | "show" | "episode";
@@ -1057,7 +1171,7 @@ export interface LinkTarget {
 }
 
 export async function resolveSpotifyLink(link: string): Promise<LinkTarget> {
-  if (!isTauriRuntime()) throw new Error("Bağlantılar yalnızca masaüstü uygulamasında açılır.");
+  if (!isTauriRuntime()) throw new Error(t("Bağlantılar yalnızca masaüstü uygulamasında açılır."));
   return invoke<LinkTarget>("resolve_spotify_link", { link });
 }
 
@@ -1074,16 +1188,15 @@ export async function setPlaylistCollaborative(
   return invoke("set_playlist_collaborative", { playlistId, collaborative });
 }
 
-/** Moves a song to where `targetUri` is. */
-export async function movePlaylistTrack(
+/** Moves the songs next to `target`: behind it when they go down, else before it. */
+export async function movePlaylistTracks(
   playlistId: string,
-  trackUri: string,
-  fromIndex: number,
-  targetUri: string,
-  toIndex: number
+  songs: SongAt[],
+  target: SongAt,
+  down: boolean
 ): Promise<void> {
   if (!isTauriRuntime()) return;
-  return invoke("move_playlist_track", { playlistId, trackUri, fromIndex, targetUri, toIndex });
+  return invoke("move_playlist_tracks", { playlistId, songs, target, down });
 }
 
 /** Stops the music after some minutes, also when the window is closed. 0 turns it off. Returns
@@ -1091,6 +1204,13 @@ export async function movePlaylistTrack(
 export async function setSleepTimer(minutes: number): Promise<number | null> {
   if (!isTauriRuntime()) return null;
   return invoke<number | null>("set_sleep_timer", { minutes });
+}
+
+/** Stops the music at the end of this song. Spox's own engine knows when that is. For another player
+ *  `leftMs` says how long the song still takes. */
+export async function sleepAfterSong(leftMs: number | null): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("sleep_after_song", { leftMs: leftMs === null ? null : Math.max(0, Math.round(leftMs)) });
 }
 
 export async function getSleepTimer(): Promise<number | null> {
@@ -1111,6 +1231,38 @@ export async function setShowFollowed(showId: string, followed: boolean): Promis
 export async function getNotifications(forceRefresh = false): Promise<NotificationItem[]> {
   if (!isTauriRuntime()) return [];
   return invoke<NotificationItem[]>("get_notifications", { forceRefresh });
+}
+
+export interface WatchedList {
+  id: string;
+  name: string;
+  /** Only the owner hears who saved a list. */
+  owned: boolean;
+}
+
+export interface PersonNews {
+  id: string;
+  kind: "added" | "saved" | "followed";
+  /** Missing when Spotify only tells how many people saved a list. */
+  username: string | null;
+  name: string | null;
+  imageUrl: string | null;
+  playlistId: string | null;
+  playlistName: string | null;
+  /** Songs added, or people who saved. */
+  count: number;
+  atMs: number;
+}
+
+export async function getPeopleNews(lists: WatchedList[]): Promise<PersonNews[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<PersonNews[]>("get_people_news", { lists });
+}
+
+/** The owner first, then everyone who can add or has added songs. */
+export async function getPlaylistPeople(playlistId: string): Promise<ProfilePerson[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<ProfilePerson[]>("get_playlist_people", { playlistId });
 }
 
 export async function getDiagnosticLogs(): Promise<string[]> {
@@ -1301,7 +1453,7 @@ export async function getResourceUsage(): Promise<ResourceUsage> {
       totalRamMb: 140,
       processCount: 6,
       onBattery: false,
-      powerLabel: "Çok Düşük Tüketim",
+      powerLabel: t("Çok Düşük Tüketim"),
     };
   }
   return invoke<ResourceUsage>("get_resource_usage");

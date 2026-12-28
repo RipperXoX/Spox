@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./lib/i18n";
   import { onMount, untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import TabBar from "./lib/components/TabBar.svelte";
@@ -22,18 +23,28 @@
   import AlbumView from "./lib/components/AlbumView.svelte";
   import LinkModal from "./lib/components/LinkModal.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
+  import PlaylistPeople from "./lib/components/PlaylistPeople.svelte";
+  import ReleaseNotes from "./lib/components/ReleaseNotes.svelte";
+  import PlaylistCare from "./lib/components/PlaylistCare.svelte";
+  import RecapView from "./lib/components/RecapView.svelte";
+  import SmartListsView from "./lib/components/SmartListsView.svelte";
+  import SoloistSetup from "./lib/components/SoloistSetup.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
   import GlassLight from "./lib/components/GlassLight.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import SidebarPlaylists from "./lib/components/SidebarPlaylists.svelte";
   import { toCoverImage } from "./lib/coverImage";
   import { errorMessage } from "./lib/errorMessage";
-  import { FULLSCREEN_KEY, IS_MAC, MOD_KEY } from "./lib/platform";
+  import { IS_MAC } from "./lib/platform";
+  import { shortcutFor, withKeys, type ShortcutId } from "./lib/shortcuts";
   import { hasSpotifyLink } from "./lib/spotifyLink";
   import Icon, { type IconName } from "./lib/components/Icon.svelte";
   import { appState, type RightPaneMode, type LayoutProfile } from "./lib/stores/app.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
   import { notificationsStore } from "./lib/stores/notifications.svelte";
+  import { songRequestsStore } from "./lib/stores/songRequests.svelte";
+  import { followGames } from "./lib/gameMode";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
   import {
     cachedCoverUrl,
@@ -82,28 +93,14 @@
   let trackMenuShowPlaylists = $state(false);
   let trackMenuPlaylistQuery = $state("");
   let playlistMenuOpen = $state(false);
+  const CARE_PAGES = ["copies", "clean"] as const;
   let isOffline = $state(typeof navigator !== "undefined" ? !navigator.onLine : false);
-  let dragOverPlaylistId = $state<string | null>(null);
   let confirmRemovePlaylistId = $state<string | null>(null);
-
-  async function handleDropTrackOnPlaylist(e: DragEvent, playlistId: string, playlistName: string) {
-    e.preventDefault();
-    dragOverPlaylistId = null;
-    const raw = e.dataTransfer?.getData("application/x-spox-track");
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw) as import("./lib/ipc/commands").TrackItem;
-      if (!parsed?.uri) return;
-      await spotifyStore.addToPlaylist(playlistId, playlistName, parsed);
-    } catch {
-      // ignore invalid drag payload
-    }
-  }
 
   async function handleTogglePlaylistInLibrary(pid: string, currentlyInLibrary: boolean) {
     if (currentlyInLibrary && confirmRemovePlaylistId !== pid) {
       confirmRemovePlaylistId = pid;
-      spotifyStore.showToast("Onaylamak için tekrar tıklayın");
+      spotifyStore.showToast(t("Onaylamak için tekrar tıklayın"));
       setTimeout(() => {
         if (confirmRemovePlaylistId === pid) confirmRemovePlaylistId = null;
       }, 4000);
@@ -114,14 +111,14 @@
       await setPlaylistFollowed(pid, !currentlyInLibrary);
       if (currentlyInLibrary) {
         spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pid);
-        spotifyStore.showToast("Liste kitaplıktan kaldırıldı");
+        spotifyStore.showToast(t("Liste kitaplıktan kaldırıldı"));
         tabsStore.closeTab(`playlist:${pid}`);
       } else {
-        spotifyStore.showToast("Liste kitaplığa eklendi");
+        spotifyStore.showToast(t("Liste kitaplığa eklendi"));
         void spotifyStore.loadAuthenticatedData(true);
       }
     } catch (e) {
-      spotifyStore.showToast(`Liste güncellenemedi: ${String(e)}`);
+      spotifyStore.showToast(t("Liste güncellenemedi: {0}", errorMessage(e)));
     }
   }
   let lastTintUrl = $state<string | null>(null);
@@ -147,33 +144,6 @@
     spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
   );
 
-  const sidebarPlaylists = $derived.by(() => {
-    const pinnedSet = new Set(appState.pinnedPlaylistIds);
-    const list = [...spotifyStore.playlists];
-    list.sort((a, b) => {
-      const aPin = pinnedSet.has(a.id) ? 1 : 0;
-      const bPin = pinnedSet.has(b.id) ? 1 : 0;
-      if (aPin !== bPin) return bPin - aPin;
-      if (appState.playlistSort === "alpha") return a.name.localeCompare(b.name, "tr");
-      if (appState.playlistSort === "tracks") return (b.trackCount ?? 0) - (a.trackCount ?? 0);
-      return 0;
-    });
-    return list;
-  });
-
-  function cyclePlaylistSort() {
-    const next =
-      appState.playlistSort === "default"
-        ? "alpha"
-        : appState.playlistSort === "alpha"
-          ? "tracks"
-          : "default";
-    appState.setPlaylistSort(next);
-    const label =
-      next === "alpha" ? "Alfabetik (A-Z)" : next === "tracks" ? "Parça Sayısı" : "Varsayılan";
-    spotifyStore.showToast(`Liste sıralaması: ${label}`);
-  }
-
   function isOwnedPlaylist(ownerName?: string): boolean {
     if (!ownerName || !spotifyStore.user) return false;
     return ownerName === spotifyStore.user.id || ownerName === spotifyStore.user.displayName;
@@ -181,7 +151,7 @@
 
   const mainAmbientStyle = $derived.by(() => {
     // The glass theme has the light behind its panels.
-    if (appState.ecoMode || appState.isGlass || !appState.ambientTintEnabled || !appState.coverTint) {
+    if (appState.calm || appState.isGlass || !appState.ambientTintEnabled || !appState.coverTint) {
       return "";
     }
     const { r, g, b } = appState.coverTint;
@@ -190,8 +160,8 @@
   });
 
   const layouts: { id: LayoutProfile; label: string }[] = [
-    { id: "classic", label: "Klasik" },
-    { id: "compact", label: "Kompakt" },
+    { id: "classic", label: t("Klasik") },
+    { id: "compact", label: t("Kompakt") },
     { id: "zen", label: "Zen" },
   ];
 
@@ -200,6 +170,11 @@
   const activePlaylistId = $derived(tabsStore.activeTab?.playlistId ?? null);
   const splitKind = $derived(tabsStore.splitTab?.kind ?? null);
   const splitPlaylistId = $derived(tabsStore.splitTab?.playlistId ?? null);
+
+  // Reads everything that moves the end of the song: a seek, a pause, the next song.
+  $effect(() => {
+    void spotifyStore.followSongForSleep().catch(() => {});
+  });
 
   $effect(() => {
     const auth = spotifyStore.isAuthenticated;
@@ -246,6 +221,17 @@
     });
   });
 
+  // Only the local engine can read the folders of the account.
+  const canReadFolders = $derived(spotifyStore.isAuthenticated && engineRunning);
+  $effect(() => {
+    if (canReadFolders) untrack(() => void spotifyStore.loadPlaylistFolders());
+  });
+
+  /// The web view would open a dropped file in place of Spox.
+  function refuseFiles(e: DragEvent) {
+    if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+  }
+
   let warmedUpCache = false;
   $effect(() => {
     const auth = spotifyStore.isAuthenticated;
@@ -283,14 +269,14 @@
   $effect(() => {
     const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
     if (!isPlaying) return;
-    const stepMs = appState.ecoMode ? 1000 : 400;
+    const stepMs = appState.calm ? 1000 : 400;
     let lastTick = performance.now();
     let id: ReturnType<typeof setInterval> | null = null;
 
     const startTicker = () => {
       if (id || document.hidden) return;
       lastTick = performance.now();
-      id = setInterval(() => {
+      const tick = () => {
         const now = performance.now();
         const delta = Math.max(0, Math.min(2000, Math.round(now - lastTick)));
         lastTick = now;
@@ -302,9 +288,12 @@
         ) {
           return;
         }
-        const nextMs = spotifyStore.playback.progressMs + delta;
+        // Counting on alone would drift, and miss all the time that the window was hidden.
+        const nextMs = spotifyStore.playerPositionMs ?? spotifyStore.playback.progressMs + delta;
         spotifyStore.playback.progressMs = Math.min(nextMs, spotifyStore.playback.track.durationMs);
-      }, stepMs);
+      };
+      untrack(tick);
+      id = setInterval(tick, stepMs);
     };
 
     const onVis = () => {
@@ -350,7 +339,7 @@
   // Keep `.eco-mode` synchronized on <html> so overlays (F11, modals) also get Eco CSS optimizations.
   $effect(() => {
     if (typeof document === "undefined") return;
-    document.documentElement.classList.toggle("eco-mode", appState.ecoMode);
+    document.documentElement.classList.toggle("eco-mode", appState.calm);
   });
 
   // When entering F11 mode, the background app shell is hidden (display: none); trim unused RAM shortly after.
@@ -385,7 +374,7 @@
         paneBeforeEco = appState.rightPaneMode;
         appState.rightPaneMode = "queue";
         if (tabsStore.activeTab?.kind === "lyrics") {
-          tabsStore.openTab({ id: "home", title: "Ana Sayfa", kind: "home" });
+          tabsStore.openTab({ id: "home", title: t("Ana Sayfa"), kind: "home" });
         }
       } else if (paneBeforeEco) {
         if (appState.rightPaneMode === "queue") appState.rightPaneMode = paneBeforeEco;
@@ -418,10 +407,11 @@
     void setFadeSeconds(appState.crossfadeSeconds).catch(() => {});
   });
 
-  // Fades out the songs of the official players. Spox's own engine does it by itself.
+  // Fades the songs of the official players out and in. Spox's own engine does it by itself.
   let crossfadeActiveForUri: string | null = null;
   let crossfadeRestoreVol: number | null = null;
-  let crossfadeSkippedUri: string | null = null;
+  let crossfadeEnds = false;
+  let crossfadeInUri: string | null = null;
   let crossfadeVolumePick = 0;
   $effect(() => {
     const cfSec = spotifyStore.audioEngineMode === "native" ? 0 : appState.crossfadeSeconds;
@@ -432,14 +422,31 @@
       crossfadeVolumePick = spotifyStore.volumePicks;
       crossfadeRestoreVol = spotifyStore.muted ? 0 : spotifyStore.lastVolume;
     }
+    // The song came to its end, so the next one comes up from quiet.
+    if (crossfadeRestoreVol !== null && crossfadeEnds && tr && tr.uri !== crossfadeActiveForUri) {
+      crossfadeInUri = tr.uri;
+      crossfadeActiveForUri = tr.uri;
+      crossfadeEnds = false;
+    }
+    if (crossfadeRestoreVol !== null && crossfadeInUri !== null) {
+      const progress = pb?.progressMs ?? 0;
+      const wayInMs = cfSec * 1000;
+      if (tr?.uri === crossfadeInUri && progress < wayInMs) {
+        const vol = Math.round(crossfadeRestoreVol * Math.max(0.08, progress / wayInMs));
+        void spotifyStore.changeVolume(vol, { remember: false });
+        return;
+      }
+      crossfadeInUri = null;
+      crossfadeActiveForUri = null;
+    }
     if (crossfadeRestoreVol !== null && (cfSec <= 0 || tr?.uri !== crossfadeActiveForUri)) {
       const restore = crossfadeRestoreVol;
       crossfadeRestoreVol = null;
       crossfadeActiveForUri = null;
+      crossfadeEnds = false;
       void spotifyStore.changeVolume(restore);
     }
-    // The volume and the skip only make sense for music that plays here. A song on repeat must
-    // not be skipped, and a podcast has no next song to fade into.
+    // Only for music that plays here. A song on repeat and a podcast have no next song.
     if (
       cfSec <= 0 ||
       !pb?.isPlaying ||
@@ -453,7 +460,6 @@
     }
     const remainingMs = tr.durationMs - pb.progressMs;
     const cfMs = cfSec * 1000;
-    if (remainingMs > cfMs) crossfadeSkippedUri = null;
     if (remainingMs > 0 && remainingMs <= cfMs) {
       if (crossfadeActiveForUri !== tr.uri) {
         crossfadeActiveForUri = tr.uri;
@@ -466,10 +472,8 @@
       if (baseVol > 0) {
         void spotifyStore.changeVolume(nextVol, { remember: false });
       }
-      if (remainingMs <= 800 && crossfadeSkippedUri !== tr.uri) {
-        crossfadeSkippedUri = tr.uri;
-        void spotifyStore.next();
-      }
+      // The next song follows by itself. Asking for it as well could skip one.
+      crossfadeEnds = remainingMs <= 1500;
     } else if (crossfadeRestoreVol !== null && crossfadeActiveForUri === tr.uri && remainingMs > cfMs + 1500) {
       const restore = crossfadeRestoreVol;
       crossfadeRestoreVol = null;
@@ -597,8 +601,136 @@
     };
   });
 
+  function switchMiniPlayer() {
+    void toggleMiniPlayer().catch((err) => {
+      spotifyStore.showToast(t("Mini oynatıcı açılamadı: {0}", errorMessage(err)));
+    });
+  }
+
+  function likeCurrentSong() {
+    const track = spotifyStore.playback?.track;
+    if (track?.uri.startsWith("spotify:track:")) void spotifyStore.toggleLikeTrack(track);
+  }
+
+  function seekBy(ms: number) {
+    const { track, progressMs } = spotifyStore.playback ?? {};
+    if (track) void spotifyStore.seekTo(Math.max(0, Math.min(track.durationMs, (progressMs ?? 0) + ms)));
+  }
+
+  function zoomBy(step: number) {
+    if (step) appState.nudgeUiScale(step);
+    else appState.resetUiScale();
+    spotifyStore.showToast(t("Arayüz ölçeği: %{0}", Math.round(appState.uiScale * 100)));
+  }
+
+  /** What the shortcuts do. Those about playback need a signed-in user. */
+  const SHORTCUT_ACTIONS: Partial<Record<ShortcutId, () => unknown>> = {
+    next: () => spotifyStore.next(),
+    previous: () => spotifyStore.previous(),
+    seekForward: () => seekBy(10_000),
+    seekBack: () => seekBy(-10_000),
+    volumeUp: () => spotifyStore.nudgeVolume(5),
+    volumeDown: () => spotifyStore.nudgeVolume(-5),
+    mute: () => spotifyStore.toggleMute(),
+    shuffle: () => spotifyStore.toggleShuffle(),
+    repeat: () => spotifyStore.cycleRepeat(),
+    like: likeCurrentSong,
+  };
+
+  function runShortcut(id: ShortcutId) {
+    const playback = SHORTCUT_ACTIONS[id];
+    if (playback) {
+      if (spotifyStore.isAuthenticated) void playback();
+      return;
+    }
+    switch (id) {
+      case "playPause":
+        if (spotifyStore.isAuthenticated) void spotifyStore.togglePlayPause();
+        else appState.togglePlayback();
+        break;
+      case "search": {
+        fullscreenPlayerOpen = false;
+        const input = document.getElementById("spox-search") as HTMLInputElement | null;
+        input?.focus();
+        input?.select();
+        break;
+      }
+      case "palette":
+        if (!playlistModalOpen && !appState.linkModal) appState.toggleCommandPalette();
+        break;
+      case "back":
+        tabsStore.goBack();
+        break;
+      case "forward":
+        tabsStore.goForward();
+        break;
+      case "closeTab":
+        if (tabsStore.activeTab && !tabsStore.activeTab.pinned) tabsStore.closeTab(tabsStore.activeTab.id);
+        break;
+      case "fullscreen":
+        fullscreenPlayerOpen = !fullscreenPlayerOpen;
+        break;
+      case "mini":
+        switchMiniPlayer();
+        break;
+      case "lyrics":
+        fullscreenPlayerOpen = false;
+        tabsStore.toggleLyricsMain();
+        break;
+      case "panel":
+        tabsStore.toggleSplit();
+        break;
+      case "zoomIn":
+        zoomBy(0.05);
+        break;
+      case "zoomOut":
+        zoomBy(-0.05);
+        break;
+      case "zoomReset":
+        zoomBy(0);
+        break;
+      case "shortcuts":
+        appState.settingsSection = "keys";
+        openPage("settings");
+        break;
+      case "home":
+      case "library":
+      case "liked":
+      case "downloads":
+      case "activity":
+      case "podcasts":
+      case "settings":
+        openPage(id);
+    }
+  }
+
+  const PAGE_TITLES = {
+    home: t("Ana Sayfa"),
+    library: t("Kitaplığın"),
+    liked: t("Beğenilenler"),
+    downloads: t("İndirilenler"),
+    activity: t("Etkinlik"),
+    podcasts: t("Podcastler"),
+    settings: t("Ayarlar"),
+  };
+
+  function openPage(id: keyof typeof PAGE_TITLES) {
+    fullscreenPlayerOpen = false;
+    tabsStore.openTab({ id, title: PAGE_TITLES[id], kind: id });
+  }
+
   onMount(() => {
     appState.applyUiScale();
+    const unfollowRequests = songRequestsStore.follow();
+    const unfollowGames = followGames({
+      get: () => (spotifyStore.muted ? 0 : spotifyStore.lastVolume),
+      set: (volume) => void spotifyStore.changeVolume(volume),
+    });
+    notificationsStore.watchedLists = () =>
+      spotifyStore.playlists
+        .map((p) => ({ id: p.id, name: p.name, owned: isOwnedPlaylist(p.ownerName), shared: p.collaborative }))
+        .filter((p) => p.owned || p.shared)
+        .map(({ id, name, owned }) => ({ id, name, owned }));
     void getSystemHealth().then((res) => {
       health = res;
       ecoTrayEnabled = res.ecoTrayEnabled;
@@ -637,6 +769,30 @@
 
     void listenMediaKeys(({ action }) => {
       if (!spotifyStore.isAuthenticated) return;
+      if (action === "volume_up" || action === "volume_down") {
+        void spotifyStore.nudgeVolume(action === "volume_up" ? 5 : -5);
+        return;
+      }
+      if (action.startsWith("volume:")) {
+        void spotifyStore.changeVolume(Number(action.slice(7)));
+        return;
+      }
+      if (action.startsWith("volume_by:")) {
+        void spotifyStore.nudgeVolume(Number(action.slice(10)));
+        return;
+      }
+      if (action === "mute") {
+        void spotifyStore.toggleMute();
+        return;
+      }
+      if (action === "like") {
+        likeCurrentSong();
+        return;
+      }
+      if (action.startsWith("open:")) {
+        void spotifyStore.playLink(action.slice(5));
+        return;
+      }
       // Rust already executes local engine media actions; only handle remote Connect actions here.
       if (spotifyStore.playback?.device?.id === "local-spox") return;
       if (action === "play") {
@@ -669,7 +825,7 @@
 
     const onOnline = () => {
       isOffline = false;
-      spotifyStore.showToast("İnternet bağlantısı geri geldi");
+      spotifyStore.showToast(t("İnternet bağlantısı geri geldi"));
       if (spotifyStore.isAuthenticated) {
         void retryConnection();
         void spotifyStore.loadAuthenticatedData(false);
@@ -684,87 +840,28 @@
     window.addEventListener("offline", onOffline);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F11" || (IS_MAC && e.metaKey && e.shiftKey && e.key.toLowerCase() === "f")) {
-        e.preventDefault();
-        fullscreenPlayerOpen = !fullscreenPlayerOpen;
+      if (e.key === "Escape" && (devicesPanelOpen || sleepPanelOpen)) {
+        devicesPanelOpen = false;
+        sleepPanelOpen = false;
         return;
       }
-
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.isContentEditable;
       const modalOpen =
-        appState.commandPaletteOpen || playlistModalOpen || Boolean(appState.linkModal);
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        if (!playlistModalOpen && !appState.linkModal) {
-          appState.toggleCommandPalette();
-        }
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
-        e.preventDefault();
-        tabsStore.toggleSplit();
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === "=" || e.key === "+")) {
-        e.preventDefault();
-        appState.nudgeUiScale(0.05);
-        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "-") {
-        e.preventDefault();
-        appState.nudgeUiScale(-0.05);
-        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
-      } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
-        e.preventDefault();
-        appState.resetUiScale();
-        spotifyStore.showToast(`Arayüz ölçeği: %${Math.round(appState.uiScale * 100)}`);
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowRight") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.next();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowLeft") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.previous();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowUp") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.nudgeVolume(5);
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key === "ArrowDown") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.nudgeVolume(-5);
-      } else if (!isTyping && !modalOpen && e.shiftKey && e.key === "ArrowRight") {
-        e.preventDefault();
-        if (spotifyStore.playback?.track) {
-          const cur = spotifyStore.playback.progressMs ?? 0;
-          void spotifyStore.seekTo(Math.min(spotifyStore.playback.track.durationMs, cur + 10_000));
-        }
-      } else if (!isTyping && !modalOpen && e.shiftKey && e.key === "ArrowLeft") {
-        e.preventDefault();
-        if (spotifyStore.playback?.track) {
-          const cur = spotifyStore.playback.progressMs ?? 0;
-          void spotifyStore.seekTo(Math.max(0, cur - 10_000));
-        }
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.toggleShuffle();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "r") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.cycleRepeat();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) void spotifyStore.toggleMute();
-      } else if (!isTyping && !modalOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
-        e.preventDefault();
-        if (tabsStore.activeTab && !tabsStore.activeTab.pinned) {
-          tabsStore.closeTab(tabsStore.activeTab.id);
-        }
-      } else if (e.code === "Space" && !isTyping && !modalOpen && !devicesPanelOpen && !sleepPanelOpen) {
-        e.preventDefault();
-        if (spotifyStore.isAuthenticated) {
-          void spotifyStore.togglePlayPause();
-        } else {
-          appState.togglePlayback();
-        }
-      } else if (e.key === "Escape" && (devicesPanelOpen || sleepPanelOpen)) {
-        devicesPanelOpen = false;
-        sleepPanelOpen = false;
-      }
+        appState.commandPaletteOpen ||
+        playlistModalOpen ||
+        appState.releaseNotesOpen ||
+        Boolean(appState.linkModal || appState.soloistSetup || appState.playlistCare);
+      const shortcut = shortcutFor(e, {
+        fullscreen: fullscreenPlayerOpen,
+        busy: Boolean(isTyping || modalOpen),
+      });
+      // Those of the full screen player are its own.
+      if (!shortcut || shortcut.startsWith("fs")) return;
+      if (shortcut === "playPause" && (devicesPanelOpen || sleepPanelOpen)) return;
+      e.preventDefault();
+      runShortcut(shortcut);
     };
     window.addEventListener("keydown", onKeyDown);
 
@@ -772,7 +869,7 @@
     const onPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("input, textarea, [contenteditable='true']")) return;
-      if (appState.commandPaletteOpen || playlistModalOpen || appState.linkModal) return;
+      if (appState.commandPaletteOpen || playlistModalOpen || appState.linkModal || appState.soloistSetup || appState.playlistCare) return;
       const text = e.clipboardData?.getData("text") ?? "";
       if (!spotifyStore.isAuthenticated || !hasSpotifyLink(text)) return;
       e.preventDefault();
@@ -785,6 +882,8 @@
       clearTimeout(updateCheckTimer);
       clearInterval(updateCheckInterval);
       window.removeEventListener("online", onOnline);
+      unfollowRequests();
+      unfollowGames();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("storage", onStorageSync);
       window.removeEventListener("keydown", onKeyDown);
@@ -813,9 +912,9 @@
       const applied = await setAudioQuality(kbps);
       audioQualityKbps = applied;
       await spotifyStore.refreshPlayback();
-      spotifyStore.showToast(`Ses kalitesi ${applied} kbps olarak ayarlandı`);
+      spotifyStore.showToast(t("Ses kalitesi {0} kbps olarak ayarlandı", applied));
     } catch (err) {
-      spotifyStore.errorMessage = String(err);
+      spotifyStore.errorMessage = errorMessage(err);
     } finally {
       audioQualityBusy = false;
     }
@@ -876,7 +975,7 @@
       try {
         await spotifyStore.setPlaylistCover(targetId, data.cover);
       } catch (err) {
-        throw new Error(`Liste kaydedildi, kapak değişmedi: ${errorMessage(err)}`);
+        throw new Error(t("Liste kaydedildi, kapak değişmedi: {0}", errorMessage(err)));
       }
     }
   }
@@ -902,7 +1001,7 @@
     try {
       await spotifyStore.setPlaylistCover(playlistId, await toCoverImage(file));
     } catch (err) {
-      spotifyStore.showToast(`Kapak değişmedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Kapak değişmedi: {0}", errorMessage(err)));
     } finally {
       coverBusyId = null;
     }
@@ -916,12 +1015,12 @@
       availableUpdate = info;
       updateDismissed = false;
       if (info) {
-        spotifyStore.showToast(`Yeni sürüm bulundu: v${info.version}`);
+        spotifyStore.showToast(t("Yeni sürüm bulundu: v{0}", info.version));
       } else {
-        spotifyStore.showToast("Spox güncel!");
+        spotifyStore.showToast(t("Spox güncel!"));
       }
     } catch (err) {
-      spotifyStore.errorMessage = String(err);
+      spotifyStore.errorMessage = errorMessage(err);
     } finally {
       checkingUpdate = false;
     }
@@ -936,8 +1035,8 @@
       await installUpdate();
     } catch (err) {
       installingUpdate = false;
-      updateErrorText = String(err);
-      spotifyStore.errorMessage = String(err);
+      updateErrorText = errorMessage(err);
+      spotifyStore.errorMessage = errorMessage(err);
     }
   }
 
@@ -975,29 +1074,19 @@
   function formatTotalDuration(tracks: { durationMs: number }[]): string {
     const totalMins = Math.round(tracks.reduce((acc, t) => acc + t.durationMs, 0) / 60000);
     if (totalMins <= 0) return "";
-    if (totalMins < 60) return `${totalMins} dk`;
+    if (totalMins < 60) return t("{0} dk", totalMins);
     const hrs = Math.floor(totalMins / 60);
     const mins = totalMins % 60;
-    return `${hrs} sa ${mins} dk`;
+    return t("{0} sa {1} dk", hrs, mins);
   }
 
   function playContext(contextUri: string | undefined, shuffled: boolean) {
     return spotifyStore.playContext(contextUri, shuffled);
   }
 
-  function formatOwnerSubtitle(ownerName?: string, trackCount?: number): string {
-    const resolvedOwner =
-      ownerName && spotifyStore.user && ownerName === spotifyStore.user.id
-        ? spotifyStore.user.displayName
-        : ownerName;
-    const parts: string[] = [];
-    if (resolvedOwner && !/^[a-z0-9]{20,}$/i.test(resolvedOwner)) {
-      parts.push(resolvedOwner);
-    }
-    if (typeof trackCount === "number" && trackCount > 0) {
-      parts.push(`${trackCount} parça`);
-    }
-    return parts.join(" • ") || "Çalma Listesi";
+  function ownerLabel(ownerName?: string): string {
+    const name = ownerName === spotifyStore.user?.id ? spotifyStore.user?.displayName : ownerName;
+    return name && !/^[a-z0-9]{20,}$/i.test(name) ? name : "";
   }
 
   function formatBytes(bytes: number): string {
@@ -1019,6 +1108,7 @@
     if (kind === "liked") return "heart";
     if (kind === "downloads") return "download";
     if (kind === "activity") return "activity";
+    if (kind === "smart" || kind === "recap") return "waves";
     if (kind === "profile") return "user";
     if (kind === "search") return "search";
     if (kind === "podcasts") return "podcast";
@@ -1027,12 +1117,14 @@
   }
 </script>
 
+<svelte:window ondragover={refuseFiles} ondrop={refuseFiles} />
+
 <GlassLight tint={appState.coverTint} />
 
 <div
   class="{fullscreenPlayerOpen
     ? 'hidden'
-    : 'flex'} spox-clear h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.ecoMode
+    : 'flex'} spox-clear h-screen w-screen flex-col overflow-hidden bg-[#111214] text-[#eceef2] {appState.calm
     ? 'eco-mode'
     : ''}"
 >
@@ -1050,12 +1142,17 @@
           ? 'w-[68px] items-center'
           : ''}"
       >
-        <nav class="flex w-full shrink-0 flex-col gap-0.5">
+        <!-- In a low window the pages scroll, so that the playlists keep some room. -->
+        <nav
+          class="flex w-full flex-col gap-0.5 {appState.layout === 'compact'
+            ? 'no-scrollbar min-h-0 overflow-x-hidden overflow-y-auto'
+            : 'shrink-0'}"
+        >
           {#each [
-            { id: "home", title: "Ana Sayfa", kind: "home" as const },
-            { id: "library", title: "Kitaplığın", kind: "library" as const },
-            { id: "liked", title: "Beğenilenler", kind: "liked" as const },
-            { id: "search", title: "Keşfet & Ara", kind: "search" as const },
+            { id: "home", title: t("Ana Sayfa"), kind: "home" as const },
+            { id: "library", title: t("Kitaplığın"), kind: "library" as const },
+            { id: "liked", title: t("Beğenilenler"), kind: "liked" as const },
+            { id: "search", title: t("Keşfet & Ara"), kind: "search" as const },
           ] as item (item.id)}
             {@const active = tabsStore.activeTabId === item.id}
             <button
@@ -1078,10 +1175,10 @@
           {#if appState.layout !== "compact"}
             <div class="mt-1 grid grid-cols-4 gap-1 rounded-xl bg-white/[0.025] p-1">
               {#each [
-                { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
-                { id: "activity", title: "Etkinlik", kind: "activity" as const },
-                { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
-                { id: "settings", title: "Ayarlar", kind: "settings" as const },
+                { id: "downloads", title: t("İndirilenler"), kind: "downloads" as const },
+                { id: "activity", title: t("Etkinlik"), kind: "activity" as const },
+                { id: "podcasts", title: t("Podcastler"), kind: "podcasts" as const },
+                { id: "settings", title: t("Ayarlar"), kind: "settings" as const },
               ] as item (item.id)}
                 {@const active = tabsStore.activeTabId === item.id}
                 <button
@@ -1099,9 +1196,9 @@
             </div>
           {:else}
             {#each [
-              { id: "downloads", title: "İndirilenler", kind: "downloads" as const },
-              { id: "activity", title: "Etkinlik", kind: "activity" as const },
-              { id: "podcasts", title: "Podcastler", kind: "podcasts" as const },
+              { id: "downloads", title: t("İndirilenler"), kind: "downloads" as const },
+              { id: "activity", title: t("Etkinlik"), kind: "activity" as const },
+              { id: "podcasts", title: t("Podcastler"), kind: "podcasts" as const },
             ] as item (item.id)}
               {@const active = tabsStore.activeTabId === item.id}
               <button
@@ -1118,164 +1215,23 @@
           {/if}
         </nav>
 
+        {#if spotifyStore.isAuthenticated}
+          <!-- Made anew, so that the rows do not stretch from one width to the other. -->
+          {#key appState.layout === "compact"}
+            <SidebarPlaylists compact={appState.layout === "compact"} onCreatePlaylist={openCreatePlaylistModal} />
+          {/key}
+        {/if}
+
         {#if spotifyStore.isAuthenticated && appState.layout === "compact"}
-          <div class="my-2.5 h-px w-8 shrink-0 bg-white/[0.07]"></div>
-          <button
-            type="button"
-            onclick={openCreatePlaylistModal}
-            class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-[#878c98] transition-colors hover:bg-white/[0.09] hover:text-white"
-            title="Yeni çalma listesi oluştur"
-            aria-label="Yeni çalma listesi oluştur"
-          >
-            <Icon name="plus" size={14} />
-          </button>
-          <button
-            type="button"
-            onclick={() => (appState.linkModal = { link: "" })}
-            class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-[#878c98] transition-colors hover:bg-white/[0.09] hover:text-white"
-            title="Spotify bağlantısıyla ekle"
-            aria-label="Spotify bağlantısıyla ekle"
-          >
-            <Icon name="link" size={14} />
-          </button>
-
-          <div class="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto py-0.5">
-            {#each spotifyStore.playlists as pl (pl.id)}
-              {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
-              <button
-                type="button"
-                onclick={(e) =>
-                  tabsStore.openPlaylistTab(pl, { background: e.ctrlKey || e.metaKey })}
-                onauxclick={(e) => {
-                  if (e.button === 1) {
-                    e.preventDefault();
-                    tabsStore.openPlaylistTab(pl, { background: true });
-                  }
-                }}
-                class="relative shrink-0 rounded-xl p-0.5 transition-transform hover:scale-[1.04] {active
-                  ? 'ring-2 ring-[#38d9e8]'
-                  : 'ring-1 ring-white/[0.05] hover:ring-white/[0.15]'}"
-                title={`${pl.name} (${pl.trackCount} parça)`}
-              >
-                <PlaylistCover
-                  imageUrl={pl.imageUrl}
-                  mosaicUrls={pl.mosaicUrls}
-                  alt={pl.name}
-                  sizeClass="h-10 w-10"
-                  roundedClass="rounded-[10px]"
-                  iconSize={16}
-                />
-              </button>
-            {/each}
-          </div>
-
           <button
             type="button"
             onclick={() => appState.setLayout("classic")}
             class="mt-2 flex h-8 w-10 shrink-0 items-center justify-center rounded-xl bg-[#111214] text-[#8e939f] transition-colors hover:bg-[#22242a] hover:text-[#eceef2]"
-            title="Klasik kenar çubuğuna genişlet"
-            aria-label="Klasik kenar çubuğuna genişlet"
+            title={t("Klasik kenar çubuğuna genişlet")}
+            aria-label={t("Klasik kenar çubuğuna genişlet")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
-        {:else if spotifyStore.isAuthenticated && appState.layout !== "compact"}
-          <div class="mt-2.5 mb-1.5 flex shrink-0 items-center justify-between px-2.5 text-[11px] font-medium text-[#656a75]">
-            <span>Çalma Listeleri ({spotifyStore.playlists.length})</span>
-            <div class="flex items-center gap-0.5">
-              <button
-                type="button"
-                onclick={cyclePlaylistSort}
-                class="flex h-5 items-center justify-center rounded-md px-1 text-[10px] text-[#878c98] hover:bg-white/[0.08] hover:text-white"
-                title="Sıralamayı değiştir (Varsayılan / A-Z / Parça)"
-              >
-                {appState.playlistSort === "alpha" ? "A-Z" : appState.playlistSort === "tracks" ? "#" : "↕"}
-              </button>
-              <button
-                type="button"
-                onclick={() => (appState.linkModal = { link: "" })}
-                class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
-                title="Spotify bağlantısıyla ekle"
-                aria-label="Spotify bağlantısıyla ekle"
-              >
-                <Icon name="link" size={12} />
-              </button>
-              <button
-                type="button"
-                onclick={openCreatePlaylistModal}
-                class="flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white"
-                title="Yeni çalma listesi oluştur"
-                aria-label="Yeni çalma listesi oluştur"
-              >
-                <Icon name="plus" size={12} />
-              </button>
-            </div>
-          </div>
-
-          <div class="no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto pr-0.5">
-            {#each sidebarPlaylists as pl (pl.id)}
-              {@const active = tabsStore.activeTabId === `playlist:${pl.id}`}
-              {@const isDropTarget = dragOverPlaylistId === pl.id}
-              {@const isPinned = appState.isPlaylistPinned(pl.id)}
-              <button
-                type="button"
-                onclick={(e) =>
-                  tabsStore.openPlaylistTab(pl, { background: e.ctrlKey || e.metaKey })}
-                onauxclick={(e) => {
-                  if (e.button === 1) {
-                    e.preventDefault();
-                    tabsStore.openPlaylistTab(pl, { background: true });
-                  }
-                }}
-                oncontextmenu={(e) => {
-                  e.preventDefault();
-                  const pinnedNow = appState.togglePinPlaylist(pl.id);
-                  spotifyStore.showToast(
-                    pinnedNow ? `"${pl.name}" sabitlendi` : `"${pl.name}" sabitlemesi kaldırıldı`
-                  );
-                }}
-                ondragover={(e) => {
-                  if (e.dataTransfer?.types.includes("application/x-spox-track")) {
-                    e.preventDefault();
-                    dragOverPlaylistId = pl.id;
-                  }
-                }}
-                ondragleave={() => {
-                  if (dragOverPlaylistId === pl.id) dragOverPlaylistId = null;
-                }}
-                ondrop={(e) => void handleDropTrackOnPlaylist(e, pl.id, pl.name)}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-[12.5px] transition-colors {isDropTarget
-                  ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/55'
-                  : active
-                    ? 'bg-white/[0.08] text-[#eceef2]'
-                    : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'}"
-                title={`${pl.name} (${pl.trackCount} parça) • Sabitlemek için sağ tıkla`}
-              >
-                <PlaylistCover
-                  imageUrl={pl.imageUrl}
-                  mosaicUrls={pl.mosaicUrls}
-                  alt={pl.name}
-                  sizeClass="h-6 w-6"
-                  roundedClass="rounded-md"
-                  iconSize={11}
-                />
-                <span class="min-w-0 flex-1 truncate">{pl.name}</span>
-                {#if isPinned}
-                  <span
-                    class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38d9e8]"
-                    title="Sabitlenmiş liste"
-                  ></span>
-                {/if}
-                {#if spotifyStore.isPlaylistDownloaded(pl.id)}
-                  <span
-                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
-                    title="Çevrimdışı önbelleğe indirildi"
-                  >
-                    <Icon name="check" size={9} />
-                  </span>
-                {/if}
-              </button>
-            {/each}
-          </div>
         {/if}
 
         {#if appState.layout !== "compact"}
@@ -1302,8 +1258,8 @@
           type="button"
           onmousedown={startSidebarResize}
           class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
-          title="Kenar çubuğunu boyutlandır"
-          aria-label="Kenar çubuğunu boyutlandır"
+          title={t("Kenar çubuğunu boyutlandır")}
+          aria-label={t("Kenar çubuğunu boyutlandır")}
         ></button>
       {:else}
         <div class="w-2 shrink-0"></div>
@@ -1317,13 +1273,13 @@
       >
         {#if isOffline}
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 ring-1 ring-amber-400/20">
-            <span>Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.</span>
+            <span>{t("Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.")}</span>
             <button
               type="button"
-              onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+              onclick={() => tabsStore.openTab({ id: "downloads", title: t("İndirilenler"), kind: "downloads" })}
               class="shrink-0 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/30"
             >
-              İndirilenleri Aç
+              {t("İndirilenleri Aç")}
             </button>
           </div>
         {/if}
@@ -1335,7 +1291,7 @@
         {#if availableUpdate && !updateDismissed}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-[#22262b] px-3.5 py-2.5 text-xs text-[#eceef2] ring-1 ring-white/[0.08]">
             <span>
-              Yeni Spox sürümü hazır: <strong class="font-medium">v{availableUpdate.version}</strong>
+              {t("Yeni Spox sürümü hazır:")} <strong class="font-medium">v{availableUpdate.version}</strong>
             </span>
             <div class="flex shrink-0 items-center gap-1.5">
               <button
@@ -1344,14 +1300,14 @@
                 onclick={handleInstallUpdate}
                 class="rounded-lg bg-[#eceef2] px-3 py-1 text-[11px] font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
               >
-                {installingUpdate ? "İndiriliyor..." : "Şimdi Güncelle"}
+                {installingUpdate ? t("İndiriliyor...") : t("Şimdi Güncelle")}
               </button>
               <button
                 type="button"
                 disabled={installingUpdate}
                 onclick={() => (updateDismissed = true)}
                 class="flex h-6 w-6 items-center justify-center rounded-lg text-[#878c98] hover:bg-white/10 hover:text-white"
-                aria-label="Kapat"
+                aria-label={t("Kapat")}
               >
                 <Icon name="close" size={12} />
               </button>
@@ -1362,14 +1318,14 @@
         {#if spotifyStore.isAuthenticated && spotifyStore.authStatus?.usingCustomClientId}
           <div class="mb-4 flex items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 ring-1 ring-amber-400/20">
             <span>
-              Özel geliştirici Client ID ile giriş yapıldığı için yerel ses motoru parça çalamıyor. Varsayılan girişe geçmek için tıkla:
+              {t("Özel geliştirici Client ID ile giriş yapıldığı için yerel ses motoru parça çalamıyor. Varsayılan girişe geçmek için tıkla:")}
             </span>
             <button
               type="button"
               onclick={handleFixCustomClientIdSession}
               class="shrink-0 rounded-lg bg-[#eceef2] px-3 py-1 text-[11px] font-medium text-[#111214] hover:bg-white"
             >
-              Tek Tıkla Düzelt
+              {t("Tek Tıkla Düzelt")}
             </button>
           </div>
         {/if}
@@ -1380,16 +1336,27 @@
             <div class="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onclick={() => spotifyStore.loadAuthenticatedData(true)}
-                class="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-white hover:bg-white/15"
+                onclick={() => {
+                  if (spotifyStore.errorMessage !== spotifyStore.engineHelp) {
+                    void spotifyStore.loadAuthenticatedData(true);
+                    return;
+                  }
+                  spotifyStore.errorMessage = null;
+                  if (spotifyStore.soloist?.supported) {
+                    appState.soloistSetup = spotifyStore.soloistExpired ? "update" : "setup";
+                  } else {
+                    tabsStore.openTab({ id: "settings", title: t("Ayarlar"), kind: "settings" });
+                  }
+                }}
+                class="shrink-0 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-white hover:bg-white/15"
               >
-                Tekrar Dene
+                {spotifyStore.errorMessage === spotifyStore.engineHelp ? t("Motoru Kur") : t("Tekrar Dene")}
               </button>
               <button
                 type="button"
                 onclick={() => (spotifyStore.errorMessage = null)}
                 class="flex h-6 w-6 items-center justify-center rounded-lg text-amber-200/70 hover:bg-white/10 hover:text-white"
-                aria-label="Kapat"
+                aria-label={t("Kapat")}
               >
                 <Icon name="close" size={12} />
               </button>
@@ -1399,7 +1366,7 @@
 
         {#if spotifyStore.bootstrapping}
           <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-            Yükleniyor...
+            {t("Yükleniyor...")}
           </div>
         {:else if !spotifyStore.isAuthenticated && tabsStore.activeTab?.kind !== "settings"}
           <LoginView />
@@ -1409,11 +1376,11 @@
         {#if tabsStore.activeTab?.kind === "liked"}
           <div class="mb-5 flex items-center justify-between">
             <div>
-              <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Beğenilen Şarkılar</h1>
+              <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Beğenilen Şarkılar")}</h1>
               <p class="mt-0.5 text-xs text-[#7d828e]">
                 {spotifyStore.likedTotal > spotifyStore.likedTracks.length
-                  ? `${spotifyStore.likedTracks.length} / ${spotifyStore.likedTotal} parça`
-                  : `${spotifyStore.likedTracks.length} parça`}
+                  ? t("{0} / {1} parça", spotifyStore.likedTracks.length, spotifyStore.likedTotal)
+                  : t("{0} parça", spotifyStore.likedTracks.length)}
               </p>
             </div>
             <button
@@ -1422,7 +1389,7 @@
               class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
             >
               <Icon name="refresh" size={13} />
-              <span>Yenile</span>
+              <span>{t("Yenile")}</span>
             </button>
           </div>
           {#key "liked-main"}
@@ -1434,8 +1401,8 @@
               loadingMore={spotifyStore.likedLoadingMore}
               onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
               emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
-                ? "Beğenilen şarkılar yükleniyor..."
-                : "Beğenilen şarkı bulunamadı."}
+                ? t("Beğenilen şarkılar yükleniyor...")
+                : t("Beğenilen şarkı bulunamadı.")}
               errorText={spotifyStore.likedError}
               onRetry={() => void spotifyStore.loadLikedTracks(true)}
             />
@@ -1484,21 +1451,21 @@
                   pid
                     ? 'opacity-100'
                     : 'opacity-0'}"
-                  aria-label="Kapak fotoğrafını değiştir"
+                  aria-label={t("Kapak fotoğrafını değiştir")}
                 >
-                  {coverBusyId === pid ? "Yükleniyor..." : "Fotoğraf Seç"}
+                  {coverBusyId === pid ? t("Yükleniyor...") : t("Fotoğraf Seç")}
                 </button>
               {/if}
             </div>
 
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
-                <span>Çalma Listesi</span>
+                <span>{t("Çalma Listesi")}</span>
                 {#if plSummary?.collaborative}
-                  <span class="text-[#5eead4]">• Ortak</span>
+                  <span class="text-[#5eead4]">{t("• Ortak")}</span>
                 {/if}
                 {#if allDl}
-                  <span class="text-[#5eead4]">• İndirildi</span>
+                  <span class="text-[#5eead4]">{t("• İndirildi")}</span>
                 {/if}
               </div>
               <h1 class="mt-0.5 truncate text-3xl font-bold tracking-tight text-[#eceef2]">
@@ -1507,22 +1474,28 @@
               {#if plSummary?.description}
                 <p class="mt-1 line-clamp-1 text-xs text-[#878c98]">{plSummary.description}</p>
               {/if}
-              <p class="mt-1 text-xs text-[#8a8f9b]">
-                {formatOwnerSubtitle(tabsStore.activeTab.subtitle, plMeta?.total || plTracks.length)}{durationLabel
-                  ? ` • ${durationLabel}`
-                  : ""}
-              </p>
+              <PlaylistPeople
+                playlistId={pid}
+                ownerText={ownerLabel(tabsStore.activeTab.subtitle)}
+                details={[
+                  plMeta?.total || plTracks.length ? t("{0} parça", plMeta?.total || plTracks.length) : "",
+                  durationLabel,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")}
+                version={plTracks}
+              />
 
               <div class="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
                   class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-semibold text-[#111214] transition-colors hover:bg-white active:scale-95"
-                  title="Oynat"
-                  aria-label="Listeyi oynat"
+                  title={t("Oynat")}
+                  aria-label={t("Listeyi oynat")}
                 >
                   <Icon name="play" size={12} />
-                  <span>Oynat</span>
+                  <span>{t("Oynat")}</span>
                 </button>
 
                 <button
@@ -1538,8 +1511,8 @@
                   class="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {spotifyStore.shuffle
                     ? 'text-[#38d9e8]'
                     : 'text-[#989da8] hover:text-white'}"
-                  title={spotifyStore.shuffle ? "Karışık çalma açık" : "Karıştırarak oynat"}
-                  aria-label="Karıştırarak oynat"
+                  title={spotifyStore.shuffle ? t("Karışık çalma açık") : t("Karıştırarak oynat")}
+                  aria-label={t("Karıştırarak oynat")}
                 >
                   <Icon name="shuffle" size={17} />
                   {#if spotifyStore.shuffle}
@@ -1557,7 +1530,7 @@
                     void spotifyStore.downloadTrackList(spotifyStore.playlistTracks[pid] ?? [], {
                       id: pid,
                       uri: tabsStore.activeTab?.playlistUri ?? `spotify:playlist:${pid}`,
-                      name: plSummary?.name || tabsStore.activeTab?.title || "Çalma Listesi",
+                      name: plSummary?.name || tabsStore.activeTab?.title || t("Çalma Listesi"),
                       ownerName: plSummary?.ownerName ?? tabsStore.activeTab?.subtitle ?? "",
                       imageUrl: plCoverUrl,
                       mosaicUrls: plMosaicUrls,
@@ -1567,13 +1540,13 @@
                     ? 'text-[#5eead4]'
                     : 'text-[#989da8] hover:text-white'}"
                   title={downloadingPl
-                    ? "İndirmeyi durdur"
+                    ? t("İndirmeyi durdur")
                     : allDl
-                      ? `İndirildi (${dlCount} parça)`
+                      ? t("İndirildi ({0} parça)", dlCount)
                       : dlCount > 0
-                        ? `Eksikleri indir (${dlCount}/${plMeta?.total ?? plTracks.length} inmiş)`
-                        : "Tümünü çevrimdışı önbelleğe indir"}
-                  aria-label={downloadingPl ? "İndirmeyi durdur" : "Listeyi indir"}
+                        ? t("Eksikleri indir ({0}/{1} indirildi)", dlCount, plMeta?.total ?? plTracks.length)
+                        : t("Tümünü çevrimdışı önbelleğe indir")}
+                  aria-label={downloadingPl ? t("İndirmeyi durdur") : t("Listeyi indir")}
                 >
                   {#if downloadingPl}
                     <span class="flex h-[20px] w-[20px] items-center justify-center rounded-full border-[1.75px] border-[#5eead4]">
@@ -1596,8 +1569,8 @@
                     class="flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 {inLib
                       ? 'text-[#5eead4] hover:text-red-300'
                       : 'text-[#989da8] hover:text-white'}"
-                    title={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
-                    aria-label={inLib ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+                    title={inLib ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
+                    aria-label={inLib ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
                   >
                     <Icon name={inLib ? "check" : "plus"} size={17} />
                   </button>
@@ -1608,8 +1581,8 @@
                     type="button"
                     onclick={() => (playlistMenuOpen = !playlistMenuOpen)}
                     class="flex h-9 w-9 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-white active:scale-95"
-                    title="Diğer seçenekler"
-                    aria-label="Diğer seçenekler"
+                    title={t("Diğer seçenekler")}
+                    aria-label={t("Diğer seçenekler")}
                   >
                     <Icon name="more" size={17} />
                   </button>
@@ -1639,7 +1612,7 @@
                           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                         >
                           <Icon name="settings" size={13} />
-                          <span>Düzenle / Gizlilik</span>
+                          <span>{t("Düzenle / Gizlilik")}</span>
                         </button>
 
                         <button
@@ -1651,7 +1624,7 @@
                           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                         >
                           <Icon name="image" size={13} />
-                          <span>Kapak Fotoğrafı Seç</span>
+                          <span>{t("Kapak Fotoğrafı Seç")}</span>
                         </button>
 
                         <button
@@ -1663,13 +1636,13 @@
                             }
                             await spotifyStore.copyShareLink(
                               `https://open.spotify.com/playlist/${pid}`,
-                              "Katkı davet"
+                              t("Katkı davet")
                             );
                           }}
                           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                         >
                           <Icon name="users" size={13} />
-                          <span>Katkıya Davet Et</span>
+                          <span>{t("Katkıya Davet Et")}</span>
                         </button>
 
                         {#if plSummary?.collaborative}
@@ -1682,7 +1655,7 @@
                             class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-amber-300 hover:bg-white/[0.07]"
                           >
                             <Icon name="close" size={13} />
-                            <span>Ortak Listeyi Kapat</span>
+                            <span>{t("Ortak Listeyi Kapat")}</span>
                           </button>
                         {/if}
                       {/if}
@@ -1693,13 +1666,13 @@
                           playlistMenuOpen = false;
                           const pinnedNow = appState.togglePinPlaylist(pid);
                           spotifyStore.showToast(
-                            pinnedNow ? "Liste üstte sabitlendi" : "Sabitleme kaldırıldı"
+                            pinnedNow ? t("Liste üstte sabitlendi") : t("Sabitleme kaldırıldı")
                           );
                         }}
                         class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                       >
-                        <Icon name="check" size={13} class={appState.isPlaylistPinned(pid) ? "text-[#5eead4]" : ""} />
-                        <span>{appState.isPlaylistPinned(pid) ? "Sabitlemeyi Kaldır" : "Listeyi Sabitle"}</span>
+                        <Icon name="pin" size={13} class={appState.isPlaylistPinned(pid) ? "text-[#5eead4]" : ""} />
+                        <span>{appState.isPlaylistPinned(pid) ? t("Sabitlemeyi Kaldır") : t("Listeyi Sabitle")}</span>
                       </button>
 
                       <button
@@ -1708,13 +1681,13 @@
                           playlistMenuOpen = false;
                           void spotifyStore.copyShareLink(
                             `https://open.spotify.com/playlist/${pid}`,
-                            "Çalma listesi"
+                            t("Çalma listesi")
                           );
                         }}
                         class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                       >
                         <Icon name="link" size={13} />
-                        <span>Bağlantıyı Paylaş</span>
+                        <span>{t("Bağlantıyı Paylaş")}</span>
                       </button>
 
                       <button
@@ -1726,8 +1699,27 @@
                         class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
                       >
                         <Icon name="refresh" size={13} />
-                        <span>Listeyi Yenile</span>
+                        <span>{t("Listeyi Yenile")}</span>
                       </button>
+
+                      {#each CARE_PAGES.slice(0, canEditPl ? 2 : 1) as page (page)}
+                        <button
+                          type="button"
+                          onclick={() => {
+                            playlistMenuOpen = false;
+                            appState.playlistCare = {
+                              id: pid,
+                              name: plSummary?.name || tabsStore.activeTab?.title || "",
+                              canEdit: canEditPl,
+                              page,
+                            };
+                          }}
+                          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] hover:bg-white/[0.07] hover:text-white"
+                        >
+                          <Icon name={page === "copies" ? "copy" : "leaf"} size={13} />
+                          <span>{page === "copies" ? t("Yedekle ve Dışa Aktar") : t("Listeyi Temizle")}</span>
+                        </button>
+                      {/each}
 
                       <div class="my-1 h-px bg-white/[0.06]"></div>
 
@@ -1748,11 +1740,11 @@
                         <span>
                           {spotifyStore.playlists.some((p) => p.id === pid)
                             ? confirmRemovePlaylistId === pid
-                              ? "Silmeyi Onayla"
+                              ? t("Silmeyi Onayla")
                               : isOwnedPlaylist(plSummary?.ownerName)
-                                ? "Listeyi Sil"
-                                : "Kitaplıktan Kaldır"
-                            : "Kitaplığa Ekle"}
+                                ? t("Listeyi Sil")
+                                : t("Kitaplıktan Kaldır")
+                            : t("Kitaplığa Ekle")}
                         </span>
                       </button>
                     </div>
@@ -1765,14 +1757,14 @@
             <TrackList
               tracks={plTracks}
               contextUri={tabsStore.activeTab.playlistUri}
-              playlistId={canEditPl ? pid : undefined}
+              playlistId={canEditPl || plSummary?.collaborative ? pid : undefined}
               showFilter={true}
               hasMore={Boolean(plMeta?.hasMore)}
               loadingMore={Boolean(plMeta?.loadingMore)}
               onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(pid)}
               emptyText={plMeta?.loadingMore || !plLoaded
-                ? "Parçalar yükleniyor..."
-                : "Bu çalma listesinde henüz parça yok."}
+                ? t("Parçalar yükleniyor...")
+                : t("Bu çalma listesinde henüz parça yok.")}
               errorText={spotifyStore.playlistErrors[pid]}
               onRetry={() => void spotifyStore.loadPlaylistTracks(pid, true)}
             />
@@ -1797,6 +1789,10 @@
           {/key}
         {:else if tabsStore.activeTab?.kind === "downloads"}
           <DownloadsView />
+        {:else if tabsStore.activeTab?.kind === "smart"}
+          <SmartListsView />
+        {:else if tabsStore.activeTab?.kind === "recap"}
+          <RecapView />
         {:else if tabsStore.activeTab?.kind === "library"}
           <LibraryView onCreatePlaylist={openCreatePlaylistModal} />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
@@ -1833,8 +1829,8 @@
           type="button"
           onmousedown={startSplitResize}
           class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
-          title="Yan paneli boyutlandır"
-          aria-label="Yan paneli boyutlandır"
+          title={t("Yan paneli boyutlandır")}
+          aria-label={t("Yan paneli boyutlandır")}
         ></button>
         <section
           style="width: {appState.splitWidth}px;"
@@ -1844,10 +1840,10 @@
             {#if split.kind === "now-playing" || split.kind === "lyrics"}
               <div class="flex min-w-0 items-center gap-3">
                 {#each [
-                  { id: "info", label: "Bilgi", title: "Parça Bilgisi" },
-                  { id: "queue", label: "Sıra", title: "Çalma Sırası" },
-                  { id: "recent", label: "Geçmiş", title: "Son Çalınanlar" },
-                  { id: "friends", label: "Arkadaşlar", title: "Arkadaş Etkinliği" },
+                  { id: "info", label: t("Bilgi"), title: t("Parça Bilgisi") },
+                  { id: "queue", label: t("Sıra"), title: t("Çalma Sırası") },
+                  { id: "recent", label: t("Geçmiş"), title: t("Son Çalınanlar") },
+                  { id: "friends", label: t("Arkadaşlar"), title: t("Arkadaş Etkinliği") },
                 ] as tab (tab.id)}
                   {@const active = appState.rightPaneMode === tab.id}
                   <button
@@ -1861,6 +1857,14 @@
                       : 'font-medium text-[#7a7f8b] hover:text-[#c7cbd4]'}"
                   >
                     <span class="truncate">{tab.label}</span>
+                    {#if tab.id === "queue" && songRequestsStore.list.length > 0}
+                      <span
+                        class="ml-1 rounded-full bg-violet-500/25 px-1.5 text-[10px] leading-4 font-semibold text-violet-200"
+                        title={t("Şarkı istekleri")}
+                      >
+                        {songRequestsStore.list.length}
+                      </span>
+                    {/if}
                     {#if active}
                       <span class="absolute right-0 -bottom-[9px] left-0 h-[2px] rounded-full bg-[#38d9e8]"></span>
                     {/if}
@@ -1874,7 +1878,7 @@
               type="button"
               onclick={() => tabsStore.toggleSplit()}
               class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7a7f8b] hover:bg-white/[0.07] hover:text-white"
-              aria-label="Bölünmüş paneli kapat"
+              aria-label={t("Bölünmüş paneli kapat")}
             >
               <Icon name="close" size={13} />
             </button>
@@ -1891,12 +1895,12 @@
                   <div class="flex min-h-0 flex-1 flex-col">
                     <div class="mb-2 flex items-center justify-between">
                       <span class="text-[11px] font-medium text-[#727783]">
-                        Son Çalınanlar ({spotifyStore.recentTracks.length})
+                        {t("Son Çalınanlar ({0})", spotifyStore.recentTracks.length)}
                       </span>
                     </div>
                     {#if spotifyStore.recentTracks.length === 0}
                       <div class="flex flex-1 items-center justify-center text-center text-xs text-[#727783]">
-                        Henüz çalınan parça kaydı yok.
+                        {t("Henüz çalınan parça kaydı yok.")}
                       </div>
                     {:else}
                       <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto">
@@ -1951,8 +1955,8 @@
                 loadingMore={spotifyStore.likedLoadingMore}
                 onLoadMore={() => void spotifyStore.loadMoreLikedTracks()}
                 emptyText={spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded
-                  ? "Beğenilen şarkılar yükleniyor..."
-                  : "Beğenilen şarkı yok."}
+                  ? t("Beğenilen şarkılar yükleniyor...")
+                  : t("Beğenilen şarkı yok.")}
                 errorText={spotifyStore.likedError}
                 onRetry={() => void spotifyStore.loadLikedTracks(true)}
               />
@@ -1966,14 +1970,16 @@
               <TrackList
                 tracks={spotifyStore.playlistTracks[spid] ?? []}
                 contextUri={split.playlistUri}
-                playlistId={isOwnedPlaylist(spSummary?.ownerName ?? split.subtitle) ? spid : undefined}
+                playlistId={isOwnedPlaylist(spSummary?.ownerName ?? split.subtitle) || spSummary?.collaborative
+                  ? spid
+                  : undefined}
                 compactMode={true}
                 hasMore={Boolean(spMeta?.hasMore)}
                 loadingMore={Boolean(spMeta?.loadingMore)}
                 onLoadMore={() => void spotifyStore.loadMorePlaylistTracks(spid)}
                 emptyText={spMeta?.loadingMore || !spLoaded
-                  ? "Parçalar yükleniyor..."
-                  : "Bu çalma listesinde parça yok."}
+                  ? t("Parçalar yükleniyor...")
+                  : t("Bu çalma listesinde parça yok.")}
                 errorText={spotifyStore.playlistErrors[spid]}
                 onRetry={() => void spotifyStore.loadPlaylistTracks(spid, true)}
               />
@@ -1993,6 +1999,23 @@
 
 <CommandPalette />
 <LinkModal />
+<ReleaseNotes version={health?.version ?? null} />
+{#if appState.playlistCare}
+  {@const care = appState.playlistCare}
+  {#key care}
+    <PlaylistCare
+      playlistId={care.id}
+      name={care.name}
+      canEdit={care.canEdit}
+      gone={care.gone}
+      page={care.page}
+      onClose={() => (appState.playlistCare = null)}
+    />
+  {/key}
+{/if}
+{#if appState.soloistSetup}
+  <SoloistSetup update={appState.soloistSetup === "update"} onClose={() => (appState.soloistSetup = null)} />
+{/if}
 
 <input
   bind:this={coverInputEl}
@@ -2071,9 +2094,9 @@
       onkeydown={(e) => e.key === "Escape" && (sleepPanelOpen = false)}
     >
       <div class="px-2.5 py-1.5 text-[11px] font-medium text-[#7c818d]">
-        Uyku Zamanlayıcısı
+        {t("Uyku Zamanlayıcısı")}
       </div>
-      {#each [15, 30, 45, 60] as mins (mins)}
+      {#each [5, 15, 30, 45, 60] as mins (mins)}
         <button
           type="button"
           onclick={() => {
@@ -2082,10 +2105,20 @@
           }}
           class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.07] hover:text-white"
         >
-          <span>{mins} dakika</span>
+          <span>{t("{0} dakika", mins)}</span>
         </button>
       {/each}
-      {#if spotifyStore.sleepTimerEndsAt}
+      <button
+        type="button"
+        onclick={() => {
+          void spotifyStore.setSleepAfterSong();
+          sleepPanelOpen = false;
+        }}
+        class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.07] hover:text-white"
+      >
+        {t("Bu şarkı bitince")}
+      </button>
+      {#if spotifyStore.sleepTimerEndsAt || spotifyStore.sleepsAfterSong}
         <div class="my-1 h-px bg-white/[0.06]"></div>
         <button
           type="button"
@@ -2095,7 +2128,7 @@
           }}
           class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15"
         >
-          Zamanlayıcıyı Kapat
+          {t("Zamanlayıcıyı Kapat")}
         </button>
       {/if}
     </div>
@@ -2118,13 +2151,13 @@
       onkeydown={(e) => e.key === "Escape" && (devicesPanelOpen = false)}
     >
       <div class="flex items-center justify-between px-2.5 py-1.5">
-        <span class="text-[11px] font-medium text-[#7c818d]">Çalma Cihazı</span>
+        <span class="text-[11px] font-medium text-[#7c818d]">{t("Çalma Cihazı")}</span>
         <button
           type="button"
           onclick={() => void spotifyStore.refreshDevices()}
           class="text-[10.5px] text-[#8e939f] transition-colors hover:text-white"
         >
-          Yenile
+          {t("Yenile")}
         </button>
       </div>
 
@@ -2141,7 +2174,7 @@
           <div>
             <div>Spox</div>
             <div class="text-[10.5px] text-[#7c818d]">
-              {spotifyStore.localEngine?.running ? "Bu bilgisayar • Yerel motor" : "Yerel motoru başlat"}
+              {spotifyStore.localEngine?.running ? t("Bu bilgisayar • Yerel motor") : t("Yerel motoru başlat")}
             </div>
           </div>
         </div>
@@ -2227,7 +2260,7 @@
           <span class="flex items-center gap-2.5">
             <Icon name={mDownloaded ? "check" : "download"} size={13} />
             <span>
-              {mDownloading ? "İndiriliyor..." : mDownloaded ? "İndirildi (Çevrimdışı)" : "İndir (Önbelleğe Al)"}
+              {mDownloading ? t("İndiriliyor...") : mDownloaded ? t("İndirildi (Çevrimdışı)") : t("İndir (Önbelleğe Al)")}
             </span>
           </span>
         </button>
@@ -2239,7 +2272,7 @@
         >
           <span class="flex items-center gap-2.5">
             <Icon name="plus" size={13} />
-            <span>Listeye Ekle</span>
+            <span>{t("Listeye Ekle")}</span>
           </span>
           <Icon name={trackMenuShowPlaylists ? "chevron-down" : "chevron-right"} size={12} class="text-[#7c818d]" />
         </button>
@@ -2249,7 +2282,7 @@
             <input
               type="text"
               bind:value={trackMenuPlaylistQuery}
-              placeholder="Liste ara..."
+              placeholder={t("Liste ara...")}
               class="mb-1.5 w-full rounded-lg bg-[#111214] px-2 py-1 text-[11px] text-[#eceef2] placeholder-[#656a75] outline-none ring-1 ring-white/[0.06] focus:ring-[#38d9e8]/45"
             />
             <div class="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
@@ -2257,7 +2290,7 @@
                 <button
                   type="button"
                   onclick={() => {
-                    void spotifyStore.addToPlaylist(pl.id, pl.name, mTrack);
+                    void spotifyStore.addToPlaylist(pl.id, pl.name, [mTrack]);
                     trackMenuOpen = false;
                     trackMenuShowPlaylists = false;
                     trackMenuPlaylistQuery = "";
@@ -2265,21 +2298,21 @@
                   class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-[#c5c9d2] hover:bg-white/[0.07] hover:text-white"
                 >
                   <span class="min-w-0 flex-1 truncate">{pl.name}</span>
-                {#if spotifyStore.isPlaylistDownloaded(pl.id)}
+                {#if spotifyStore.isPlaylistFullyDownloaded(pl.id)}
                   <span
                     class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
-                    title="Çevrimdışı önbelleğe indirildi"
+                    title={t("Tamamı indirildi")}
                   >
                     <Icon name="check" size={9} />
                   </span>
                 {/if}
                   {#if pl.collaborative}
-                    <span class="shrink-0 text-[9.5px] text-[#5eead4]">Ortak</span>
+                    <span class="shrink-0 text-[9.5px] text-[#5eead4]">{t("Ortak")}</span>
                   {/if}
                 </button>
               {/each}
               {#if mWritablePlaylists.length === 0}
-                <div class="px-2 py-2 text-center text-[11px] text-[#727783]">Liste bulunamadı</div>
+                <div class="px-2 py-2 text-center text-[11px] text-[#727783]">{t("Liste bulunamadı")}</div>
               {/if}
             </div>
             <button
@@ -2293,7 +2326,7 @@
               class="mt-1 flex w-full items-center gap-2 border-t border-white/[0.06] px-2 pt-1.5 pb-0.5 text-left text-[11.5px] font-medium text-[#5eead4] hover:text-white"
             >
               <Icon name="plus" size={11} />
-              <span>Yeni Liste Oluştur</span>
+              <span>{t("Yeni Liste Oluştur")}</span>
             </button>
           </div>
         {/if}
@@ -2301,27 +2334,27 @@
         <button
           type="button"
           onclick={() => {
-            void spotifyStore.copyShareLink(`https://open.spotify.com/track/${mTrack.id}`, "Parça");
+            void spotifyStore.copyShareLink(`https://open.spotify.com/track/${mTrack.id}`, t("Parça"));
             trackMenuOpen = false;
             trackMenuShowPlaylists = false;
           }}
           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
         >
           <Icon name="link" size={13} />
-          <span>Bağlantıyı Kopyala</span>
+          <span>{t("Bağlantıyı Kopyala")}</span>
         </button>
 
         <button
           type="button"
           onclick={() => {
-            void spotifyStore.enqueueTrack(mTrack);
+            void spotifyStore.enqueueTracks([mTrack]);
             trackMenuOpen = false;
             trackMenuShowPlaylists = false;
           }}
           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
         >
           <Icon name="queue" size={13} />
-          <span>Sıraya Ekle</span>
+          <span>{t("Sıraya Ekle")}</span>
         </button>
 
         <button
@@ -2334,7 +2367,7 @@
           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]"
         >
           <Icon name="podcast" size={13} />
-          <span>Şarkı Radyosuna Git</span>
+          <span>{t("Şarkı Radyosuna Git")}</span>
         </button>
 
         <div class="my-1 h-px bg-white/[0.06]"></div>
@@ -2349,7 +2382,7 @@
           class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#b7bcc6] transition-colors hover:bg-white/[0.07] hover:text-white"
         >
           <Icon name="lyrics" size={13} />
-          <span>Şarkı Sözleri</span>
+          <span>{t("Şarkı Sözleri")}</span>
         </button>
 
         {#if mTrack.albumUri}
@@ -2365,7 +2398,7 @@
             class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#b7bcc6] transition-colors hover:bg-white/[0.07] hover:text-white"
           >
             <Icon name="disc" size={13} />
-            <span>Albüme Git</span>
+            <span>{t("Albüme Git")}</span>
           </button>
         {/if}
       </div>
@@ -2387,7 +2420,7 @@
             tabsStore.openNowPlayingSplit();
           }}
           class="shrink-0 overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(0,0,0,0.4)] ring-1 ring-white/[0.08] transition-transform duration-150 hover:scale-[1.04]"
-          title="Parça ve albüm bilgisini aç"
+          title={t("Parça ve albüm bilgisini aç")}
         >
           <img
             src={cachedCoverUrl(currentTrack.albumImageUrl, 44)}
@@ -2414,13 +2447,13 @@
               trackMenuShowPlaylists = false;
             }}
             class="group flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#eceef2] transition-colors hover:text-[#5eead4]"
-            title="Parça seçenekleri: İndir, Listeye Ekle, Kopyala..."
+            title={t("Parça seçenekleri: İndir, Listeye Ekle, Kopyala...")}
           >
             <span class="truncate">{currentTrack.name}</span>
             <Icon name="more" size={12} class="shrink-0 text-[#6d727e] opacity-60 transition-opacity group-hover:opacity-100" />
           </button>
         {:else}
-          <div class="truncate text-[13px] font-medium text-[#eceef2]">Çalan parça yok</div>
+          <div class="truncate text-[13px] font-medium text-[#eceef2]">{t("Çalan parça yok")}</div>
         {/if}
         <div class="truncate text-[11.5px] text-[#7e838f]">
           {#if currentTrack}
@@ -2429,7 +2462,7 @@
                 type="button"
                 onclick={() => {
                   const uri = currentTrack.artistUris?.[0];
-                  if (uri) tabsStore.openArtistTab({ uri, name: currentTrack.artists[0] ?? "Sanatçı" });
+                  if (uri) tabsStore.openArtistTab({ uri, name: currentTrack.artists[0] ?? t("Sanatçı") });
                 }}
                 class="hover:text-[#eceef2] hover:underline"
               >
@@ -2439,7 +2472,7 @@
               {currentTrack.artists.join(", ")}
             {/if}
           {:else}
-            Dinlemek için bir parça seç
+            {t("Dinlemek için bir parça seç")}
           {/if}
         </div>
       </div>
@@ -2452,8 +2485,8 @@
           class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-150 hover:bg-white/[0.06] active:scale-90 {likedCurrent
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-[#eceef2]'}"
-          title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
-          aria-label="Çalan parçayı beğen"
+          title={likedCurrent ? t("Beğenilenlerden çıkar") : t("Beğen")}
+          aria-label={t("Çalan parçayı beğen")}
         >
           <Icon name={likedCurrent ? "heart-filled" : "heart"} size={14} />
         </button>
@@ -2469,8 +2502,8 @@
           class="relative flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 hover:bg-white/[0.07] active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent {spotifyStore.shuffle
             ? 'text-[#38d9e8]'
             : 'text-[#848996] hover:text-[#eceef2]'}"
-          title={`Karıştır (${MOD_KEY}+S)`}
-          aria-label="Karıştır"
+          title={withKeys(t("Karıştır"), "shuffle")}
+          aria-label={t("Karıştır")}
         >
           <Icon name="shuffle" size={14} />
           {#if spotifyStore.shuffle}
@@ -2485,7 +2518,7 @@
             onclick={() =>
               void spotifyStore.seekTo(Math.max(0, (spotifyStore.playback?.progressMs ?? 0) - 15000))}
             class="flex h-7 items-center justify-center rounded-lg px-1.5 text-[10.5px] font-medium text-[#989da8] transition-colors hover:bg-white/[0.07] hover:text-white"
-            title="15 saniye geri sar"
+            title={t("15 saniye geri sar")}
           >
             -15s
           </button>
@@ -2496,8 +2529,8 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
-          title={`Önceki parça (${MOD_KEY}+Sol)`}
-          aria-label="Önceki parça"
+          title={withKeys(t("Önceki parça"), "previous")}
+          aria-label={t("Önceki parça")}
         >
           <Icon name="prev" size={15} />
         </button>
@@ -2507,8 +2540,8 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.togglePlayPause()}
           class="flex h-9 w-9 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] shadow-[0_4px_16px_rgba(255,255,255,0.16)] transition-all duration-150 hover:scale-[1.07] hover:bg-white active:scale-95 disabled:opacity-40 disabled:shadow-none disabled:hover:scale-100"
-          title="Oynat / Duraklat (Boşluk)"
-          aria-label="Oynat / Duraklat"
+          title={withKeys(t("Oynat / Duraklat"), "playPause")}
+          aria-label={t("Oynat / Duraklat")}
         >
           <Icon name={playing ? "pause" : "play"} size={15} />
         </button>
@@ -2518,8 +2551,8 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b5bac6] transition-all duration-150 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-35 disabled:hover:bg-transparent"
-          title={`Sonraki parça (${MOD_KEY}+Sağ)`}
-          aria-label="Sonraki parça"
+          title={withKeys(t("Sonraki parça"), "next")}
+          aria-label={t("Sonraki parça")}
         >
           <Icon name="next" size={15} />
         </button>
@@ -2536,7 +2569,7 @@
                 )
               )}
             class="flex h-7 items-center justify-center rounded-lg px-1.5 text-[10.5px] font-medium text-[#989da8] transition-colors hover:bg-white/[0.07] hover:text-white"
-            title="15 saniye ileri sar"
+            title={t("15 saniye ileri sar")}
           >
             +15s
           </button>
@@ -2551,11 +2584,11 @@
             ? 'text-[#38d9e8]'
             : 'text-[#848996] hover:text-[#eceef2]'}"
           title={spotifyStore.repeatMode === "track"
-            ? "Tek parça tekrarı"
+            ? t("Tek parça tekrarı")
             : spotifyStore.repeatMode === "context"
-              ? "Liste tekrarı"
-              : `Tekrarla (${MOD_KEY}+Shift+R)`}
-          aria-label="Tekrarla"
+              ? t("Liste tekrarı")
+              : withKeys(t("Tekrarla"), "repeat")}
+          aria-label={t("Tekrarla")}
         >
           <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={14} />
           {#if spotifyStore.repeatMode !== "off"}
@@ -2593,7 +2626,7 @@
               isSeeking = false;
             }}
             class="spox-slider flex-1"
-            aria-label="Parça konumu"
+            aria-label={t("Parça konumu")}
           />
           <span class="w-9 shrink-0 text-[10.5px] tabular-nums text-[#7c818d]">
             {formatTime(currentTrack.durationMs)}
@@ -2616,15 +2649,17 @@
         <button
           type="button"
           onclick={() => (sleepPanelOpen = !sleepPanelOpen)}
-          class="hidden h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors lg:flex {spotifyStore.sleepTimerEndsAt
+          class="hidden h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors lg:flex {spotifyStore.sleepTimerEndsAt || spotifyStore.sleepsAfterSong
             ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
-          title="Uyku Zamanlayıcısı"
-          aria-label="Uyku Zamanlayıcısı"
+          title={t("Uyku Zamanlayıcısı")}
+          aria-label={t("Uyku Zamanlayıcısı")}
         >
           <Icon name="activity" size={13} />
           {#if spotifyStore.sleepTimerEndsAt}
-            <span class="tabular-nums">{spotifyStore.sleepTimerRemainingMin}dk</span>
+            <span class="tabular-nums">{t("{0}dk", spotifyStore.sleepTimerRemainingMin)}</span>
+          {:else if spotifyStore.sleepsAfterSong}
+            <span>{t("Şarkı sonu")}</span>
           {/if}
         </button>
 
@@ -2634,8 +2669,8 @@
           class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {lyricsOpen
             ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
-          title="Şarkı Sözleri (Büyük Ekran)"
-          aria-label="Şarkı Sözleri"
+          title={t("Şarkı Sözleri (Büyük Ekran)")}
+          aria-label={t("Şarkı Sözleri")}
         >
           <Icon name="lyrics" size={14} />
         </button>
@@ -2653,8 +2688,8 @@
           class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'queue'
             ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
-          title="Çalma Sırası"
-          aria-label="Çalma Sırası"
+          title={t("Çalma Sırası")}
+          aria-label={t("Çalma Sırası")}
         >
           <Icon name="queue" size={14} />
         </button>
@@ -2672,8 +2707,8 @@
           class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors lg:flex {splitIsNowPlaying && appState.rightPaneMode === 'info'
             ? 'bg-white/[0.1] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
-          title="Parça ve Albüm Bilgisi"
-          aria-label="Parça ve Albüm Bilgisi"
+          title={t("Parça ve Albüm Bilgisi")}
+          aria-label={t("Parça ve Albüm Bilgisi")}
         >
           <Icon name="info" size={14} />
         </button>
@@ -2686,11 +2721,11 @@
           class="flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12px] transition-colors {devicesPanelOpen
             ? 'bg-white/[0.09] text-[#eceef2]'
             : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#d5d8e0]'}"
-          title="Çalma Cihazı"
+          title={t("Çalma Cihazı")}
         >
           <Icon name="device" size={14} />
           <span class="hidden max-w-24 truncate xl:inline">
-            {activeDevice?.name ?? (spotifyStore.localEngine?.running ? "Spox" : "Cihazlar")}
+            {activeDevice?.name ?? (spotifyStore.localEngine?.running ? "Spox" : t("Cihazlar"))}
           </span>
         </button>
 
@@ -2705,8 +2740,8 @@
             type="button"
             onclick={() => spotifyStore.toggleMute()}
             class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] hover:bg-white/[0.05] hover:text-[#eceef2]"
-            title={spotifyStore.muted ? "Sesi aç" : "Sessize al"}
-            aria-label="Sessize al"
+            title={spotifyStore.muted ? t("Sesi aç") : t("Sessize al")}
+            aria-label={t("Sessize al")}
           >
             <Icon name={spotifyStore.muted ? "volume-mute" : "volume"} size={14} />
           </button>
@@ -2735,7 +2770,7 @@
               isDraggingVolume = false;
             }}
             class="spox-slider w-12 lg:w-16 xl:w-24"
-            aria-label="Ses seviyesi"
+            aria-label={t("Ses seviyesi")}
           />
         </div>
       {/if}
@@ -2744,22 +2779,18 @@
         type="button"
         onclick={() => (fullscreenPlayerOpen = true)}
         class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
-        title={`Tam Ekran Oynatıcı (${FULLSCREEN_KEY})`}
-        aria-label="Tam Ekran Oynatıcı"
+        title={withKeys(t("Tam Ekran Oynatıcı"), "fullscreen")}
+        aria-label={t("Tam Ekran Oynatıcı")}
       >
         <Icon name="maximize" size={14} />
       </button>
 
       <button
         type="button"
-        onclick={() => {
-          void toggleMiniPlayer().catch((err) => {
-            spotifyStore.showToast(`Mini oynatıcı açılamadı: ${String(err)}`);
-          });
-        }}
+        onclick={switchMiniPlayer}
         class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
-        title="Mini Oynatıcı (Her zaman üstte)"
-        aria-label="Mini Oynatıcı"
+        title={withKeys(t("Mini Oynatıcı, her zaman üstte"), "mini")}
+        aria-label={t("Mini Oynatıcı")}
       >
         <Icon name="mini" size={14} />
       </button>
@@ -2768,8 +2799,8 @@
         type="button"
         onclick={() => appState.togglePlayerPosition()}
         class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.05] hover:text-[#d5d8e0]"
-        title="Oynatıcı çubuğunu üste/alta taşı"
-        aria-label="Oynatıcı çubuğu konumu"
+        title={t("Oynatıcı çubuğunu üste/alta taşı")}
+        aria-label={t("Oynatıcı çubuğu konumu")}
       >
         <Icon name="swap" size={14} />
       </button>

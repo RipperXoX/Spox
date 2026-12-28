@@ -3,6 +3,8 @@ pub mod auth;
 pub mod cache;
 pub mod commands;
 pub mod extras;
+pub mod i18n;
+pub mod lists;
 pub mod soloist;
 pub mod spotify;
 pub mod system;
@@ -11,12 +13,19 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use commands::AppState;
 use std::sync::Arc;
 use system::shortcuts::{
-    apply_global_shortcuts_best_effort, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
+    apply_global_shortcuts, GlobalShortcutsConfig, SETTING_GLOBAL_SHORTCUTS,
 };
 use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Some(code) = system::cli::run_from_terminal() {
+        std::process::exit(code);
+    }
+    let context = tauri::generate_context!();
+    // Before the first window, which would show up in the taskbar as another app otherwise.
+    #[cfg(target_os = "windows")]
+    system::set_windows_app_id(&context.config().identifier);
     audio::init_librespot_error_logger();
     let app_state = AppState::initialize().expect("Spox çekirdek durumu başlatılamadı");
 
@@ -156,6 +165,8 @@ pub fn run() {
                             .status(200)
                             .header("Content-Type", mime)
                             .header("Cache-Control", "public, max-age=86400")
+                            // The summary draws covers into a picture, which has to stay readable.
+                            .header("Access-Control-Allow-Origin", "*")
                             .body(bytes)
                             .unwrap();
                         responder.respond(resp);
@@ -179,12 +190,17 @@ pub fn run() {
             system::follow_playback_in_tray(handle);
 
             let state = app.state::<AppState>();
+            tauri::async_runtime::spawn(system::cli::listen(handle.clone()));
+            tauri::async_runtime::spawn(system::cli::play_first_link(handle.clone()));
+            tauri::async_runtime::spawn(lists::backup::keep_backups(handle.clone()));
+            tauri::async_runtime::spawn(lists::smart::keep_written(handle.clone()));
             tauri::async_runtime::spawn(audio::reconnect::supervise(
                 Arc::clone(&state.audio),
                 Arc::clone(&state.auth),
                 handle.clone(),
             ));
             tauri::async_runtime::spawn(Arc::clone(&state.audio).retry_missing_keys());
+            tauri::async_runtime::spawn(Arc::clone(&state.audio).go_on_after_radios());
             tauri::async_runtime::spawn(Arc::clone(&state.audio).protect_existing_downloads(handle.clone()));
             if let Some(main_win) = app.get_webview_window("main") {
                 state.system.attach_media_controls(
@@ -201,12 +217,16 @@ pub fn run() {
                 .flatten()
                 .and_then(|raw| serde_json::from_str::<GlobalShortcutsConfig>(&raw).ok())
                 .unwrap_or_default();
-            apply_global_shortcuts_best_effort(handle, &shortcuts_cfg);
+            apply_global_shortcuts(handle, &shortcuts_cfg);
 
             // Auto-start OBS local Browser Source server if user enabled it previously.
             if state.obs.status().enabled {
-                let _ = state.obs.start(Arc::clone(&state.audio));
+                let _ = state.obs.start(state.lyrics());
             }
+            state.twitch.start(handle);
+            tauri::async_runtime::spawn(extras::lastfm::keep_sending(handle.clone()));
+            tauri::async_runtime::spawn(extras::kick::keep_looking(handle.clone()));
+            tauri::async_runtime::spawn(system::game::watch(handle.clone()));
 
             Ok(())
         })
@@ -251,6 +271,11 @@ pub fn run() {
             commands::logout_spotify,
             commands::get_current_user,
             commands::get_user_playlists,
+            commands::get_playlist_folders,
+            commands::save_folder_to_spotify,
+            commands::remove_folder_from_spotify,
+            commands::get_people_news,
+            commands::get_playlist_people,
             commands::get_liked_track_ids,
             commands::get_liked_tracks,
             commands::get_playlist_tracks,
@@ -271,6 +296,8 @@ pub fn run() {
             commands::download_soloist,
             commands::save_soloist_key,
             commands::start_soloist,
+            commands::get_soloist_settings,
+            commands::set_soloist_settings,
             commands::stop_soloist,
             commands::soloist_command,
             commands::remove_soloist,
@@ -286,6 +313,22 @@ pub fn run() {
             commands::get_obs_overlay_status,
             commands::set_obs_overlay_enabled,
             commands::set_obs_widget_options,
+            i18n::set_language,
+            extras::twitch::get_twitch,
+            extras::lastfm::get_lastfm,
+            extras::lastfm::connect_lastfm,
+            extras::lastfm::cancel_lastfm,
+            extras::lastfm::disconnect_lastfm,
+            extras::twitch::set_twitch,
+            extras::requests::get_song_requests,
+            extras::requests::close_song_requests,
+            extras::kick::get_kick,
+            extras::kick::connect_kick,
+            extras::kick::cancel_kick,
+            extras::kick::set_kick,
+            extras::kick::disconnect_kick,
+            system::game::get_game_mode,
+            system::game::set_game_mode,
             commands::get_saved_shows,
             commands::get_show_episodes,
             commands::get_artist_detail,
@@ -293,25 +336,45 @@ pub fn run() {
             commands::get_queue,
             commands::set_sleep_timer,
             commands::get_sleep_timer,
+            commands::sleep_after_song,
             commands::set_show_followed,
             commands::set_shuffle,
             commands::set_repeat,
             commands::add_to_queue,
             commands::move_queue_track,
             commands::remove_queue_track,
+            commands::jump_in_queue,
             commands::clear_queue,
-            commands::save_track,
-            commands::remove_saved_track,
-            commands::add_track_to_playlist,
-            commands::remove_track_from_playlist,
+            commands::set_tracks_liked,
+            commands::add_tracks_to_playlist,
+            commands::remove_tracks_from_playlist,
+            commands::put_back_playlist_tracks,
             commands::create_playlist,
+            lists::cleanup::find_playlist_clutter,
+            lists::backup::get_playlist_snapshots,
+            lists::backup::get_backed_up_playlists,
+            lists::backup::get_playlist_backups_enabled,
+            lists::backup::set_playlist_backups_enabled,
+            lists::backup::restore_playlist_snapshot,
+            lists::backup::restore_playlist_file,
+            lists::backup::export_playlist,
+            lists::backup::show_downloaded_file,
+            lists::smart::get_smart_lists,
+            lists::smart::get_smart_list_tracks,
+            lists::smart::save_smart_list,
+            lists::smart::delete_smart_list,
+            lists::smart::link_smart_list,
+            lists::smart::unlink_smart_list,
             commands::update_playlist_details,
             commands::upload_playlist_cover,
             commands::remove_playlist_cover,
+            commands::set_profile_photo,
+            commands::remove_profile_photo,
+            commands::open_spotify_settings,
             commands::resolve_spotify_link,
             commands::search_profiles,
             commands::set_playlist_collaborative,
-            commands::move_playlist_track,
+            commands::move_playlist_tracks,
             commands::get_notifications,
             commands::get_diagnostic_logs,
             commands::clear_diagnostic_logs,
@@ -327,6 +390,8 @@ pub fn run() {
             commands::set_eco_quality,
             commands::get_top_artists_month,
             commands::get_listening_activity,
+            cache::recap::get_recap,
+            cache::recap::save_recap_image,
             commands::clear_listening_history,
             commands::report_web_player,
             commands::get_resource_usage,
@@ -353,6 +418,8 @@ pub fn run() {
             commands::trim_memory,
             commands::set_low_memory,
             commands::read_copied_client_id,
+            system::cli::is_terminal_command_set,
+            system::cli::set_terminal_command,
             commands::get_autostart_enabled,
             commands::set_autostart_enabled,
             commands::set_web_sdk_state,
@@ -363,7 +430,7 @@ pub fn run() {
             commands::set_local_music_folders,
             commands::scan_local_music_files,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Spox uygulaması oluşturulamadı");
 
     app.run(|app_handle, event| match event {

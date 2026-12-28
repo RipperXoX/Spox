@@ -41,6 +41,16 @@ fn place_of(tracks: &[Value], index: usize, track_uri: &str) -> Result<(usize, u
         .ok_or_else(|| "Şarkı artık sırada değil".to_string())
 }
 
+/// The songs behind those the user added before, or in front of them.
+fn with_added(mut tracks: Vec<Value>, uris: &[String], first: bool) -> Vec<Value> {
+    let at = if first { 0 } else { tracks.iter().take_while(|t| is_queued(t)).count() };
+    let songs = uris.iter().map(|uri| {
+        json!({ "uri": uri, "metadata": { "is_queued": "true" }, "provider": "queue" })
+    });
+    tracks.splice(at..at, songs);
+    tracks
+}
+
 fn without(mut tracks: Vec<Value>, index: usize, track_uri: &str) -> Result<Vec<Value>, String> {
     let (_, place) = place_of(&tracks, index, track_uri)?;
     tracks.remove(place);
@@ -54,6 +64,16 @@ fn moved(mut tracks: Vec<Value>, from: usize, to: usize, track_uri: &str) -> Res
     let track = tracks.remove(place);
     tracks.insert(places[target], track);
     Ok(tracks)
+}
+
+/// The song next, and of what stood before it only the songs the user added. This is not left to a
+/// "skip to this song": librespot never returns from one whose song is no longer in its list.
+fn jumped(mut tracks: Vec<Value>, index: usize, track_uri: &str) -> Result<Vec<Value>, String> {
+    let (_, place) = place_of(&tracks, index, track_uri)?;
+    let after = tracks.split_off(place + 1);
+    let song = tracks.remove(place);
+    let added = tracks.into_iter().filter(is_queued);
+    Ok(std::iter::once(song).chain(added).chain(after).collect())
 }
 
 impl LocalAudioEngine {
@@ -150,16 +170,31 @@ impl LocalAudioEngine {
     ) -> Result<(), String> {
         let (device, player) = self.active_player().await?;
         let next = change(next_tracks(&player).to_vec())?;
+        self.send_queue(&device, &player, next).await?;
+        // The list is read again right after this.
+        tokio::time::sleep(SETTLE).await;
+        Ok(())
+    }
+
+    async fn send_queue(&self, device: &str, player: &Value, next: Vec<Value>) -> Result<(), String> {
         let command = json!({
             "endpoint": "set_queue",
             "next_tracks": next,
             "prev_tracks": player.get("prev_tracks").cloned().unwrap_or_else(|| json!([])),
             "queue_revision": player.get("queue_revision").and_then(Value::as_str).unwrap_or(""),
         });
-        self.send_player_command(&device, command).await?;
-        // The list is read again right after this.
-        tokio::time::sleep(SETTLE).await;
-        Ok(())
+        self.send_player_command(device, command).await
+    }
+
+    /// One request for any number of songs. `first` puts them right after the song that plays.
+    pub async fn add_all_to_play_queue(&self, uris: &[String], first: bool) -> Result<(), String> {
+        self.rewrite_queue(|tracks| Ok(with_added(tracks, uris, first))).await?;
+        // A device that does not know this way says nothing about it.
+        let next = self.active_player().await?.1;
+        if next_tracks(&next).iter().any(|t| is_queued(t) && uris.iter().any(|u| u == uri(t))) {
+            return Ok(());
+        }
+        Err("Cihaz şarkıları sıraya almadı".to_string())
     }
 
     pub async fn move_in_queue(&self, from: usize, to: usize, track_uri: &str) -> Result<(), String> {
@@ -168,6 +203,20 @@ impl LocalAudioEngine {
 
     pub async fn remove_from_queue(&self, index: usize, track_uri: &str) -> Result<(), String> {
         self.rewrite_queue(|tracks| without(tracks, index, track_uri)).await
+    }
+
+    /// Plays a song of the queue and goes on from there.
+    pub async fn jump_in_queue(&self, index: usize, track_uri: &str) -> Result<(), String> {
+        let (device, player) = self.active_player().await?;
+        let tracks = next_tracks(&player);
+        if place_of(tracks, index, track_uri)?.1 > 0 {
+            self.send_queue(&device, &player, jumped(tracks.to_vec(), index, track_uri)?).await?;
+        }
+        self.send_player_command(&device, json!({ "endpoint": "skip_next" })).await?;
+        if player.get("is_paused").and_then(Value::as_bool) == Some(true) {
+            self.send_player_command(&device, json!({ "endpoint": "resume" })).await?;
+        }
+        Ok(())
     }
 
     /// Takes out the songs the user added. The rest of the list goes on.
@@ -196,6 +245,27 @@ mod tests {
         assert_eq!(names(&without(tracks(), 3, "spotify:track:b").unwrap()), "adbc");
         assert_eq!(names(&without(tracks(), 1, "spotify:track:b").unwrap()), "adcb");
         assert!(without(tracks(), 0, "spotify:track:gone").is_err());
+    }
+
+    #[test]
+    fn jumps_to_a_song_and_keeps_what_the_user_added() {
+        assert_eq!(names(&jumped(tracks(), 2, "spotify:track:c").unwrap()), "cb");
+        assert_eq!(names(&jumped(tracks(), 0, "spotify:track:a").unwrap()), "adbcb");
+        let mut with_added = tracks();
+        with_added[0]["provider"] = "queue".into();
+        assert_eq!(names(&jumped(with_added, 2, "spotify:track:c").unwrap()), "cab");
+        assert!(jumped(tracks(), 0, "spotify:track:gone").is_err());
+    }
+
+    #[test]
+    fn adds_songs_before_or_after_those_added_earlier() {
+        let mut queue = tracks();
+        queue[0]["provider"] = "queue".into();
+        let new = ["spotify:track:x".to_string(), "spotify:track:y".to_string()];
+        assert_eq!(names(&with_added(queue.clone(), &new, false)), "axydbcb");
+        let first = with_added(queue, &new, true);
+        assert_eq!(names(&first), "xyadbcb");
+        assert!(is_queued(&first[0]) && is_queued(&first[2]) && !is_queued(&first[3]));
     }
 
     #[test]

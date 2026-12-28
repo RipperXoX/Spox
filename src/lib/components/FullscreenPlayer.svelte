@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { cachedCoverUrl, getLyrics, isTauriRuntime, type LyricsResult } from "../ipc/commands";
   import { appState, FULLSCREEN_BACKGROUNDS } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
-  import { FULLSCREEN_KEY, IS_MAC } from "../platform";
+  import { IS_MAC } from "../platform";
+  import { keyCaps, keysOf, shortcutFor, withKeys } from "../shortcuts";
   import FullscreenBackdrop from "./FullscreenBackdrop.svelte";
   import Icon from "./Icon.svelte";
+  import SungLine from "./SungLine.svelte";
+  import { followLines } from "../sungLine.svelte";
 
   interface Props {
     open: boolean;
@@ -51,25 +55,8 @@
     }
   }
 
-  // O(log N) binary search over synced lyrics timestamps (zero allocation per tick).
-  const activeLineIndex = $derived.by(() => {
-    const synced = lyrics?.synced;
-    if (!synced || synced.length === 0) return -1;
-    const target = progressMs + 180;
-    let lo = 0;
-    let hi = synced.length - 1;
-    let ans = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      if (synced[mid].timeMs <= target) {
-        ans = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return ans;
-  });
+  const sung = followLines(() => ({ lines: lyrics?.synced, progressMs, playing: playing && !isSeeking }));
+  const activeLineIndex = $derived(sung.index);
 
   // Immediately release lyric DOM & references when F11 closes so closed overlay holds 0 RAM.
   $effect(() => {
@@ -87,12 +74,17 @@
   });
 
   $effect(() => {
-    if (!appState.ecoMode) {
+    if (!appState.calm) {
       ecoLyricsOverride = false;
     }
   });
 
-  // Keyboard shortcuts while F11 is open (Esc, L for lyrics, C for cover, B for the background, Left/Right seek ±5s).
+  function seekBy(ms: number) {
+    const { track, progressMs } = spotifyStore.playback ?? {};
+    void spotifyStore.seekTo(Math.max(0, Math.min(track?.durationMs ?? 0, (progressMs ?? 0) + ms)));
+  }
+
+  // Escape and the shortcuts that count only here. All others are handled by the main page.
   $effect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -100,26 +92,23 @@
         e.preventDefault();
         if (choosingBackground) choosingBackground = false;
         else onClose();
-      } else if (e.key === "b" || e.key === "B") {
-        e.preventDefault();
+        return;
+      }
+      const shortcut = shortcutFor(e, { fullscreen: true, busy: false });
+      if (!shortcut?.startsWith("fs")) return;
+      e.preventDefault();
+      if (shortcut === "fsBackground") {
         const at = FULLSCREEN_BACKGROUNDS.findIndex((b) => b.value === appState.fullscreenBackground);
         const next = FULLSCREEN_BACKGROUNDS[(at + 1) % FULLSCREEN_BACKGROUNDS.length];
         appState.setFullscreenBackground(next.value);
-      } else if (e.key === "l" || e.key === "L") {
-        e.preventDefault();
+      } else if (shortcut === "fsLyrics") {
         toggleLyrics();
-      } else if (e.key === "c" || e.key === "C") {
-        e.preventDefault();
+      } else if (shortcut === "fsCover") {
         showCover = !showCover;
-      } else if (e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        void spotifyStore.seekTo(Math.max(0, (spotifyStore.playback?.progressMs ?? 0) - 5000));
-      } else if (e.key === "ArrowRight" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        const dur = spotifyStore.playback?.track?.durationMs ?? 0;
-        void spotifyStore.seekTo(
-          Math.min(dur, (spotifyStore.playback?.progressMs ?? 0) + 5000)
-        );
+      } else if (shortcut === "fsBack") {
+        seekBy(-5000);
+      } else if (shortcut === "fsForward") {
+        seekBy(5000);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -197,7 +186,7 @@
       const sameLayout = lastScrolled.startsWith(`${showCover}:`);
       lastScrolled = place;
       lineEls[idx]?.scrollIntoView({
-        behavior: appState.ecoMode || !sameLayout ? "auto" : "smooth",
+        behavior: appState.calm || !sameLayout ? "auto" : "smooth",
         block: "center",
       });
     }
@@ -240,7 +229,7 @@
     role="dialog"
     tabindex="-1"
     aria-modal="true"
-    aria-label="Tam Ekran Oynatıcı"
+    aria-label={t("Tam Ekran Oynatıcı")}
   >
     <FullscreenBackdrop
       kind={appState.fullscreenBackground}
@@ -264,7 +253,7 @@
           : ''}"
       >
         <span class="h-2 w-2 rounded-full bg-[#38d9e8]"></span>
-        <span data-tauri-drag-region>Spox • Şimdi Çalıyor</span>
+        <span data-tauri-drag-region>{t("Spox • Şimdi Çalıyor")}</span>
       </div>
       <div class="flex items-center gap-2">
         <button
@@ -273,10 +262,10 @@
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {showCover
             ? 'bg-white/[0.1] text-white'
             : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
-          title="Albüm kapağını göster/gizle (C)"
+          title={withKeys(t("Albüm kapağını göster/gizle"), "fsCover")}
         >
           <Icon name="disc" size={13} />
-          <span>Kapak</span>
+          <span>{t("Kapak")}</span>
         </button>
         <button
           type="button"
@@ -284,10 +273,10 @@
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {lyricsEnabled
             ? 'bg-white/[0.1] text-white'
             : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
-          title="Şarkı sözlerini göster/gizle (L)"
+          title={withKeys(t("Şarkı sözlerini göster/gizle"), "fsLyrics")}
         >
           <Icon name="lyrics" size={13} />
-          <span>Sözler</span>
+          <span>{t("Sözler")}</span>
         </button>
         <div class="relative">
           <button
@@ -298,16 +287,16 @@
             class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-40 {choosingBackground
               ? 'bg-white/[0.1] text-white'
               : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
-            title="Arka planı seç (B)"
+            title={withKeys(t("Arka planı seç"), "fsBackground")}
           >
             <Icon name="image" size={13} />
-            <span>Arka plan</span>
+            <span>{t("Arka plan")}</span>
           </button>
           {#if choosingBackground}
             <button
               type="button"
               class="fixed inset-0 cursor-default"
-              aria-label="Arka plan seçimini kapat"
+              aria-label={t("Arka plan seçimini kapat")}
               onclick={() => (choosingBackground = false)}
             ></button>
             <div
@@ -350,7 +339,7 @@
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {appState.ecoMode
             ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/30'
             : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
-          title="Eco Modunu Aç/Kapat"
+          title={t("Eco Modunu Aç/Kapat")}
         >
           <Icon name="leaf" size={13} />
           <span>Eco</span>
@@ -359,10 +348,10 @@
           type="button"
           onclick={onClose}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
-          title={`Tam ekrandan çık (Esc / ${FULLSCREEN_KEY})`}
+          title={t("Tam ekrandan çık ({0})", ["Esc", ...keysOf("fullscreen").slice(0, 1).map((k) => keyCaps(k).join("+"))].join(" / "))}
         >
           <Icon name="close" size={14} />
-          <span>Kapat (Esc)</span>
+          <span>{t("Kapat (Esc)")}</span>
         </button>
       </div>
     </div>
@@ -385,7 +374,14 @@
                   ? 'is-past'
                   : ''}"
           >
-            {line.text || "♪"}
+            <SungLine
+              {line}
+              active={distance === 0}
+              {progressMs}
+              {playing}
+              nextMs={synced[i + 1]?.timeMs}
+              pause="♪"
+            />
           </button>
         {/each}
       </div>
@@ -445,13 +441,13 @@
                 ? 'text-[clamp(1.35rem,2.1vw,2.6rem)]'
                 : 'text-[clamp(2rem,5vw,5.5rem)]'}"
             >
-              {track?.name ?? "Çalan parça yok"}
+              {track?.name ?? t("Çalan parça yok")}
             </h1>
             <p class="mt-1.5 truncate text-[clamp(0.9rem,1.15vw,1.35rem)] text-white/75">
-              {track ? track.artists.join(", ") : "Bir parça seçin"}
+              {track ? track.artists.join(", ") : t("Bir parça seçin")}
             </p>
             {#if track && lyricsEnabled && lyricsMissing}
-              <p class="mt-4 text-sm text-white/56">Bu parçanın sözleri bulunamadı.</p>
+              <p class="mt-4 text-sm text-white/56">{t("Bu parçanın sözleri bulunamadı.")}</p>
             {/if}
           </div>
         </div>
@@ -499,7 +495,7 @@
           }}
           style="--progress: {durationMs > 0 ? Math.min(100, (progressMs / durationMs) * 100) : 0}%;"
           class="spox-slider flex-1"
-          aria-label="Parça konumu"
+          aria-label={t("Parça konumu")}
         />
         <span class="w-10">{formatTime(durationMs)}</span>
       </div>
@@ -525,8 +521,8 @@
             class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.shuffle
               ? 'text-[#38d9e8]'
               : 'text-[#989da8] hover:text-white'}"
-            title="Karıştır"
-            aria-label="Karıştır"
+            title={t("Karıştır")}
+            aria-label={t("Karıştır")}
           >
             <Icon name="shuffle" size={16} />
           </button>
@@ -534,8 +530,8 @@
             type="button"
             onclick={() => spotifyStore.previous()}
             class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
-            title="Önceki"
-            aria-label="Önceki"
+            title={t("Önceki")}
+            aria-label={t("Önceki")}
           >
             <Icon name="prev" size={18} />
           </button>
@@ -545,8 +541,8 @@
             class="flex h-12 w-12 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
               ? ''
               : 'shadow-lg'}"
-            title="Oynat / Duraklat"
-            aria-label="Oynat / Duraklat"
+            title={t("Oynat / Duraklat")}
+            aria-label={t("Oynat / Duraklat")}
           >
             <Icon name={playing ? "pause" : "play"} size={18} />
           </button>
@@ -554,8 +550,8 @@
             type="button"
             onclick={() => spotifyStore.next()}
             class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
-            title="Sonraki"
-            aria-label="Sonraki"
+            title={t("Sonraki")}
+            aria-label={t("Sonraki")}
           >
             <Icon name="next" size={18} />
           </button>
@@ -565,8 +561,8 @@
             class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.repeatMode !== 'off'
               ? 'text-[#38d9e8]'
               : 'text-[#989da8] hover:text-white'}"
-            title="Tekrar"
-            aria-label="Tekrar"
+            title={t("Tekrar")}
+            aria-label={t("Tekrar")}
           >
             <Icon name="repeat" size={16} />
           </button>
@@ -577,8 +573,8 @@
               class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {liked
                 ? 'text-[#2ec26b]'
                 : 'text-[#989da8] hover:text-white'}"
-              title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-              aria-label="Beğen"
+              title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+              aria-label={t("Beğen")}
             >
               <Icon name={liked ? "heart-filled" : "heart"} size={17} />
             </button>
@@ -591,8 +587,8 @@
             type="button"
             onclick={() => void spotifyStore.toggleMute()}
             class="flex h-8 w-8 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
-            title={spotifyStore.muted ? "Sesi aç" : "Sesi kapat"}
-            aria-label="Ses"
+            title={spotifyStore.muted ? t("Sesi aç") : t("Sesi kapat")}
+            aria-label={t("Ses")}
           >
             <Icon name={spotifyStore.muted || volumePercent === 0 ? "volume-mute" : "volume"} size={15} />
           </button>
@@ -607,7 +603,7 @@
             }}
             style="--progress: {volumePercent}%;"
             class="spox-slider w-20 sm:w-24"
-            aria-label="Ses seviyesi"
+            aria-label={t("Ses seviyesi")}
           />
         </div>
       </div>

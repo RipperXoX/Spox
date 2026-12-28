@@ -34,6 +34,10 @@
 - **Spotify Mixleri, Arkadaşlar & Yenilikler:** Hesabına özel mixler, takip ettiğin kişilerin dinledikleri ve sanatçılarının yeni çıkanları. Spotify bağlantısı yapıştırarak ekleme ve kişi arama.
 - **4 Katmanlı Şarkı Sözü Motoru:** Büyük ekran senkronize şarkı sözleri, albüm rengine uyumlu arka plan ve Türkçe/nadir parçalarda yüksek kapsama oranı.
 - **Masaüstü & Sosyal Entegrasyonlar:** Gerçek **"Spox dinliyor"** Discord Rich Presence, Windows SMTC medya kontrolleri, global kısayollar, dinleme etkinliği istatistikleri, podcast desteği ve otomatik uygulama güncellemesi.
+- **Spox Özeti & Akıllı Listeler:** Haftalık, aylık ve yıllık dinleme özeti, paylaşılacak kart ve dinleme geçmişine göre kendini güncelleyen listeler.
+- **Liste Araçları:** Toplu seçim ve sıralama, klasörler, otomatik liste yedeği, tekrar eden ve çalınamayan şarkıları temizleme.
+- **Yayıncılar İçin:** Twitch sohbetinden ve Kick sadakat puanıyla şarkı isteği, OBS kartında canlı sözler.
+- **Türkçe ve İngilizce arayüz, Last.fm, oyun modu ve terminal komutu** (`spox next`, `spox volume 40`).
 - **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).
 
 ---

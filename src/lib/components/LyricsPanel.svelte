@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { errorMessage } from "../errorMessage";
+  import { t } from "../i18n";
   import { getLyrics, type LyricsResult } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
+  import SungLine from "./SungLine.svelte";
+  import { followLines } from "../sungLine.svelte";
 
   let loading = $state(false);
   let lyrics = $state<LyricsResult | null>(null);
@@ -14,18 +18,12 @@
   const track = $derived(spotifyStore.playback?.track ?? null);
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
 
-  const activeLineIndex = $derived.by(() => {
-    if (!lyrics || lyrics.synced.length === 0) return -1;
-    let idx = -1;
-    for (let i = 0; i < lyrics.synced.length; i++) {
-      if (lyrics.synced[i].timeMs <= progressMs + 180) {
-        idx = i;
-      } else {
-        break;
-      }
-    }
-    return idx;
-  });
+  const sung = followLines(() => ({
+    lines: lyrics?.synced,
+    progressMs: progressMs,
+    playing: Boolean(spotifyStore.playback?.isPlaying),
+  }));
+  const activeLineIndex = $derived(sung.index);
 
   $effect(() => {
     const current = track;
@@ -44,6 +42,7 @@
     errorText = null;
 
     void getLyrics({
+      trackId: current.id,
       trackName: current.name,
       artistName: current.artists[0] ?? "",
       albumName: current.albumName,
@@ -56,7 +55,7 @@
       })
       .catch((err) => {
         if (seq === lyricsSeq) {
-          errorText = String(err);
+          errorText = errorMessage(err);
           lyrics = null;
         }
       })
@@ -72,7 +71,7 @@
     if (idx < 0) return;
     const el = lineEls[idx];
     if (el) {
-      el.scrollIntoView({ behavior: appState.ecoMode ? "auto" : "smooth", block: "center" });
+      el.scrollIntoView({ behavior: appState.calm ? "auto" : "smooth", block: "center" });
     }
   });
 </script>
@@ -83,26 +82,26 @@
       <Icon name="music" size={18} />
     </div>
     <p class="text-xs leading-relaxed text-[#7c818d]">
-      Bir parça çaldığında senkronize şarkı sözleri burada otomatik görünür.
+      {t("Bir parça çaldığında senkronize şarkı sözleri burada otomatik görünür.")}
     </p>
   </div>
 {:else if loading}
   <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-    Şarkı sözleri yükleniyor...
+    {t("Şarkı sözleri yükleniyor...")}
   </div>
 {:else if errorText}
   <div class="rounded-xl bg-white/[0.03] p-3 text-xs text-[#8e939f]">
-    Sözler alınamadı: {errorText}
+    {t("Sözler alınamadı: {0}", errorText)}
   </div>
 {:else if !lyrics || !lyrics.found}
   <div class="flex flex-1 flex-col items-center justify-center px-4 text-center text-xs text-[#7c818d]">
     <div class="font-medium text-[#c5c9d2]">{track.name}</div>
-    <p class="mt-1">Bu parça için LRCLIB kaydı bulunamadı.</p>
+    <p class="mt-1">{t("Bu parça için LRCLIB kaydı bulunamadı.")}</p>
   </div>
 {:else if lyrics.instrumental}
   <div class="flex flex-1 flex-col items-center justify-center px-4 text-center text-xs text-[#878c98]">
     <div class="font-medium text-[#eceef2]">{track.name}</div>
-    <p class="mt-1.5">Enstrümantal parça</p>
+    <p class="mt-1.5">{t("Enstrümantal parça")}</p>
   </div>
 {:else if lyrics.synced.length > 0}
   <div class="spox-page-scroll flex-1 space-y-1 overflow-y-auto">
@@ -119,7 +118,13 @@
             ? 'text-[#6c717d]'
             : 'text-[#9297a3]'}"
       >
-        {line.text || "···"}
+        <SungLine
+          {line}
+          active={isCurrent}
+          {progressMs}
+          playing={Boolean(spotifyStore.playback?.isPlaying)}
+          nextMs={lyrics.synced[idx + 1]?.timeMs}
+        />
       </button>
     {/each}
   </div>

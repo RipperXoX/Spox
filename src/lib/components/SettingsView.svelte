@@ -1,10 +1,11 @@
 <script module lang="ts">
-  type Section = "general" | "look" | "sound" | "saving" | "advanced";
+  type Section = "general" | "look" | "sound" | "keys" | "saving" | "advanced";
 
   let memSection: Section = "general";
 </script>
 
 <script lang="ts">
+  import { fromEngine, locale, percent, t } from "../i18n";
   import { onMount, tick, untrack } from "svelte";
   import {
     clearDiagnosticLogs,
@@ -16,6 +17,7 @@
     getResourceUsage,
     listAudioOutputDevices,
     loginWebsdkClient,
+    openSpotifySettings,
     setAudioOutputDevice,
     setAutostartEnabled,
     trimMemory,
@@ -30,19 +32,28 @@
     UI_SCALE_PRESETS,
     type LayoutProfile,
   } from "../stores/app.svelte";
+  import { errorMessage } from "../errorMessage";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { BUTTON, DANGER, PRIMARY } from "../buttonStyles";
   import ClientIdGuide from "./ClientIdGuide.svelte";
-  import SoloistGuide from "./SoloistGuide.svelte";
+  import BackupSetting from "./BackupSetting.svelte";
   import ColorPicker from "./ColorPicker.svelte";
   import EqualizerPanel from "./EqualizerPanel.svelte";
-  import GlobalShortcutsPanel from "./GlobalShortcutsPanel.svelte";
+  import GameSetting from "./GameSetting.svelte";
   import Icon from "./Icon.svelte";
+  import KickPanel from "./KickPanel.svelte";
+  import LanguageSetting from "./LanguageSetting.svelte";
+  import LastfmPanel from "./LastfmPanel.svelte";
   import ObsPanel from "./ObsPanel.svelte";
   import Segmented from "./Segmented.svelte";
+  import SoloistSound from "./SoloistSound.svelte";
   import SettingRow from "./SettingRow.svelte";
+  import TerminalSetting from "./TerminalSetting.svelte";
+  import ShortcutsPanel from "./ShortcutsPanel.svelte";
   import Toggle from "./Toggle.svelte";
-  import { FULLSCREEN_KEY, IS_MAC, MOD_KEY, WEB_SDK_SUPPORTED } from "../platform";
+  import TwitchPanel from "./TwitchPanel.svelte";
+  import { IS_MAC, WEB_SDK_SUPPORTED } from "../platform";
+  import { keyCaps, keysOf } from "../shortcuts";
 
   interface Props {
     health: SystemHealth | null;
@@ -77,63 +88,64 @@
   }: Props = $props();
 
   const SECTIONS: { id: Section; label: string }[] = [
-    { id: "general", label: "Genel" },
-    { id: "look", label: "Görünüm" },
-    { id: "sound", label: "Ses" },
-    { id: "saving", label: "Tasarruf" },
-    { id: "advanced", label: "Gelişmiş" },
+    { id: "general", label: t("Genel") },
+    { id: "look", label: t("Görünüm") },
+    { id: "sound", label: t("Ses") },
+    { id: "keys", label: t("Kısayollar") },
+    { id: "saving", label: t("Tasarruf") },
+    { id: "advanced", label: t("Gelişmiş") },
   ];
   const LAYOUTS: { value: LayoutProfile; label: string }[] = [
-    { value: "classic", label: "Klasik" },
-    { value: "compact", label: "Kompakt" },
+    { value: "classic", label: t("Klasik") },
+    { value: "compact", label: t("Kompakt") },
     { value: "zen", label: "Zen" },
   ];
   const QUALITIES = [
-    { value: 96, label: "Düşük" },
+    { value: 96, label: t("Düşük") },
     { value: 160, label: "Normal" },
-    { value: 320, label: "Yüksek" },
+    { value: 320, label: t("Yüksek") },
   ];
-  const CROSSFADES = [0, 3, 5, 8, 12].map((s) => ({ value: s, label: s ? `${s} sn` : "Kapalı" }));
-  const CLEAN_INTERVALS = [0, 3, 5, 10, 15].map((m) => ({ value: m, label: m ? `${m} dk` : "Kapalı" }));
+  const CROSSFADES = [0, 3, 5, 8, 12].map((s) => ({ value: s, label: s ? t("{0} sn", s) : t("Kapalı") }));
+  const CLEAN_INTERVALS = [0, 3, 5, 10, 15].map((m) => ({ value: m, label: m ? t("{0} dk", m) : t("Kapalı") }));
   const ECO_OPTIONS: { title: string; hint?: string; on: () => boolean; toggle: () => void }[] = [
     {
-      title: "Pile geçince kendiliğinden aç",
+      title: t("Pile geçince kendiliğinden aç"),
       on: () => appState.ecoAutoBattery,
       toggle: () => appState.toggleEcoAutoBattery(),
     },
     {
-      title: "Sözleri ve şarkı bilgisini yükleme",
+      title: t("Sözleri ve şarkı bilgisini yükleme"),
       on: () => appState.ecoMinimalPanels,
       toggle: () => appState.toggleEcoMinimalPanels(),
     },
     {
-      title: "Sırada yalnızca 5 şarkı göster",
+      title: t("Sırada yalnızca 5 şarkı göster"),
       on: () => appState.ecoLimitQueue5,
       toggle: () => appState.toggleEcoLimitQueue5(),
     },
     {
-      title: "Listelerdeki küçük kapakları gizle",
+      title: t("Listelerdeki küçük kapakları gizle"),
       on: () => appState.ecoHideRowCovers,
       toggle: () => appState.toggleEcoHideRowCovers(),
     },
     {
-      title: "Kenar çubuğunu gizle",
+      title: t("Kenar çubuğunu gizle"),
       on: () => appState.ecoAutoZen,
       toggle: () => appState.toggleEcoAutoZen(),
     },
     {
-      title: "Pencere gizlenince belleği temizle",
+      title: t("Pencere gizlenince belleği temizle"),
       on: () => appState.ecoTrimMemory,
       toggle: () => appState.toggleEcoTrimMemory(),
     },
     {
-      title: "Ses kalitesini Normal'e düşür",
-      hint: "İndirilmiş şarkın varsa düşmez, çünkü onlar yalnızca indikleri kalitede çalar.",
+      title: t("Ses kalitesini Normal'e düşür"),
+      hint: t("İndirilmiş şarkın varsa düşmez, çünkü onlar yalnızca indirildikleri kalitede çalar."),
       on: () => appState.ecoLowerBitrate,
       toggle: () => appState.toggleEcoLowerBitrate(),
     },
     {
-      title: "Discord'da göstermeyi durdur",
+      title: t("Discord'da göstermeyi durdur"),
       on: () => appState.ecoPauseDiscord,
       toggle: () => appState.toggleEcoPauseDiscord(),
     },
@@ -141,11 +153,18 @@
   // An engine that cannot play is the reason to be here, so its settings come first.
   const engineFailed = untrack(() =>
     Boolean(
-      spotifyStore.localEngine?.lastError ||
+      fromEngine(spotifyStore.localEngine?.lastError ?? "") ||
         (spotifyStore.audioEngineMode !== "native" && spotifyStore.officialError)
     )
   );
   let section = $state<Section>(engineFailed ? "advanced" : memSection);
+
+  $effect(() => {
+    const wanted = SECTIONS.find((s) => s.id === appState.settingsSection);
+    if (!wanted) return;
+    section = memSection = wanted.id;
+    appState.settingsSection = null;
+  });
   let ecoDetails = $state(false);
 
   let usage = $state<ResourceUsage | null>(null);
@@ -167,10 +186,11 @@
       const applied = await setAudioOutputDevice(nextVal || null);
       selectedAudioOutput = applied ?? "";
       spotifyStore.showToast(
-        applied ? `Ses çıkışı: ${applied}` : "Ses çıkışı: Sistem Varsayılanı"
+        applied ? t("Ses çıkışı: {0}", applied) : t("Ses çıkışı: Sistem Varsayılanı")
       );
+      await spotifyStore.restartSoloist();
     } catch (err) {
-      spotifyStore.showToast(`Ses çıkışı değiştirilemedi: ${String(err)}`);
+      spotifyStore.showToast(t("Ses çıkışı değiştirilemedi: {0}", errorMessage(err)));
     } finally {
       audioOutputBusy = false;
     }
@@ -184,11 +204,11 @@
       autostartEnabled = await setAutostartEnabled(next);
       spotifyStore.showToast(
         autostartEnabled
-          ? "Spox bilgisayar açıldığında otomatik başlatılacak"
-          : "Otomatik başlatma kapatıldı"
+          ? t("Spox bilgisayar açıldığında otomatik başlatılacak")
+          : t("Otomatik başlatma kapatıldı")
       );
     } catch (err) {
-      spotifyStore.showToast(`Başlangıç ayarı güncellenemedi: ${String(err)}`);
+      spotifyStore.showToast(t("Başlangıç ayarı güncellenemedi: {0}", errorMessage(err)));
     } finally {
       autostartBusy = false;
     }
@@ -207,9 +227,9 @@
       usage = next;
       if (beforeMb !== null && beforeMb > next.totalRamMb + 1) {
         const saved = Math.round(beforeMb - next.totalRamMb);
-        spotifyStore.showToast(`Bellek sıkıştırıldı (~${saved} MB serbest bırakıldı)`);
+        spotifyStore.showToast(t("Bellek sıkıştırıldı (~{0} MB serbest bırakıldı)", saved));
       } else {
-        spotifyStore.showToast("Bellek sıkıştırıldı");
+        spotifyStore.showToast(t("Bellek sıkıştırıldı"));
       }
     } finally {
       trimmingMemory = false;
@@ -217,7 +237,7 @@
   }
 
   function formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    return new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   }
 
   async function refreshDiagLogs() {
@@ -226,12 +246,12 @@
 
   async function copyDiagLogs() {
     await refreshDiagLogs();
-    const text = diagLogs.length > 0 ? diagLogs.join("\n") : "Henüz hata kaydı yok.";
+    const text = diagLogs.length > 0 ? diagLogs.join("\n") : t("Henüz hata kaydı yok.");
     try {
       await navigator.clipboard.writeText(text);
-      spotifyStore.showToast("Hata logu panoya kopyalandı");
+      spotifyStore.showToast(t("Hata logu panoya kopyalandı"));
     } catch {
-      spotifyStore.showToast("Log kopyalanamadı");
+      spotifyStore.showToast(t("Log kopyalanamadı"));
     }
   }
 
@@ -239,8 +259,6 @@
   let clientIdGuideEl = $state<HTMLElement | null>(null);
   let websdkLoginBusy = $state(false);
 
-  let soloistGuide = $state<"setup" | "update" | null>(null);
-  let soloistGuideEl = $state<HTMLElement | null>(null);
   let confirmRemoveSoloist = $state(false);
   const soloistDays = $derived(spotifyStore.soloist?.expiresInDays ?? null);
   const soloistInstalled = $derived(
@@ -258,38 +276,31 @@
 
   onMount(() => void spotifyStore.refreshSoloist());
 
-  async function openSoloistGuide(kind: "setup" | "update") {
-    soloistGuide = kind;
-    await tick();
-    soloistGuideEl?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }
-
   async function useSoloistEngine() {
-    if (!soloistInstalled) return openSoloistGuide("setup");
-    if (spotifyStore.soloistExpired) return openSoloistGuide("update");
+    if (!soloistInstalled) return void (appState.soloistSetup = "setup");
+    if (spotifyStore.soloistExpired) return void (appState.soloistSetup = "update");
     await spotifyStore.setAudioEngineMode("soloist");
     if (spotifyStore.audioEngineMode === "soloist" && !spotifyStore.officialReady) {
-      await openSoloistGuide("setup");
+      appState.soloistSetup = "setup";
     }
-  }
-
-  async function onSoloistReady() {
-    soloistGuide = null;
-    await spotifyStore.setAudioEngineMode("soloist");
-    if (!spotifyStore.officialReady) return;
-    spotifyStore.errorMessage = null;
-    spotifyStore.showToast("Soloist hazır, şarkılar artık onunla çalıyor");
   }
 
   async function deleteSoloist() {
     confirmRemoveSoloist = false;
-    soloistGuide = null;
     try {
       if (spotifyStore.audioEngineMode === "soloist") await spotifyStore.setAudioEngineMode("native");
       spotifyStore.soloist = await removeSoloist();
-      spotifyStore.showToast("Soloist kaldırıldı");
+      spotifyStore.showToast(t("Soloist kaldırıldı"));
     } catch (e) {
-      spotifyStore.showToast(String(e));
+      spotifyStore.showToast(errorMessage(e));
+    }
+  }
+
+  async function showSpotifySettings() {
+    try {
+      await openSpotifySettings();
+    } catch (err) {
+      spotifyStore.showToast(errorMessage(err));
     }
   }
 
@@ -305,19 +316,19 @@
   const engines = $derived.by(() => {
     const list: { value: EngineMode; label: string }[] = [{ value: "native", label: "Spox" }];
     if (spotifyStore.soloist?.supported) list.push({ value: "soloist", label: "Soloist" });
-    if (WEB_SDK_SUPPORTED) list.push({ value: "web-sdk", label: "Uyumlu" });
+    if (WEB_SDK_SUPPORTED) list.push({ value: "web-sdk", label: t("Uyumlu") });
     return list;
   });
   const engineState = $derived(
     spotifyStore.audioEngineMode === "native"
       ? null
       : spotifyStore.officialReady
-        ? "Hazır"
+        ? t("Hazır")
         : spotifyStore.officialBusy
-          ? "Bağlanıyor..."
+          ? t("Bağlanıyor...")
           : spotifyStore.officialError
-            ? "Bağlı değil"
-            : "Çalınca başlar"
+            ? t("Bağlı değil")
+            : t("Çalınca başlar")
   );
 
   function selectEngine(mode: EngineMode) {
@@ -332,10 +343,10 @@
       const nextStatus = await loginWebsdkClient(clientId);
       spotifyStore.authStatus = nextStatus;
       showClientIdEditor = false;
-      spotifyStore.showToast("Web SDK kimliği bağlandı");
+      spotifyStore.showToast(t("Web SDK kimliği bağlandı"));
       await spotifyStore.setAudioEngineMode("web-sdk");
     } catch (e) {
-      spotifyStore.showToast(`Web SDK giriş hatası: ${String(e)}`);
+      spotifyStore.showToast(t("Web SDK giriş hatası: {0}", errorMessage(e)));
     } finally {
       websdkLoginBusy = false;
     }
@@ -348,7 +359,7 @@
       spotifyStore.authStatus = nextStatus;
       showClientIdEditor = false;
       await spotifyStore.setAudioEngineMode("native");
-      spotifyStore.showToast("Web SDK kimliği kaldırıldı");
+      spotifyStore.showToast(t("Web SDK kimliği kaldırıldı"));
     } finally {
       websdkLoginBusy = false;
     }
@@ -391,9 +402,9 @@
 
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mx-auto w-full max-w-2xl pb-8">
-    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Ayarlar</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Ayarlar")}</h1>
 
-    <div class="mt-4 mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Ayar bölümleri">
+    <div class="mt-4 mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label={t("Ayar bölümleri")}>
       {#each SECTIONS as item (item.id)}
         {@const active = section === item.id}
         <button
@@ -412,59 +423,73 @@
 
     <div class="divide-y divide-white/[0.06]">
       {#if section === "general"}
-        <SettingRow title="Bilgisayarla birlikte başlat">
+        <SettingRow title={t("Bilgisayarla birlikte başlat")}>
           <Toggle
             checked={autostartEnabled}
-            label="Bilgisayarla birlikte başlat"
+            label={t("Bilgisayarla birlikte başlat")}
             onToggle={() => void handleToggleAutostart()}
           />
         </SettingRow>
         <SettingRow
-          title="Pencereyi kapatınca çalmaya devam et"
-          hint="Arayüz bellekten silinir, müzik sistem tepsisinden sürer."
+          title={t("Pencereyi kapatınca çalmaya devam et")}
+          hint={t("Arayüz bellekten silinir, müzik sistem tepsisinden sürer.")}
         >
           <Toggle
             checked={ecoTrayEnabled}
-            label="Pencereyi kapatınca çalmaya devam et"
+            label={t("Pencereyi kapatınca çalmaya devam et")}
             onToggle={onToggleEcoTray}
           />
         </SettingRow>
-        <SettingRow title="Discord'da göster" hint="Çalan şarkı Discord profilinde görünür.">
-          <Toggle checked={discordRpcEnabled} label="Discord'da göster" onToggle={onToggleDiscordRpc} />
+        <SettingRow title={t("Discord'da göster")} hint={t("Çalan şarkı Discord profilinde görünür.")}>
+          <Toggle checked={discordRpcEnabled} label={t("Discord'da göster")} onToggle={onToggleDiscordRpc} />
         </SettingRow>
 
-        <ObsPanel />
+        <LastfmPanel />
 
-        <GlobalShortcutsPanel />
+        <ObsPanel />
+        <TwitchPanel />
+        <KickPanel />
+        {#if !IS_MAC}<GameSetting />{/if}
 
         <SettingRow
-          title="Güncellemeler"
+          title={t("Güncellemeler")}
           badge={health ? `v${health.version}` : null}
           hint={availableUpdate
-            ? `Yeni sürüm hazır: v${availableUpdate.version}`
-            : "Yeni sürümler kendiliğinden denetlenir."}
+            ? t("Yeni sürüm hazır: v{0}", availableUpdate.version)
+            : t("Yeni sürümler kendiliğinden denetlenir.")}
         >
+          <button type="button" onclick={() => (appState.releaseNotesOpen = true)} class={BUTTON}>
+            {t("Sürüm notları")}
+          </button>
           {#if availableUpdate}
             <button type="button" disabled={installingUpdate} onclick={onInstallUpdate} class={PRIMARY}>
-              {installingUpdate ? "Kuruluyor..." : "Güncelle"}
+              {installingUpdate ? t("Kuruluyor...") : t("Güncelle")}
             </button>
           {:else}
             <button type="button" disabled={checkingUpdate} onclick={onCheckForUpdate} class={BUTTON}>
-              {checkingUpdate ? "Denetleniyor..." : "Şimdi denetle"}
+              {checkingUpdate ? t("Denetleniyor...") : t("Şimdi denetle")}
             </button>
           {/if}
         </SettingRow>
 
         {#if spotifyStore.isAuthenticated}
           <SettingRow
-            title={spotifyStore.user?.displayName ?? "Hesap"}
-            hint={`Spotify ${spotifyStore.user?.product ?? "hesabı"} bağlı`}
+            title={spotifyStore.user?.displayName ?? t("Hesap")}
+            hint={t("Spotify {0} bağlı", spotifyStore.user?.product ?? t("hesabı"))}
           >
-            <button type="button" onclick={() => spotifyStore.logout()} class={DANGER}>Çıkış yap</button>
+            <button type="button" onclick={() => spotifyStore.logout()} class={DANGER}>{t("Çıkış yap")}</button>
           </SettingRow>
+          <SettingRow
+            title={t("Spotify gizlilik ayarları")}
+            hint={t("Dinleme etkinliği, gizli oturum ve profilinde görünenler yalnızca Spotify uygulamasından değişir.")}
+          >
+            <button type="button" onclick={() => void showSpotifySettings()} class={BUTTON}>{t("Spotify'da aç")}</button>
+          </SettingRow>
+          <BackupSetting />
         {/if}
       {:else if section === "look"}
-        <SettingRow title="Tema">
+        <LanguageSetting />
+        <SettingRow title={t("Tema")}>
           {#snippet more()}
             <div class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-x-3 gap-y-3.5">
               {#each THEMES as theme (theme.id)}
@@ -505,58 +530,65 @@
             </div>
           {/snippet}
         </SettingRow>
-        <SettingRow title="Vurgu rengi" hint="Oynat düğmesi, çubuklar ve anahtarlar bu renkte olur.">
+        <SettingRow title={t("Vurgu rengi")} hint={t("Oynat düğmesi, çubuklar ve anahtarlar bu renkte olur.")}>
           <ColorPicker value={appState.accentColor} onChange={(hex) => appState.setAccentColor(hex)} />
         </SettingRow>
-        <SettingRow title="Yerleşim" hint="Kompakt kenar çubuğunu daraltır, Zen gizler.">
+        <SettingRow title={t("Yerleşim")} hint={t("Kompakt kenar çubuğunu daraltır, Zen gizler.")}>
           <Segmented
-            label="Yerleşim"
+            label={t("Yerleşim")}
             value={appState.layout}
             options={LAYOUTS}
             onSelect={(layout) => appState.setLayout(layout)}
           />
         </SettingRow>
-        <SettingRow title="Yazı ve arayüz boyutu" hint={`Kısayol: ${MOD_KEY} + ve ${MOD_KEY} -`}>
+        <SettingRow title={t("Yazı ve arayüz boyutu")} hint={t("Klavyeyle de değişir, tuşları Kısayollar bölümünde.")}>
           <Segmented
-            label="Yazı ve arayüz boyutu"
+            label={t("Yazı ve arayüz boyutu")}
             value={UI_SCALE_PRESETS.find((scale) => Math.abs(appState.uiScale - scale) < 0.02) ?? 0}
-            options={UI_SCALE_PRESETS.map((scale) => ({ value: scale, label: `%${Math.round(scale * 100)}` }))}
+            options={UI_SCALE_PRESETS.map((scale) => ({ value: scale, label: percent(Math.round(scale * 100)) }))}
             onSelect={(scale) => appState.setUiScale(scale)}
           />
         </SettingRow>
-        <SettingRow title="Kapak rengini ana ekrana yansıt">
+        <SettingRow title={t("Kapak rengini ana ekrana yansıt")}>
           <Toggle
             checked={appState.ambientTintEnabled}
-            label="Kapak rengini ana ekrana yansıt"
+            label={t("Kapak rengini ana ekrana yansıt")}
             onToggle={() => appState.toggleAmbientTint()}
           />
         </SettingRow>
-        <SettingRow title="Kapak rengini sözlere yansıt">
+        <SettingRow title={t("Kapak rengini sözlere yansıt")}>
           <Toggle
             checked={appState.lyricsVisualizerEnabled}
-            label="Kapak rengini sözlere yansıt"
+            label={t("Kapak rengini sözlere yansıt")}
             onToggle={() => appState.toggleLyricsVisualizer()}
           />
         </SettingRow>
-        <SettingRow title="Tam ekran arka planı" hint={`${FULLSCREEN_KEY} ekranında B tuşuyla da değişir. Eco modunda hep sadedir.`}>
+        <SettingRow title={t("Tam ekran arka planı")} hint={t("{0}Eco modunda hep sadedir.", keysOf("fsBackground")[0] ? t("Tam ekrandayken {0} ile de değişir. ", keyCaps(keysOf("fsBackground")[0]).join("+")) : "")}>
           <Segmented
-            label="Tam ekran arka planı"
+            label={t("Tam ekran arka planı")}
             value={appState.fullscreenBackground}
             options={FULLSCREEN_BACKGROUNDS}
             onSelect={(kind) => appState.setFullscreenBackground(kind)}
           />
         </SettingRow>
       {:else if section === "sound"}
-        <SettingRow title="Ses kalitesi" hint="Kaliteyi değiştirirsen indirdiklerini yeniden indirmen gerekir.">
+        {@const withSoloist = spotifyStore.audioEngineMode === "soloist"}
+        {#if withSoloist}<SoloistSound />{/if}
+        <SettingRow
+          title={withSoloist ? t("İndirme kalitesi") : t("Ses kalitesi")}
+          hint={t("Kaliteyi değiştirirsen indirdiklerini yeniden indirmen gerekir.")}
+        >
           <Segmented
-            label="Ses kalitesi"
+            label={t("Ses kalitesi")}
             value={audioQualityKbps}
             options={QUALITIES}
             disabled={audioQualityBusy}
             onSelect={onSetAudioQuality}
           />
         </SettingRow>
-        <SettingRow title="Ses çıkışı" hint="Yalnızca Spox'un sesi seçtiğin aygıta gider.">
+        <SettingRow title={t("Ses çıkışı")} hint={withSoloist && IS_MAC
+            ? t("Soloist her zaman sistemin varsayılan aygıtından çalar.")
+            : t("Yalnızca Spox'un sesi seçtiğin aygıta gider.")}>
           <div class="relative">
             <button
               type="button"
@@ -564,7 +596,7 @@
               onclick={() => (audioOutputMenuOpen = !audioOutputMenuOpen)}
               class="inline-flex max-w-64 items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
             >
-              <span class="truncate">{selectedAudioOutput || "Sistem varsayılanı"}</span>
+              <span class="truncate">{selectedAudioOutput || t("Sistem varsayılanı")}</span>
               <Icon name="chevron-down" size={12} class="shrink-0 text-[#7d828e]" />
             </button>
             {#if audioOutputMenuOpen}
@@ -591,7 +623,7 @@
                       ? 'font-medium text-[#eceef2]'
                       : 'text-[#b7bcc6]'}"
                   >
-                    <span class="truncate">{device || "Sistem varsayılanı"}</span>
+                    <span class="truncate">{device || t("Sistem varsayılanı")}</span>
                     {#if active}
                       <Icon name="check" size={13} class="shrink-0 text-[#5eead4]" />
                     {/if}
@@ -601,18 +633,25 @@
             {/if}
           </div>
         </SettingRow>
-        <SettingRow title="Şarkılar arası yumuşak geçiş">
+        <SettingRow title={t("Şarkılar arası yumuşak geçiş")}>
           <Segmented
-            label="Şarkılar arası yumuşak geçiş"
+            label={t("Şarkılar arası yumuşak geçiş")}
             value={appState.crossfadeSeconds}
             options={CROSSFADES}
             onSelect={(seconds) => appState.setCrossfadeSeconds(seconds)}
           />
         </SettingRow>
+        {#if withSoloist}
+          <p class="py-3 text-[11.5px] leading-snug text-[#8e939f]">
+            {t("Yumuşak geçiş ve ekolayzer yalnızca Spox motorunda çalışır. Şu an şarkıları Soloist çalıyor.")}
+          </p>
+        {/if}
         <EqualizerPanel />
+      {:else if section === "keys"}
+        <ShortcutsPanel />
       {:else if section === "saving"}
-        <SettingRow title="Tasarruf modu" hint="Efektleri kapatır, daha az bellek ve pil harcar.">
-          <Toggle checked={appState.ecoMode} label="Tasarruf modu" onToggle={() => appState.toggleEcoMode()} />
+        <SettingRow title={t("Tasarruf modu")} hint={t("Efektleri kapatır, daha az bellek ve pil harcar.")}>
+          <Toggle checked={appState.ecoMode} label={t("Tasarruf modu")} onToggle={() => appState.toggleEcoMode()} />
           {#snippet more()}
             <button
               type="button"
@@ -620,7 +659,7 @@
               onclick={() => (ecoDetails = !ecoDetails)}
               class="mt-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
             >
-              Tasarruf modunda neler değişsin?
+              {t("Tasarruf modunda neler değişsin?")}
               <Icon
                 name="chevron-down"
                 size={12}
@@ -646,50 +685,48 @@
         </SettingRow>
         <!-- macOS does not tell which WebKit processes belong to Spox, so only the core is shown. -->
         <SettingRow
-          title="Bellek kullanımı"
-          badge={usage?.powerLabel}
+          title={t("Bellek kullanımı")}
+          badge={fromEngine(usage?.powerLabel ?? "")}
           hint={!usage
-            ? "Ölçülüyor..."
+            ? t("Ölçülüyor...")
             : IS_MAC
-              ? `Çekirdek ${Math.round(usage.coreRamMb)} MB`
-              : `Şu an ${Math.round(usage.totalRamMb)} MB. Pencere kapalıyken ${Math.round(usage.coreRamMb)} MB.`}
+              ? t("Çekirdek {0} MB", Math.round(usage.coreRamMb))
+              : t("Şu an {0} MB. Pencere kapalıyken {1} MB.", Math.round(usage.totalRamMb), Math.round(usage.coreRamMb))}
         >
           <button type="button" onclick={() => void handleTrimMemory()} disabled={trimmingMemory} class={BUTTON}>
-            {trimmingMemory ? "Temizleniyor..." : "Şimdi temizle"}
+            {trimmingMemory ? t("Temizleniyor...") : t("Şimdi temizle")}
           </button>
         </SettingRow>
         <SettingRow
-          title="Belleği kendiliğinden temizle"
+          title={t("Belleği kendiliğinden temizle")}
           hint={appState.lastMemoryCleanAt
-            ? `Son temizlik: ${formatTime(appState.lastMemoryCleanAt)}`
-            : "Kullanılmayan bellek belirli aralıklarla bırakılır."}
+            ? t("Son temizlik: {0}", formatTime(appState.lastMemoryCleanAt))
+            : t("Kullanılmayan bellek belirli aralıklarla bırakılır.")}
         >
           <Segmented
-            label="Belleği kendiliğinden temizle"
+            label={t("Belleği kendiliğinden temizle")}
             value={appState.autoMemoryCleanMinutes}
             options={CLEAN_INTERVALS}
             onSelect={(minutes) => appState.setAutoMemoryCleanMinutes(minutes)}
           />
         </SettingRow>
         <SettingRow
-          title="Önbellek"
-          hint={`Kapaklar ve listeler diskte ${formatBytes(
-            (spotifyStore.cacheStats?.dbSizeBytes ?? 0) + (spotifyStore.cacheStats?.coverSizeBytes ?? 0)
-          )} yer kaplıyor.`}
+          title={t("Önbellek")}
+          hint={t("Kapaklar ve listeler diskte {0} yer kaplıyor.", formatBytes( (spotifyStore.cacheStats?.dbSizeBytes ?? 0) + (spotifyStore.cacheStats?.coverSizeBytes ?? 0) ))}
         >
-          <button type="button" onclick={() => spotifyStore.purgeCache()} class={BUTTON}>Temizle</button>
+          <button type="button" onclick={() => spotifyStore.purgeCache()} class={BUTTON}>{t("Temizle")}</button>
         </SettingRow>
       {:else}
         {#if spotifyStore.isAuthenticated}
           {#if WEB_SDK_SUPPORTED || spotifyStore.soloist?.supported}
             <SettingRow
-              title="Şarkıları çalan motor"
+              title={t("Şarkıları çalan motor")}
               badge={engineState}
-              hint="Çoğu hesapta Spox yeterli. Spotify şarkı anahtarlarını vermezse diğerlerini dene."
+              hint={t("Spox motoru daha çok eski hesaplarda çalar. Sende çalmıyorsa başka bir motor seç.")}
               error={spotifyStore.audioEngineMode !== "native" ? spotifyStore.officialError : null}
             >
               <Segmented
-                label="Şarkıları çalan motor"
+                label={t("Şarkıları çalan motor")}
                 value={spotifyStore.audioEngineMode}
                 options={engines}
                 onSelect={(mode) => void selectEngine(mode)}
@@ -698,12 +735,12 @@
           {/if}
 
           <SettingRow
-            title="Spox motoru"
-            badge={spotifyStore.localEngine?.running ? "Çalışıyor" : "Kapalı"}
+            title={t("Spox motoru")}
+            badge={spotifyStore.localEngine?.running ? t("Çalışıyor") : t("Kapalı")}
             hint={spotifyStore.audioEngineMode !== "native"
-              ? "Şarkıları başka bir motor çalıyor. Listeler ve arama için bu da açık kalmalı."
-              : "Ses gelmiyorsa yeniden başlat. Spotify Premium gerekir."}
-            error={spotifyStore.localEngine?.lastError}
+              ? t("Şarkıları başka bir motor çalıyor. Listeler ve arama için bu da açık kalmalı.")
+              : t("Ses gelmiyorsa yeniden başlat. Spotify Premium gerekir.")}
+            error={fromEngine(spotifyStore.localEngine?.lastError ?? "")}
           >
             {#if spotifyStore.localEngine?.running}
               <button
@@ -712,7 +749,7 @@
                 onclick={() => spotifyStore.stopLocalAudio()}
                 class={BUTTON}
               >
-                Durdur
+                {t("Durdur")}
               </button>
               <button
                 type="button"
@@ -720,7 +757,7 @@
                 onclick={() => spotifyStore.restartLocalAudio()}
                 class={BUTTON}
               >
-                Yeniden başlat
+                {t("Yeniden başlat")}
               </button>
             {:else}
               <button
@@ -729,7 +766,7 @@
                 onclick={() => spotifyStore.startLocalAudio()}
                 class={PRIMARY}
               >
-                Başlat
+                {t("Başlat")}
               </button>
             {/if}
           </SettingRow>
@@ -738,62 +775,52 @@
             <SettingRow
               title="Soloist"
               badge={!soloistInstalled
-                ? "Kurulu değil"
+                ? t("Kurulu değil")
                 : soloistDays === null
-                  ? "Kurulu"
+                  ? t("Kurulu")
                   : spotifyStore.soloistExpired
-                    ? "Süresi doldu"
-                    : `${soloistDays} gün geçerli`}
+                    ? t("Süresi doldu")
+                    : t("{0} gün geçerli", soloistDays)}
               hint={confirmRemoveSoloist
-                ? "Soloist ve kaydettiğin anahtar bu bilgisayardan silinsin mi?"
-                : "Spotify'ın kendi küçük oynatıcısı. Premium ve sana ait bir API anahtarı gerekir."}
+                ? t("Soloist ve kaydettiğin anahtar bu bilgisayardan silinsin mi?")
+                : t("Spotify'ın kendi küçük oynatıcısı. Premium ve sana ait bir API anahtarı gerekir.")}
             >
               {#if confirmRemoveSoloist}
                 <button type="button" onclick={() => (confirmRemoveSoloist = false)} class={BUTTON}>
-                  Vazgeç
+                  {t("Vazgeç")}
                 </button>
-                <button type="button" onclick={() => void deleteSoloist()} class={DANGER}>Sil</button>
+                <button type="button" onclick={() => void deleteSoloist()} class={DANGER}>{t("Sil")}</button>
               {:else}
-                {#if soloistInstalled && !soloistGuide}
+                {#if soloistInstalled}
                   <button type="button" onclick={() => (confirmRemoveSoloist = true)} class={BUTTON}>
-                    Kaldır
+                    {t("Kaldır")}
                   </button>
                 {/if}
                 <button
                   type="button"
-                  onclick={() =>
-                    soloistGuide
-                      ? (soloistGuide = null)
-                      : void openSoloistGuide(soloistInstalled ? "update" : "setup")}
+                  onclick={() => (appState.soloistSetup = soloistInstalled ? "update" : "setup")}
                   class={BUTTON}
                 >
-                  {soloistGuide ? "Kapat" : soloistInstalled ? "Yenisini kur" : "Adım adım kur"}
+                  {soloistInstalled ? t("Yenisini kur") : t("Adım adım kur")}
                 </button>
-                {#if soloistSignedOut && !soloistGuide}
-                  <button type="button" onclick={() => void openSoloistGuide("setup")} class={PRIMARY}>
-                    Hesabı bağla
+                {#if soloistSignedOut}
+                  <button type="button" onclick={() => (appState.soloistSetup = "setup")} class={PRIMARY}>
+                    {t("Hesabı bağla")}
                   </button>
                 {/if}
               {/if}
-              {#snippet more()}
-                {#if soloistGuide}
-                  <div class="spox-view-enter mt-3" bind:this={soloistGuideEl}>
-                    <SoloistGuide update={soloistGuide === "update"} onReady={onSoloistReady} />
-                  </div>
-                {/if}
-              {/snippet}
             </SettingRow>
           {/if}
 
           {#if WEB_SDK_SUPPORTED}
             {@const clientId = spotifyStore.authStatus?.websdkClientId}
             <SettingRow
-              title="Uyumlu motorun kimliği"
-              badge={clientId ? `${clientId.slice(0, 6)}…${clientId.slice(-5)}` : "Bağlı değil"}
-              hint="Yalnızca Uyumlu motoru kullanacaksan gerekir (Client ID)."
+              title={t("Uyumlu motorun kimliği")}
+              badge={clientId ? `${clientId.slice(0, 6)}…${clientId.slice(-5)}` : t("Bağlı değil")}
+              hint={t("Yalnızca Uyumlu motoru kullanacaksan gerekir (Client ID).")}
             >
               <button type="button" onclick={() => (showClientIdEditor = !showClientIdEditor)} class={BUTTON}>
-                {showClientIdEditor ? "Kapat" : clientId ? "Değiştir" : "Adım adım bağla"}
+                {showClientIdEditor ? t("Kapat") : clientId ? t("Değiştir") : t("Adım adım bağla")}
               </button>
               {#snippet more()}
                 {#if showClientIdEditor || (spotifyStore.audioEngineMode === "web-sdk" && spotifyStore.officialError?.includes("Client ID"))}
@@ -812,8 +839,9 @@
           {/if}
         {/if}
 
-        <SettingRow title="Hata kayıtları" hint="Bir sorun bildirirken kopyalayıp gönderebilirsin.">
-          <button type="button" onclick={() => void copyDiagLogs()} class={BUTTON}>Kopyala</button>
+        {#if !IS_MAC}<TerminalSetting />{/if}
+        <SettingRow title={t("Hata kayıtları")} hint={t("Bir sorun bildirirken kopyalayıp gönderebilirsin.")}>
+          <button type="button" onclick={() => void copyDiagLogs()} class={BUTTON}>{t("Kopyala")}</button>
           <button
             type="button"
             onclick={() => {
@@ -822,7 +850,7 @@
             }}
             class={BUTTON}
           >
-            {diagOpen ? "Gizle" : "Göster"}
+            {diagOpen ? t("Gizle") : t("Göster")}
           </button>
           {#snippet more()}
             {#if diagOpen}
@@ -830,7 +858,7 @@
                 {#each diagLogs as line, i (i)}
                   <div class="break-all {line.includes('[ERROR]') ? 'text-amber-300' : ''}">{line}</div>
                 {:else}
-                  <div class="text-[#787d89]">Kayıtlı hata yok.</div>
+                  <div class="text-[#787d89]">{t("Kayıtlı hata yok.")}</div>
                 {/each}
               </div>
               {#if diagLogs.length > 0}
@@ -842,7 +870,7 @@
                   }}
                   class="mt-2 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
                 >
-                  Kayıtları sil
+                  {t("Kayıtları sil")}
                 </button>
               {/if}
             {/if}

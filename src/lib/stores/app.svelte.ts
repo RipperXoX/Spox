@@ -1,10 +1,23 @@
-import { setUiZoom, type CoverTint, type PodcastShow } from "../ipc/commands";
+import { t } from "../i18n";
+import {
+  setUiZoom,
+  type CoverTint,
+  type PlaylistSummary,
+  type PodcastShow,
+  type SpotifyFolder,
+} from "../ipc/commands";
+import {
+  orderAfterPlaying,
+  PLAYLIST_SORTS,
+  type PlaylistFolder,
+  type PlaylistLayout,
+  type PlaylistSortMode,
+} from "../playlistOrder";
 import { grainTile, type Rgb } from "../softLight";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
 export type RightPaneMode = "info" | "queue" | "recent" | "friends";
-export type PlaylistSortMode = "default" | "alpha" | "tracks";
 
 interface Theme {
   id: string;
@@ -19,28 +32,28 @@ interface Theme {
 }
 
 export const THEMES = [
-  { id: "dark", label: "Koyu", accent: "#38d9e8", colors: ["#111214", "#151619", "#191b1f", "#1e2026"] },
-  { id: "amoled", label: "Gece", accent: "#38d9e8", colors: ["#050608", "#0a0b0e", "#0e1014", "#16181d"] },
-  { id: "graphite", label: "Grafit", accent: "#d6d9e0", colors: ["#161616", "#1c1c1c", "#222222", "#2b2b2b"] },
-  { id: "ocean", label: "Okyanus", accent: "#5fb3ff", colors: ["#0a1019", "#0f1724", "#141e2e", "#1a263a"] },
-  { id: "nordic", label: "Kutup", accent: "#88c0d0", colors: ["#20252f", "#272d38", "#2e3440", "#394150"] },
-  { id: "forest", label: "Orman", accent: "#4cc38a", colors: ["#09110e", "#0e1915", "#13211c", "#1a2c25"] },
-  { id: "violet", label: "Mor Gece", accent: "#b69cff", colors: ["#100d1a", "#161224", "#1c172e", "#26203d"] },
-  { id: "wine", label: "Şarap", accent: "#f2788f", colors: ["#150b0f", "#1d1015", "#25151b", "#321d25"] },
-  { id: "coffee", label: "Kahve", accent: "#e0a870", colors: ["#14100d", "#1b1612", "#231c17", "#2f2620"] },
-  { id: "glass", label: "Cam", glass: true, accent: "#8fd3ff", colors: ["#10141c", "#171c26", "#1c2230", "#262d3d"] },
-  { id: "light", label: "Açık", light: true, accent: "#38d9e8", colors: ["#eaecf0", "#f3f4f7", "#fafbfc", "#ffffff"] },
-  { id: "cream", label: "Krem", light: true, accent: "#c0703c", colors: ["#ece5d8", "#f4eee3", "#fbf7ef", "#fffdf8"] },
-  { id: "lavender", label: "Lavanta", light: true, accent: "#7c5cd6", colors: ["#e6e2f1", "#efecf7", "#f8f6fc", "#ffffff"] },
+  { id: "dark", label: t("Koyu"), accent: "#38d9e8", colors: ["#111214", "#151619", "#191b1f", "#1e2026"] },
+  { id: "amoled", label: t("Gece"), accent: "#38d9e8", colors: ["#050608", "#0a0b0e", "#0e1014", "#16181d"] },
+  { id: "graphite", label: t("Grafit"), accent: "#d6d9e0", colors: ["#161616", "#1c1c1c", "#222222", "#2b2b2b"] },
+  { id: "ocean", label: t("Okyanus"), accent: "#5fb3ff", colors: ["#0a1019", "#0f1724", "#141e2e", "#1a263a"] },
+  { id: "nordic", label: t("Kutup"), accent: "#88c0d0", colors: ["#20252f", "#272d38", "#2e3440", "#394150"] },
+  { id: "forest", label: t("Orman"), accent: "#4cc38a", colors: ["#09110e", "#0e1915", "#13211c", "#1a2c25"] },
+  { id: "violet", label: t("Mor Gece"), accent: "#b69cff", colors: ["#100d1a", "#161224", "#1c172e", "#26203d"] },
+  { id: "wine", label: t("Şarap"), accent: "#f2788f", colors: ["#150b0f", "#1d1015", "#25151b", "#321d25"] },
+  { id: "coffee", label: t("Kahve"), accent: "#e0a870", colors: ["#14100d", "#1b1612", "#231c17", "#2f2620"] },
+  { id: "glass", label: t("Cam"), glass: true, accent: "#8fd3ff", colors: ["#10141c", "#171c26", "#1c2230", "#262d3d"] },
+  { id: "light", label: t("Açık#tema"), light: true, accent: "#38d9e8", colors: ["#eaecf0", "#f3f4f7", "#fafbfc", "#ffffff"] },
+  { id: "cream", label: t("Krem"), light: true, accent: "#c0703c", colors: ["#ece5d8", "#f4eee3", "#fbf7ef", "#fffdf8"] },
+  { id: "lavender", label: t("Lavanta"), light: true, accent: "#7c5cd6", colors: ["#e6e2f1", "#efecf7", "#f8f6fc", "#ffffff"] },
 ] as const satisfies readonly Theme[];
 export type ThemeMode = (typeof THEMES)[number]["id"];
 
 /** What is behind the full screen player. */
 export const FULLSCREEN_BACKGROUNDS = [
-  { value: "cover", label: "Bulanık kapak" },
-  { value: "flow", label: "Akan renkler" },
-  { value: "tint", label: "Kapak rengi" },
-  { value: "plain", label: "Sade" },
+  { value: "cover", label: t("Bulanık kapak") },
+  { value: "flow", label: t("Akan renkler") },
+  { value: "tint", label: t("Kapak rengi") },
+  { value: "plain", label: t("Sade") },
 ] as const;
 export type FullscreenBackground = (typeof FULLSCREEN_BACKGROUNDS)[number]["value"];
 
@@ -49,12 +62,12 @@ function themeOf(id: string): Theme {
 }
 
 export const ACCENT_PRESETS: { id: string; label: string; hex: string }[] = [
-  { id: "turquoise", label: "Turkuaz", hex: "#38d9e8" },
-  { id: "emerald", label: "Yeşil", hex: "#2ec26b" },
-  { id: "violet", label: "Ametist", hex: "#a78bfa" },
-  { id: "coral", label: "Mercan", hex: "#fb7185" },
-  { id: "amber", label: "Kehribar", hex: "#fbbf24" },
-  { id: "sky", label: "Buz Mavisi", hex: "#60a5fa" },
+  { id: "turquoise", label: t("Turkuaz"), hex: "#38d9e8" },
+  { id: "emerald", label: t("Yeşil"), hex: "#2ec26b" },
+  { id: "violet", label: t("Ametist"), hex: "#a78bfa" },
+  { id: "coral", label: t("Mercan"), hex: "#fb7185" },
+  { id: "amber", label: t("Kehribar"), hex: "#fbbf24" },
+  { id: "sky", label: t("Buz Mavisi"), hex: "#60a5fa" },
 ];
 
 export const UI_SCALE_PRESETS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
@@ -89,8 +102,16 @@ interface PersistedSettings {
   splitWidth: number;
   pinnedPlaylistIds?: string[];
   playlistSort?: PlaylistSortMode;
+  playlistOrder?: string[];
+  playlistFolders?: PlaylistFolder[];
+  playlistFolderOf?: Record<string, string>;
+  spotifyFolders?: Record<string, string[]>;
   crossfadeSeconds?: number;
+  shortcutKeys?: Record<string, string>;
 }
+
+/** What a folder made of two playlists is called until the user names it. */
+const NEW_FOLDER_NAME = t("Yeni klasör");
 
 function loadSettings(): Partial<PersistedSettings> {
   if (typeof localStorage === "undefined") return {};
@@ -149,6 +170,8 @@ class AppSettingsStore {
   theme = $state<ThemeMode>("dark");
   accentColor = $state<string>(DEFAULT_ACCENT_HEX);
   ecoMode = $state(false);
+  /// A game fills the screen, see `gameMode.ts`.
+  inGame = $state(false);
   /// Eco was turned on by the battery, so the charger turns it off again.
   private ecoFromBattery = false;
   ecoAutoBattery = $state(true);
@@ -172,11 +195,32 @@ class AppSettingsStore {
   rightPaneMode = $state<RightPaneMode>("info");
   pinnedPlaylistIds = $state<string[]>([]);
   playlistSort = $state<PlaylistSortMode>("default");
+  /// Order and folders are kept on this computer. A folder only goes to Spotify when the user asks.
+  playlistOrder = $state.raw<string[]>([]);
+  playlistFolders = $state.raw<PlaylistFolder[]>([]);
+  playlistFolderOf = $state.raw<Record<string, string>>({});
+  /// What Spotify's own folders held when they were last looked at.
+  private spotifyFolders: Record<string, string[]> = {};
   crossfadeSeconds = $state<number>(0);
   coverTint = $state<CoverTint | null>(null);
   commandPaletteOpen = $state(false);
+  /// Where the settings page has to go next.
+  settingsSection = $state<string | null>(null);
+  /// Only what the user changed. An empty text means that the shortcut was taken away.
+  shortcutKeys = $state.raw<Record<string, string>>({});
   /// Set while the window for pasted Spotify links is open.
   linkModal = $state<{ link: string } | null>(null);
+  /// The page that installs Soloist, or puts a newer one over it.
+  soloistSetup = $state<"setup" | "update" | null>(null);
+  /// The window for the copies of a playlist and for cleaning it up.
+  playlistCare = $state<{
+    id: string;
+    name: string;
+    canEdit: boolean;
+    gone?: boolean;
+    page?: "clean" | "copies";
+  } | null>(null);
+  releaseNotesOpen = $state(false);
   /// A show the podcast page opens next.
   showToOpen = $state<PodcastShow | null>(null);
   /// The search page starts with people.
@@ -265,16 +309,18 @@ class AppSettingsStore {
     if (Array.isArray(saved.pinnedPlaylistIds)) {
       this.pinnedPlaylistIds = saved.pinnedPlaylistIds.filter((x): x is string => typeof x === "string");
     }
-    if (
-      saved.playlistSort === "default" ||
-      saved.playlistSort === "alpha" ||
-      saved.playlistSort === "tracks"
-    ) {
-      this.playlistSort = saved.playlistSort;
+    if (PLAYLIST_SORTS.some((sort) => sort.id === saved.playlistSort)) {
+      this.playlistSort = saved.playlistSort!;
     }
+    if (Array.isArray(saved.playlistOrder)) this.playlistOrder = saved.playlistOrder;
+    if (Array.isArray(saved.playlistFolders)) this.playlistFolders = saved.playlistFolders;
+    this.playlistFolderOf = saved.playlistFolderOf ?? {};
+    this.spotifyFolders = saved.spotifyFolders ?? {};
+    this.removeBareFolders();
     if (typeof saved.crossfadeSeconds === "number" && Number.isFinite(saved.crossfadeSeconds)) {
       this.crossfadeSeconds = Math.max(0, Math.min(12, Math.round(saved.crossfadeSeconds)));
     }
+    this.shortcutKeys = saved.shortcutKeys ?? {};
     applyThemeClass(this.theme);
     applyAccentColor(this.accentColor);
   }
@@ -312,7 +358,12 @@ class AppSettingsStore {
         splitWidth: this.splitWidth,
         pinnedPlaylistIds: this.pinnedPlaylistIds,
         playlistSort: this.playlistSort,
+        playlistOrder: this.playlistOrder,
+        playlistFolders: this.playlistFolders,
+        playlistFolderOf: this.playlistFolderOf,
+        spotifyFolders: this.spotifyFolders,
         crossfadeSeconds: this.crossfadeSeconds,
+        shortcutKeys: this.shortcutKeys,
       };
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
     } catch {
@@ -385,7 +436,7 @@ class AppSettingsStore {
   }
 
   get isGlass(): boolean {
-    return Boolean(themeOf(this.theme).glass) && !this.ecoMode;
+    return Boolean(themeOf(this.theme).glass) && !this.calm;
   }
 
   get isLight(): boolean {
@@ -407,7 +458,7 @@ class AppSettingsStore {
 
     if (
       typeof document === "undefined" ||
-      this.ecoMode ||
+      this.calm ||
       typeof document.startViewTransition !== "function"
     ) {
       apply();
@@ -465,6 +516,11 @@ class AppSettingsStore {
 
   toggleTheme(origin?: { x: number; y: number }) {
     this.setTheme(this.isLight ? "dark" : "light", origin);
+  }
+
+  /// No effects now, whether to save power or to leave it to a game.
+  get calm(): boolean {
+    return this.ecoMode || this.inGame;
   }
 
   toggleEcoMode() {
@@ -554,6 +610,18 @@ class AppSettingsStore {
     this.persist();
   }
 
+  /// Without a combo the shortcut has its first keys again.
+  setShortcut(id: string, combo: string | undefined) {
+    const { [id]: _, ...rest } = this.shortcutKeys;
+    this.shortcutKeys = combo === undefined ? rest : { ...rest, [id]: combo };
+    this.persist();
+  }
+
+  resetShortcuts(keys: Record<string, string> = {}) {
+    this.shortcutKeys = keys;
+    this.persist();
+  }
+
   toggleCommandPalette() {
     this.commandPaletteOpen = !this.commandPaletteOpen;
   }
@@ -579,6 +647,186 @@ class AppSettingsStore {
 
   setPlaylistSort(mode: PlaylistSortMode) {
     this.playlistSort = mode;
+    this.persist();
+  }
+
+  get playlistLayout(): PlaylistLayout {
+    return {
+      sort: this.playlistSort,
+      order: this.playlistOrder,
+      pinned: this.pinnedPlaylistIds,
+      folders: this.playlistFolders,
+      folderOf: this.playlistFolderOf,
+    };
+  }
+
+  playlistPlayed(playlistId: string, playlists: PlaylistSummary[]) {
+    if (this.playlistSort !== "default" || !playlists.some((p) => p.id === playlistId)) return;
+    this.playlistOrder = orderAfterPlaying(playlistId, playlists, this.playlistLayout);
+    this.persist();
+  }
+
+  /// Takes over what was dragged. A list sorted by name or size is in the user's own order then.
+  setPlaylistOrder(order: string[]) {
+    this.playlistOrder = order;
+    if (this.playlistSort !== "default") this.playlistSort = "manual";
+    this.persist();
+  }
+
+  /// `folderId` is null for a playlist that is in no folder. Tells whether the folder it was in is
+  /// gone now.
+  setPlaylistFolder(playlistId: string, folderId: string | null): boolean {
+    const { [playlistId]: _, ...rest } = this.playlistFolderOf;
+    this.playlistFolderOf = folderId ? { ...rest, [playlistId]: folderId } : rest;
+    const before = this.playlistFolders.length;
+    this.removeBareFolders();
+    this.persist();
+    return this.playlistFolders.length < before;
+  }
+
+  /// A folder nobody gave a name or a picture is of no use once it is empty.
+  private removeBareFolders() {
+    const used = new Set(Object.values(this.playlistFolderOf));
+    const kept = this.playlistFolders.filter(
+      (f) => used.has(f.id) || f.cover || f.name !== NEW_FOLDER_NAME
+    );
+    if (kept.length < this.playlistFolders.length) this.playlistFolders = kept;
+  }
+
+  /// Returns what brings the folders and the order back to how they are now.
+  rememberPlaylistFolders(): () => void {
+    const { playlistFolders, playlistFolderOf, playlistOrder, playlistSort } = this;
+    return () => {
+      Object.assign(this, { playlistFolders, playlistFolderOf, playlistOrder, playlistSort });
+      this.persist();
+    };
+  }
+
+  createPlaylistFolder(name: string): PlaylistFolder {
+    const folder = { id: `folder:${crypto.randomUUID()}`, name, open: true };
+    this.playlistFolders = [...this.playlistFolders, folder];
+    this.persist();
+    return folder;
+  }
+
+  /// Makes a folder of two playlists in the place of the second one. `order` is what is shown.
+  combinePlaylists(playlistId: string, targetId: string, order: string[]): PlaylistFolder {
+    const folder = this.createPlaylistFolder(NEW_FOLDER_NAME);
+    this.playlistFolderOf = {
+      ...this.playlistFolderOf,
+      [playlistId]: folder.id,
+      [targetId]: folder.id,
+    };
+    if (this.playlistSort === "default" || this.playlistSort === "manual") {
+      const rest = order.filter((id) => id !== playlistId);
+      this.playlistOrder = rest.flatMap((id) =>
+        id === targetId ? [folder.id, targetId, playlistId] : [id]
+      );
+    }
+    this.removeBareFolders();
+    this.persist();
+    return folder;
+  }
+
+  renamePlaylistFolder(folderId: string, name: string) {
+    this.playlistFolders = this.playlistFolders.map((f) => (f.id === folderId ? { ...f, name } : f));
+    this.persist();
+  }
+
+  /// Without a picture the folder shows the covers of its playlists again.
+  setPlaylistFolderCover(folderId: string, cover: string | undefined) {
+    this.playlistFolders = this.playlistFolders.map((f) => (f.id === folderId ? { ...f, cover } : f));
+    this.persist();
+  }
+
+  togglePlaylistFolder(folderId: string) {
+    this.playlistFolders = this.playlistFolders.map((f) =>
+      f.id === folderId ? { ...f, open: !f.open } : f
+    );
+    this.persist();
+  }
+
+  /// The playlists in it stay. Returns what brings the folder back.
+  removePlaylistFolder(folderId: string): () => void {
+    const folder = this.playlistFolders.find((f) => f.id === folderId);
+    const inside = Object.keys(this.playlistFolderOf).filter(
+      (id) => this.playlistFolderOf[id] === folderId
+    );
+    this.playlistFolders = this.playlistFolders.filter((f) => f.id !== folderId);
+    this.playlistFolderOf = Object.fromEntries(
+      Object.entries(this.playlistFolderOf).filter(([, id]) => id !== folderId)
+    );
+    this.persist();
+    return () => {
+      if (!folder) return;
+      this.playlistFolders = [...this.playlistFolders, folder];
+      const back = inside.filter((id) => !this.playlistFolderOf[id]);
+      this.playlistFolderOf = {
+        ...this.playlistFolderOf,
+        ...Object.fromEntries(back.map((id) => [id, folderId])),
+      };
+      this.persist();
+    };
+  }
+
+  /// Takes over what is new in Spotify's folders. What the user changed in Spox stays that way.
+  adoptSpotifyFolders(found: SpotifyFolder[]) {
+    const folders = [...this.playlistFolders];
+    const folderOf = { ...this.playlistFolderOf };
+    const seen = { ...this.spotifyFolders };
+    for (const { id: spotifyId, name, playlistIds } of found) {
+      const id = `folder:${spotifyId}`;
+      const before = seen[id];
+      if (!before) folders.push({ id, name, open: false });
+      seen[id] = playlistIds;
+      const known = folders.findIndex((f) => f.id === id);
+      if (known >= 0) folders[known] = { ...folders[known], spotifyName: name };
+      // Deleted in Spox.
+      if (!folders.some((f) => f.id === id)) continue;
+      for (const playlistId of playlistIds) {
+        if (!before?.includes(playlistId)) folderOf[playlistId] ??= id;
+      }
+    }
+    const there = new Set(found.map((f) => `folder:${f.id}`));
+    this.playlistFolders = folders.map((f) =>
+      f.spotifyName !== undefined && !there.has(f.id) ? { ...f, spotifyName: undefined } : f
+    );
+    this.playlistFolderOf = folderOf;
+    this.spotifyFolders = seen;
+    this.persist();
+  }
+
+  /// The id Spotify knows the folder by. A folder made in Spox gets one of the same form.
+  spotifyIdOfFolder(folderId: string): string {
+    return folderId.replace(/^folder:/, "").replaceAll("-", "").slice(0, 16);
+  }
+
+  /// Whether the folder in Spotify looks different from this one.
+  folderDiffersInSpotify(folderId: string, playlistIds: string[]): boolean {
+    const folder = this.playlistFolders.find((f) => f.id === folderId);
+    const there = this.spotifyFolders[folderId] ?? [];
+    return folder?.spotifyName !== folder?.name || there.join() !== playlistIds.join();
+  }
+
+  /// Notes that Spotify has the folder now, and takes over the id it has there.
+  folderSavedToSpotify(folderId: string, playlistIds: string[]) {
+    const id = `folder:${this.spotifyIdOfFolder(folderId)}`;
+    const swap = (other: string) => (other === folderId ? id : other);
+    this.playlistFolders = this.playlistFolders.map((f) =>
+      f.id === folderId ? { ...f, id, spotifyName: f.name } : f
+    );
+    this.playlistFolderOf = Object.fromEntries(
+      Object.entries(this.playlistFolderOf).map(([playlist, folder]) => [playlist, swap(folder)])
+    );
+    this.playlistOrder = this.playlistOrder.map(swap);
+    this.spotifyFolders = { ...this.spotifyFolders, [id]: playlistIds };
+    this.persist();
+  }
+
+  folderGoneFromSpotify(folderId: string) {
+    this.playlistFolders = this.playlistFolders.map((f) =>
+      f.id === folderId ? { ...f, spotifyName: undefined } : f
+    );
     this.persist();
   }
 

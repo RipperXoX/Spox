@@ -11,7 +11,7 @@
     --line: rgba(255, 255, 255, 0.15);
     --bg: #12141a;
     --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-    --shadow: 0 8px 14px rgba(0, 0, 0, 0.34);
+    --shadow: 0 3px 7px rgba(0, 0, 0, 0.36);
     --text-shadow: none;
     --radius: 18px;
     --cover-radius: 12px;
@@ -160,6 +160,32 @@
   .vinyl .eq { display: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  .sung { display: none; }
+  /* Always as high as for a long line, because the box in OBS does not grow with the words. */
+  .lyrics .widget { width: 620px; height: 120px; padding: 0 22px; }
+  .lyrics .cover-wrap { width: 62px; height: 62px; }
+  .lyrics.with-lines .meta > :not(.sung) { display: none; }
+  .lyrics.with-lines .sung { display: block; }
+  /* The room around the words is for their shadow, which would be cut off otherwise. */
+  .sung-now, .sung-next { padding: 10px; margin: -10px; overflow: hidden; }
+  .sung-now { font-size: 24px; line-height: 1.28; font-weight: 700; letter-spacing: -0.02em; max-height: 82px; }
+  .sung-next {
+    margin-top: -16px;
+    font-size: 15px;
+    line-height: 1.35;
+    font-weight: 500;
+    color: var(--sub);
+    min-height: calc(1.35em + 20px);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .sung-now.new, .sung-next.new { animation: rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(9px); } }
+  .sung-now span { transition: opacity 180ms linear; opacity: 0.4; }
+  .sung-now span.said { opacity: 1; }
+  .align-center.lyrics .sung { text-align: center; }
+  .align-right.lyrics .sung { text-align: right; }
+
   /* Themes */
   .theme-light {
     --bg: #ffffff;
@@ -167,7 +193,7 @@
     --sub: rgba(21, 23, 28, 0.64);
     --line: rgba(21, 23, 28, 0.13);
     --edge: inset 0 0 0 1px rgba(21, 23, 28, 0.07);
-    --shadow: 0 8px 14px rgba(0, 0, 0, 0.2);
+    --shadow: 0 3px 7px rgba(0, 0, 0, 0.22);
   }
   .theme-glass {
     --bg: linear-gradient(135deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.1)), rgba(28, 32, 42, 0.42);
@@ -231,6 +257,10 @@
       <div class="eq"><span></span><span></span><span></span></div>
     </div>
     <div class="meta">
+      <div class="sung">
+        <div id="sung-now" class="sung-now"></div>
+        <div id="sung-next" class="sung-next"></div>
+      </div>
       <div id="title" class="line title"><span></span></div>
       <div id="artist" class="line artist"><span></span></div>
       <div id="album" class="line album"><span></span></div>
@@ -246,9 +276,13 @@
   const isPreview = window.parent !== window;
   const el = (id) => document.getElementById(id);
   const widget = el("widget");
-  const LAYOUTS = ["card", "compact", "vertical", "vinyl"];
+  const LAYOUTS = ["card", "compact", "vertical", "vinyl", "lyrics"];
+  /** A line is easier to follow when it is there a moment before it is sung. */
+  const EARLY_MS = 150;
   const THEMES = ["dark", "light", "glass", "cover", "neon", "accent", "retro", "none"];
   const CORNERS = { sharp: ["2px", "2px"], soft: ["18px", "12px"], round: ["32px", "22px"] };
+  /** The first one with which the sung line fits into its room. */
+  const SUNG_SIZES = [24, 21, 18, 16];
   const PARTS = ["cover", "eq", "bar", "time", "album"];
 
   let options = null;
@@ -257,6 +291,9 @@
   let song = {};
   let songKey = null;
   let syncedAt = 0;
+  let layout = "card";
+  let lines = [];
+  let shownLine = null;
 
   function applyOptions(query) {
     if (query === options) return;
@@ -265,7 +302,7 @@
     const pick = (name, known, fallback) => (known.includes(params.get(name)) ? params.get(name) : fallback);
     // "minimal" was a layout of its own before there were themes.
     const minimal = params.get("style") === "minimal";
-    const layout = pick("style", LAYOUTS, "card");
+    layout = pick("style", LAYOUTS, "card");
     const root = document.documentElement;
     root.className = "theme-" + pick("theme", THEMES, minimal ? "none" : "dark");
     const hidden = PARTS.filter((part) => params.get(part) === "0" || (part === "album" && params.get(part) !== "1"));
@@ -289,6 +326,9 @@
     hidePaused = params.get("hidePaused") === "1";
     scrollLong = params.get("scroll") !== "0";
     fitText();
+    shownLine = null;
+    showLine();
+    loadLines();
     showState();
     if (isPreview) {
       // The free space around the card is part of the size OBS needs.
@@ -334,9 +374,69 @@
       void widget.offsetWidth;
       widget.classList.add("changed");
       fitText();
+      if (!isPreview) lines = [];
+      loadLines();
     }
     showState();
     showProgress();
+    showLine();
+  }
+
+  /** Spox needs a moment to find the lines of a new song, and the song may be over by then. */
+  let linesOf = null;
+  async function loadLines() {
+    if (isPreview || layout !== "lyrics" || !song.title || linesOf === songKey) return;
+    const key = (linesOf = songKey);
+    try {
+      const answer = await (await fetch("/api/lyrics", { cache: "no-store" })).json();
+      if (key !== songKey) return;
+      if (answer.title === song.title) lines = answer.lines || [];
+      else linesOf = null;
+      shownLine = null;
+      showLine();
+    } catch (_) {
+      linesOf = null;
+    }
+  }
+
+  function position() {
+    const passed = song.isPlaying ? performance.now() - syncedAt : 0;
+    return Math.min(song.durationMs || 0, (song.progressMs || 0) + passed);
+  }
+
+  function showLine() {
+    const withLines = layout === "lyrics" && lines.length > 0;
+    document.body.classList.toggle("with-lines", withLines);
+    if (!withLines) return;
+    const now = position() + EARLY_MS;
+    let index = -1;
+    while (index + 1 < lines.length && lines[index + 1].timeMs <= now) index += 1;
+    const line = lines[index];
+    if (index !== shownLine) {
+      shownLine = index;
+      const words = line && line.words && line.words.length ? line.words : null;
+      const box = el("sung-now");
+      box.replaceChildren();
+      for (const word of words || [{ text: (line && line.text) || "♪", timeMs: 0 }]) {
+        const span = document.createElement("span");
+        span.textContent = word.text;
+        box.append(span);
+      }
+      for (const size of SUNG_SIZES) {
+        box.style.fontSize = size + "px";
+        if (box.scrollHeight <= box.clientHeight + 1) break;
+      }
+      el("sung-next").textContent = (lines[index + 1] && lines[index + 1].text) || "";
+      for (const id of ["sung-now", "sung-next"]) {
+        el(id).classList.remove("new");
+        void el(id).offsetWidth;
+        el(id).classList.add("new");
+      }
+    }
+    const words = line && line.words && line.words.length ? line.words : null;
+    [...el("sung-now").children].forEach((span, i) =>
+      span.classList.toggle("said", !words || words[i].timeMs <= now)
+    );
   }
 
   function clock(ms) {
@@ -346,8 +446,7 @@
 
   function showProgress() {
     if (!song.durationMs) return;
-    const passed = song.isPlaying ? performance.now() - syncedAt : 0;
-    const now = Math.min(song.durationMs, song.progressMs + passed);
+    const now = position();
     el("fill").style.width = ((now / song.durationMs) * 100).toFixed(2) + "%";
     el("time").textContent = clock(now) + " / " + clock(song.durationMs);
   }
@@ -368,6 +467,7 @@
   if (isPreview) {
     window.addEventListener("message", (event) => {
       if (event.source !== window.parent || !event.data) return;
+      if (event.data.lines) lines = event.data.lines;
       if (event.data.song) applySong(event.data.song);
       if (typeof event.data.options === "string") applyOptions(event.data.options);
     });
@@ -378,6 +478,7 @@
     setInterval(poll, 1200);
   }
   setInterval(showProgress, 250);
+  setInterval(() => layout === "lyrics" && showLine(), 80);
 </script>
 </body>
 </html>

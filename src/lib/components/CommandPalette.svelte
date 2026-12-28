@@ -1,60 +1,86 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { tick } from "svelte";
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { toggleMiniPlayer } from "../ipc/commands";
-  import { MOD_KEY } from "../platform";
+  import { keysOf, type ShortcutId } from "../shortcuts";
   import Icon from "./Icon.svelte";
+  import KeyCaps from "./KeyCaps.svelte";
 
   let query = $state("");
   let selectedIndex = $state(0);
   let inputEl = $state<HTMLInputElement | null>(null);
 
-  const actions = [
-    { id: "classic", label: "Yerleşim: Klasik", hint: "Görünüm", run: () => appState.setLayout("classic") },
-    { id: "compact", label: "Yerleşim: Kompakt", hint: "Görünüm", run: () => appState.setLayout("compact") },
-    { id: "zen", label: "Yerleşim: Odak (Zen)", hint: "Görünüm", run: () => appState.setLayout("zen") },
-    { id: "theme", label: "Tema Değiştir (Koyu / Açık)", hint: "Görünüm", run: () => appState.toggleTheme() },
-    { id: "eco", label: "Eco / Güç Tasarrufu Modunu Değiştir", hint: "Güç", run: () => appState.toggleEcoMode() },
-    { id: "pos", label: "Oynatıcı Çubuğunu Üste / Alta Taşı", hint: "Yerleşim", run: () => appState.togglePlayerPosition() },
-    { id: "split", label: "Sağ Paneli Aç / Kapat (Albüm Bilgisi & Sıra)", hint: "Panel", run: () => tabsStore.toggleSplit() },
-    { id: "lyrics", label: "Şarkı Sözleri (Büyük Ekran)", hint: "Görünüm", run: () => tabsStore.toggleLyricsMain() },
-    { id: "zoom-in", label: `Arayüzü Büyüt (${MOD_KEY} +)`, hint: "Ölçek", run: () => appState.nudgeUiScale(0.05) },
-    { id: "zoom-out", label: `Arayüzü Küçült (${MOD_KEY} -)`, hint: "Ölçek", run: () => appState.nudgeUiScale(-0.05) },
-    { id: "zoom-reset", label: `Arayüz Ölçeğini Sıfırla (${MOD_KEY} 0)`, hint: "Ölçek", run: () => appState.resetUiScale() },
-    { id: "mini", label: "Mini Oynatıcıyı Aç / Kapat", hint: "Pencere", run: () => void toggleMiniPlayer() },
+  const actions: { id: string; label: string; hint: string; keys?: ShortcutId; run: () => void }[] = [
+    { id: "classic", label: t("Yerleşim: Klasik"), hint: t("Görünüm"), run: () => appState.setLayout("classic") },
+    { id: "compact", label: t("Yerleşim: Kompakt"), hint: t("Görünüm"), run: () => appState.setLayout("compact") },
+    { id: "zen", label: t("Yerleşim: Odak (Zen)"), hint: t("Görünüm"), run: () => appState.setLayout("zen") },
+    { id: "theme", label: t("Tema Değiştir (Koyu / Açık)"), hint: t("Görünüm"), run: () => appState.toggleTheme() },
+    { id: "eco", label: t("Eco / Güç Tasarrufu Modunu Değiştir"), hint: t("Güç"), run: () => appState.toggleEcoMode() },
+    { id: "pos", label: t("Oynatıcı Çubuğunu Üste / Alta Taşı"), hint: t("Yerleşim"), run: () => appState.togglePlayerPosition() },
+    { id: "split", label: t("Sağ Paneli Aç / Kapat (Albüm Bilgisi & Sıra)"), hint: "Panel", keys: "panel", run: () => tabsStore.toggleSplit() },
+    { id: "lyrics", label: t("Şarkı Sözleri (Büyük Ekran)"), hint: t("Görünüm"), keys: "lyrics", run: () => tabsStore.toggleLyricsMain() },
+    { id: "zoom-in", label: t("Arayüzü Büyüt"), hint: t("Ölçek"), keys: "zoomIn", run: () => appState.nudgeUiScale(0.05) },
+    { id: "zoom-out", label: t("Arayüzü Küçült"), hint: t("Ölçek"), keys: "zoomOut", run: () => appState.nudgeUiScale(-0.05) },
+    { id: "zoom-reset", label: t("Arayüz Ölçeğini Sıfırla"), hint: t("Ölçek"), keys: "zoomReset", run: () => appState.resetUiScale() },
+    { id: "mini", label: t("Mini Oynatıcıyı Aç / Kapat"), hint: t("Pencere"), keys: "mini", run: () => void toggleMiniPlayer() },
     {
       id: "search",
-      label: "Keşfet & Ara Sayfasına Git",
-      hint: "Gezinme",
-      run: () => tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" }),
+      label: t("Keşfet & Ara Sayfasına Git"),
+      hint: t("Gezinme"),
+      run: () => tabsStore.openTab({ id: "search", title: t("Keşfet & Ara"), kind: "search" }),
     },
     {
       id: "link",
-      label: "Spotify Bağlantısı Aç / Ekle",
-      hint: "Gezinme",
+      label: t("Spotify Bağlantısı Aç / Ekle"),
+      hint: t("Gezinme"),
       run: () => (appState.linkModal = { link: "" }),
     },
     {
       id: "people",
-      label: "Kişi / Profil Ara",
-      hint: "Gezinme",
+      label: t("Kişi / Profil Ara"),
+      hint: t("Gezinme"),
       run: () => {
         appState.searchPeopleFirst = true;
-        tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+        tabsStore.openTab({ id: "search", title: t("Keşfet & Ara"), kind: "search" });
       },
     },
     {
+      id: "smart",
+      label: t("Akıllı Listeler"),
+      hint: t("Sayfa"),
+      run: () => tabsStore.openTab({ id: "smart", title: t("Akıllı Listeler"), kind: "smart" }),
+    },
+    {
+      id: "recap",
+      label: t("Spox Özeti"),
+      hint: t("Sayfa"),
+      run: () => tabsStore.openTab({ id: "recap", title: t("Spox Özeti"), kind: "recap" }),
+    },
+    {
       id: "podcasts",
-      label: "Podcastler Sayfasını Aç",
-      hint: "Gezinme",
-      run: () => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" }),
+      label: t("Podcastler Sayfasını Aç"),
+      hint: t("Gezinme"),
+      keys: "podcasts",
+      run: () => tabsStore.openTab({ id: "podcasts", title: t("Podcastler"), kind: "podcasts" }),
     },
     {
       id: "settings",
-      label: "Ayarları Aç",
-      hint: "Sistem",
-      run: () => tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" }),
+      label: t("Ayarları Aç"),
+      hint: t("Sistem"),
+      keys: "settings",
+      run: () => tabsStore.openTab({ id: "settings", title: t("Ayarlar"), kind: "settings" }),
+    },
+    {
+      id: "shortcuts",
+      label: t("Klavye Kısayolları"),
+      hint: t("Sistem"),
+      keys: "shortcuts",
+      run: () => {
+        appState.settingsSection = "keys";
+        tabsStore.openTab({ id: "settings", title: t("Ayarlar"), kind: "settings" });
+      },
     },
   ];
 
@@ -131,7 +157,7 @@
           bind:this={inputEl}
           type="text"
           bind:value={query}
-          placeholder="Komut veya sayfa ara..."
+          placeholder={t("Komut veya sayfa ara...")}
           class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#686d78] outline-none"
         />
       </div>
@@ -149,11 +175,15 @@
                 : 'text-[#b6bac4]'}"
             >
               <span>{action.label}</span>
-              <span class="text-[11px] text-[#6d727e]">{action.hint}</span>
+              {#if action.keys && keysOf(action.keys)[0]}
+                <KeyCaps combo={keysOf(action.keys)[0]} />
+              {:else}
+                <span class="text-[11px] text-[#6d727e]">{action.hint}</span>
+              {/if}
             </button>
           </li>
         {:else}
-          <li class="px-3 py-6 text-center text-xs text-[#6d727e]">Eşleşen komut bulunamadı.</li>
+          <li class="px-3 py-6 text-center text-xs text-[#6d727e]">{t("Eşleşen komut bulunamadı.")}</li>
         {/each}
       </ul>
     </div>

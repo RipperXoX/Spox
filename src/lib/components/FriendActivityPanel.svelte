@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { locale, t } from "../i18n";
   import { onMount, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import {
@@ -84,7 +85,7 @@
   let tints = $state<Record<string, CoverTint | null>>({});
 
   $effect(() => {
-    if (appState.ecoMode || !appState.ambientTintEnabled) return;
+    if (appState.calm || !appState.ambientTintEnabled) return;
     for (const { trackImageUrl: url } of live) {
       if (!url || url in untrack(() => tints)) continue;
       void extractCoverTint(url)
@@ -94,17 +95,17 @@
   });
 
   function cardColor(url: string | null): string | null {
-    const tint = url && !appState.ecoMode && appState.ambientTintEnabled ? tints[url] : null;
+    const tint = url && !appState.calm && appState.ambientTintEnabled ? tints[url] : null;
     return tint ? `rgba(${tint.r}, ${tint.g}, ${tint.b}, 0.22)` : null;
   }
 
   function ago(tsMs: number): string {
     if (!tsMs) return "";
     const minutes = Math.max(1, Math.floor((Date.now() - tsMs) / 60_000));
-    if (minutes < 60) return `${minutes} dk önce`;
-    if (minutes < 1440) return `${Math.floor(minutes / 60)} sa önce`;
-    if (minutes < 2880) return "dün";
-    return `${Math.floor(minutes / 1440)} gün önce`;
+    if (minutes < 60) return t("{0} dk önce", minutes);
+    if (minutes < 1440) return t("{0} sa önce", Math.floor(minutes / 60));
+    if (minutes < 2880) return t("dün");
+    return t("{0} gün önce", Math.floor(minutes / 1440));
   }
 
   function songOf(item: FriendActivityItem): TrackItem {
@@ -145,8 +146,8 @@
       onclick={() => void spotifyStore.playTrack(songOf(item))}
       class="group/play relative block h-full w-full overflow-hidden rounded-xl bg-white/[0.06] text-[#727783] outline-none"
       style={`mask-image: ${hole}; -webkit-mask-image: ${hole}`}
-      title="Bu parçayı çal"
-      aria-label={`${item.trackName} şarkısını çal`}
+      title={t("Bu parçayı çal")}
+      aria-label={t("{0} şarkısını çal", item.trackName)}
     >
       {#if item.trackImageUrl}
         <img
@@ -171,8 +172,8 @@
       onclick={() => openFriend(item)}
       class="absolute overflow-hidden rounded-full bg-[#22262e] outline-none focus-visible:ring-2 focus-visible:ring-[#38d9e8]"
       style={`width: ${face}px; height: ${face}px; right: ${-out}px; bottom: ${-out}px`}
-      title={`${item.userName} profilini aç`}
-      aria-label={`${item.userName} profilini aç`}
+      title={t("{0} profilini aç", item.userName)}
+      aria-label={t("{0} profilini aç", item.userName)}
     >
       {#if item.userImageUrl}
         <img
@@ -184,7 +185,7 @@
         />
       {:else}
         <span class="flex h-full w-full items-center justify-center text-[11px] font-semibold text-[#d8dce3]">
-          {item.userName.slice(0, 1).toLocaleUpperCase("tr")}
+          {item.userName.slice(0, 1).toLocaleUpperCase(locale)}
         </span>
       {/if}
     </button>
@@ -208,7 +209,7 @@
       type="button"
       onclick={() => openContext(item.contextUri!, item.contextName!)}
       class="min-w-0 truncate hover:text-[#eceef2] hover:underline"
-      title={`${item.contextName} içinden çalıyor`}
+      title={t("{0} içinden çalıyor", item.contextName)}
     >
       {item.contextName}
     </button>
@@ -220,10 +221,10 @@
 {#snippet queueButton(item: FriendActivityItem, look: string)}
   <button
     type="button"
-    onclick={() => void spotifyStore.enqueueTrack(songOf(item))}
+    onclick={() => void spotifyStore.enqueueTracks([songOf(item)])}
     class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#b7bcc6] transition hover:bg-white/[0.1] hover:text-white {look}"
-    title="Sıraya ekle"
-    aria-label={`${item.trackName} şarkısını sıraya ekle`}
+    title={t("Sıraya ekle")}
+    aria-label={t("{0} şarkısını sıraya ekle", item.trackName)}
   >
     <Icon name="queue" size={14} />
   </button>
@@ -237,7 +238,7 @@
   {#if items.length === 0}
     {#if loading}
       <div class="flex flex-1 items-center justify-center text-xs text-[#727783]">
-        Arkadaş etkinliği yükleniyor...
+        {t("Arkadaş etkinliği yükleniyor...")}
       </div>
     {:else}
       <div class="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
@@ -245,31 +246,31 @@
           <Icon name="users" size={20} />
         </div>
         <div class="text-[13px] font-semibold text-[#eceef2]">
-          {error ? "Etkinlik alınamadı" : "Şu an paylaşan yok"}
+          {error ? t("Etkinlik alınamadı") : t("Şu an paylaşan yok")}
         </div>
         <p class="text-[11.5px] leading-relaxed text-[#8e939f]">
           {error ??
-            "Takip ettiğin kişiler Spotify ayarlarından dinleme etkinliğini paylaşırsa burada canlı görünür."}
+            t("Takip ettiğin kişiler Spotify ayarlarından dinleme etkinliğini paylaşırsa burada canlı görünür.")}
         </p>
         <button
           type="button"
           onclick={() => void refresh(true)}
           class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
         >
-          Tekrar dene
+          {t("Tekrar dene")}
         </button>
       </div>
     {/if}
   {:else}
     <div class="mb-2 flex h-7 shrink-0 items-center justify-between">
-      {@render heading(live.length > 0 ? "Şimdi dinliyor" : "Son dinledikleri")}
+      {@render heading(live.length > 0 ? t("Şimdi dinliyor") : t("Son dinledikleri"))}
       <button
         type="button"
         onclick={() => void refresh(true)}
         disabled={loading}
         class="-mr-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
-        title="Yenile"
-        aria-label="Arkadaş etkinliğini yenile"
+        title={t("Yenile")}
+        aria-label={t("Arkadaş etkinliğini yenile")}
       >
         <span class={loading ? "animate-spin" : ""}><Icon name="refresh" size={13} /></span>
       </button>
@@ -289,7 +290,7 @@
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2">
                     {@render friendName(item)}
-                    <span class="spox-live-bars" role="img" aria-label="Şu an dinliyor"><i></i><i></i><i></i></span>
+                    <span class="spox-live-bars" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
                   </div>
                   <div class="mt-1 truncate text-[13px] text-[#eceef2]" title={item.trackName}>{item.trackName}</div>
                   <div class="mt-0.5 truncate text-[11.5px] text-[#b7bcc6]" title={item.artistName}>{item.artistName}</div>
@@ -307,7 +308,7 @@
           {/each}
         </ul>
         {#if earlier.length > 0}
-          <div class="mt-5 mb-1">{@render heading("Son dinledikleri")}</div>
+          <div class="mt-5 mb-1">{@render heading(t("Son dinledikleri"))}</div>
         {/if}
       {/if}
 
@@ -345,8 +346,8 @@
 
       <p class="pt-3 text-center text-[11px] leading-relaxed text-[#8e939f]">
         {error
-          ? `Yenilenemedi: ${error}`
-          : "Yalnızca dinleme etkinliğini paylaşan kişiler görünür."}
+          ? t("Yenilenemedi: {0}", error)
+          : t("Yalnızca dinleme etkinliğini paylaşan kişiler görünür.")}
       </p>
     </div>
   {/if}

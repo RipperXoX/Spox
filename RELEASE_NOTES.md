@@ -1,26 +1,32 @@
-## Spox v__VERSION__ — Daha Sağlam Bağlantı ve Doğru Dinleme Geçmişi
-
-### Düzeltmeler
-- **Yerel Motor:** Motor 10 saniye boyunca yanıt vermezse Spox bağlantıyı kendisi yeniler ve seçtiğin şarkıyı yeniden yükler. Spox'u kapatıp açman gerekmez.
-- **Kopan Bağlantı:** Bağlantı şarkı yüklenirken koparsa Spox şarkıyı unutmaz, birkaç saniyede yeniden bağlanıp kaldığı yerden çalar.
-- **Açılıştan Sonra:** Çalmayan şarkıda ileri geri sarmak artık "Aktif cihaz bulunamadı" uyarısı vermez. İlk şarkıda ses kendiliğinden %70'e çıkmaz.
-- **Dinleme Özeti:** Seçtiğin dönemin tamamından hesaplanır. Önceden yalnızca son 150 şarkıya bakıyordu.
-- **Dinleme Süresi:** Gerçekten dinlediğin süre sayılır. Hemen geçtiğin şarkılar dinlenmiş sayılmaz. Ortak şarkılar bütün sanatçılarına yazılır.
-- **Bütün Motorlar:** Soloist ve Uyumlu motorla dinlediklerin de geçmişe girer.
-- **Yumuşak Geçiş:** Yerel motorda pencere kapalıyken de çalışır ve ses çubuğunu oynatmaz.
-- **Söz Arka Planı:** Söz ekranı ve tam ekran artık her temada siyah kalmaz, temanın ve kapağın rengini alır.
-- **Açık Temalar:** Silik kalan yazılar ve düğmeler okunur hâle geldi.
-- **Kişi Arama:** Üst çubukta arayıp Enter'a basınca kişiler de aranır. Aradığın ad birine aitse o profil en üstte çıkar.
-- **Anahtarlar:** Vurgu rengi beyaz ya da çok açıkken açık anahtarların topuzu artık kaybolmaz.
+## Spox v__VERSION__ — Spox Özeti, İngilizce Arayüz ve Yayıncı Araçları
 
 ### Yenilikler
-- **Yeni Dinleme Etkinliği:** Sayfa baştan tasarlandı. Son 7 ya da 30 günde ne kadar dinlediğini, günlere göre grafiği, en çok dinlediğin şarkı ve sanatçıları gösterir.
-- **Yeni Tam Ekran:** Sözler ekranı doldurur, kapağı gizleyince daha da büyür. Dört arka plandan birini seçebilirsin: Bulanık kapak, Akan renkler, Kapak rengi, Sade (B tuşu).
-- **Arkadaşlar Paneli:** Şimdi dinleyenler kapağın renginde büyük kartlarda, diğerleri altta sade satırlarda görünür.
-- **İndirilenler:** Sınır 10, 20 ya da 50 GB seçilebilir.
-- **Cam Teması:** Kapağın rengi arkadan süzülür, paneller hafifçe saydamdır. Ayarlar > Görünüm'den seçebilirsin.
-- **Geçmiş Artık Silinmiyor:** Önceden 500 şarkıdan eskisi siliniyordu. Geçmiş yalnızca bilgisayarında durur, Dinleme Etkinliği sayfasından silebilirsin.
-- **Hata Kayıtları:** Son iki açılışın kaydı bilgisayarında saklanır, böylece yeniden başlatınca kaybolmaz.
+- **Spox Özeti:** Haftanı, ayını ya da yılını tek sayfada gör: ne kadar dinlediğin, en çok dinlediğin şarkı ve sanatçılar, günün saatleri ve en uzun serin. Tek tıkla paylaşılacak bir kart olarak kaydedebilir ya da kopyalayabilirsin. Dinleme Etkinliği sayfasından açılır.
+- **İngilizce Arayüz:** Ayarlar > Görünüm'den dili seç. Sayfalar, hatalar, sistem tepsisi ve terminal birlikte değişir.
+- **Akıllı Listeler:** Bir kural seç, listeyi dinleme geçmişin doldursun: unuttuğun beğenilenler, en çok dinlediklerin, eski favorilerin, yeni tanıştıkların. İstersen Spotify'daki bir listeye de yazılır.
+- **Birden Çok Şarkı Seç:** Ctrl ve Shift ile seçtiğin şarkıları birlikte sıraya ekle, başka listeye koy, beğen ya da çıkar. Listeler başlığa tıklayınca sıralanır ve o sırayla çalar.
+- **Liste Yedeği ve Temizliği:** Listelerin değiştikçe bilgisayarında kopyası tutulur, eski haline yeni bir liste olarak dönebilirsin. Temizlik sayfası tekrar eden ve artık çalınamayan şarkıları bulur.
+- **Klasörler:** İki listeyi üst üste bırakınca klasör olur. Klasöre kapak ve ad verebilir, istersen Spotify'a da kaydedebilirsin.
+- **Kelime Kelime Sözler:** Destekleyen şarkılarda söylenen kelime ışıklanır. OBS kartına da sözler eklenebilir.
+- **Twitch ve Kick İstekleri:** İzleyicilerin Twitch sohbetinden komutla, Kick'te sadakat puanıyla şarkı ister. İstekler çalma sırasının üstünde onayını bekler.
+- **Last.fm:** Dinlediklerin hesabına işlenir. İnternet yokken biriktirilir, sonra gönderilir.
+- **Oyun Modu:** Tam ekran bir oyun açıkken efektler durur, istersen müziğin sesi de kısılır.
+- **Yeni Kısayollar Sayfası:** Bütün kısayolları tek yerde gör, ara ve değiştir. Başka bir programın kullandığı tuşlar işaretlenir.
+- **Görev Çubuğu ve Terminal:** Görev çubuğu önizlemesinde önceki, oynat ve sonraki düğmeleri var. Terminalden `spox next` ya da `spox volume 40` yazarak da yönetebilirsin.
+- **Soloist:** Kurulum adım adım kendi sayfasında. Kayıpsıza kadar ses kalitesi, ses eşitleme ve aygıtı tek başına kullanma ayarları eklendi.
+- **Bildirimler:** Listeni kaydedenler, ortak listene şarkı ekleyenler ve yeni takipçilerin görünür. Ortak listelerde herkesin adı yazar.
+- **Küçük Eklemeler:** Sıradaki çal, "bu şarkı bitince" uyku zamanlayıcısı, profil fotoğrafını değiştirme ve uygulama içinde sürüm notları.
+
+### Düzeltmeler
+- **Yumuşak Geçiş:** Seçtiğin saniye kadar sürer, yeni şarkı da sessizden başlayıp yükselir.
+- **Şarkı Sözleri:** Sözler sesten yarım saniye önce gitmez, söylenen satır daha net ve büyük görünür.
+- **Ses Çubuğu:** Uzun sürüklemelerde gecikmez.
+- **Çalma Sırası:** Aramadan açtığın şarkı başa sarmaz, ardından benzer şarkılar gelir.
+- **Kenar Çubuğu:** Çalmaya başladığın liste en üste çıkar, listeler takılmadan taşınır.
+- **Görev Çubuğu:** Sabitlenmiş Spox açılınca ikinci bir simge çıkmaz.
+- **İndirilenler:** Tek şarkısı indirilen liste artık tamamı indirilmiş gibi görünmez.
+- **Bağlantıyla Ekle:** Kutuya yazılabilir ve yapıştırılabilir.
+- **Dinleme Etkinliği:** Sayılar şarkı çalarken de artar.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

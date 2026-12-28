@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
@@ -122,9 +123,9 @@
     <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#38d9e8]/12 text-[#38d9e8]">
       <Icon name="leaf" size={20} />
     </div>
-    <div class="text-xs font-medium text-[#eceef2]">Sade Eco Modu Aktif</div>
+    <div class="text-xs font-medium text-[#eceef2]">{t("Sade Eco Modu Aktif")}</div>
     <p class="text-[11px] leading-relaxed text-[#7c818d]">
-      Albüm detayları ve yüksek çözünürlüklü kapak bellek tasarrufu için duraklatıldı.
+      {t("Albüm detayları ve yüksek çözünürlüklü kapak bellek tasarrufu için duraklatıldı.")}
     </p>
     <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
       <button
@@ -132,14 +133,14 @@
         onclick={() => (appState.rightPaneMode = "queue")}
         class="rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-[11px] font-medium text-[#38d9e8] transition-colors hover:bg-[#38d9e8]/25"
       >
-        Sırayı Göster
+        {t("Sırayı Göster")}
       </button>
       <button
         type="button"
         onclick={() => (ecoOverride = true)}
         class="rounded-xl bg-white/[0.05] px-3 py-1.5 text-[11px] text-[#a5aab5] transition-colors hover:bg-white/[0.1] hover:text-white"
       >
-        Yine de Yükle
+        {t("Yine de Yükle")}
       </button>
     </div>
   </div>
@@ -149,7 +150,7 @@
       <Icon name="disc" size={20} />
     </div>
     <p class="text-xs leading-relaxed text-[#7c818d]">
-      Bir parça çaldığında kapak, albüm detayları ve sanatçı bilgileri burada görünür.
+      {t("Bir parça çaldığında kapak, albüm detayları ve sanatçı bilgileri burada görünür.")}
     </p>
   </div>
 {:else}
@@ -163,7 +164,7 @@
         }
       }}
       class="group relative block aspect-square w-full overflow-hidden rounded-2xl bg-white/[0.04] shadow-lg"
-      title={track.albumUri ? "Albümü aç" : track.albumName}
+      title={track.albumUri ? t("Albümü aç") : track.albumName}
     >
       {#if track.albumImageUrl}
         <img
@@ -209,8 +210,8 @@
         class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/[0.07] {isLiked
           ? 'text-[#2ec26b]'
           : 'text-[#8e939f] hover:text-[#eceef2]'}"
-        title={isLiked ? "Beğenilenlerden çıkar" : "Beğen"}
-        aria-label="Parçayı beğen"
+        title={isLiked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+        aria-label={t("Parçayı beğen")}
       >
         <Icon name={isLiked ? "heart-filled" : "heart"} size={16} />
       </button>
@@ -220,11 +221,11 @@
     <div class="grid grid-cols-2 gap-2">
       <button
         type="button"
-        onclick={() => tabsStore.openTab({ id: "lyrics", title: "Şarkı Sözleri", kind: "lyrics" })}
+        onclick={() => tabsStore.openTab({ id: "lyrics", title: t("Şarkı Sözleri"), kind: "lyrics" })}
         class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs font-medium text-[#eceef2] transition-colors hover:bg-white/[0.11]"
       >
         <Icon name="lyrics" size={14} />
-        <span>Sözleri Aç</span>
+        <span>{t("Sözleri Aç")}</span>
       </button>
       <button
         type="button"
@@ -237,10 +238,10 @@
         class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-40"
       >
         <Icon name="disc" size={14} />
-        <span>Albüme Git</span>
+        <span>{t("Albüme Git")}</span>
       </button>
       <AddToPlaylistMenu
-        {track}
+        tracks={[track]}
         position="down"
         triggerClass="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         triggerLabel="Listeye Ekle"
@@ -250,55 +251,55 @@
         onclick={() =>
           void spotifyStore.copyShareLink(
             `https://open.spotify.com/track/${track.id}`,
-            "Parça"
+            t("Parça")
           )}
         class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
       >
         <Icon name="link" size={13} />
-        <span>Paylaş</span>
+        <span>{t("Paylaş")}</span>
       </button>
     </div>
 
     <!-- Album Info Card -->
     <div class="rounded-2xl bg-white/[0.03] p-3.5 ring-1 ring-white/[0.05]">
-      <div class="mb-2 text-[11px] font-medium text-[#7d828e]">Albüm Bilgisi</div>
-      <div class="text-[13px] font-medium text-[#eceef2]">{track.albumName || "Bilinmeyen Albüm"}</div>
+      <div class="mb-2 text-[11px] font-medium text-[#7d828e]">{t("Albüm Bilgisi")}</div>
+      <div class="text-[13px] font-medium text-[#eceef2]">{track.albumName || t("Bilinmeyen Albüm")}</div>
 
       <div class="mt-2.5 grid grid-cols-2 gap-y-2 text-[11.5px]">
         <div>
-          <div class="text-[#6d727e]">Süre</div>
+          <div class="text-[#6d727e]">{t("Süre")}</div>
           <div class="mt-0.5 tabular-nums text-[#c5c9d2]">{formatDuration(track.durationMs)}</div>
         </div>
         {#if albumDetail?.releaseDate}
           <div>
-            <div class="text-[#6d727e]">Yayın Tarihi</div>
+            <div class="text-[#6d727e]">{t("Yayın Tarihi")}</div>
             <div class="mt-0.5 tabular-nums text-[#c5c9d2]">{albumDetail.releaseDate}</div>
           </div>
         {/if}
         {#if albumDetail && albumDetail.tracks.length > 0}
           <div>
-            <div class="text-[#6d727e]">Toplam Parça</div>
-            <div class="mt-0.5 text-[#c5c9d2]">{albumDetail.tracks.length} parça</div>
+            <div class="text-[#6d727e]">{t("Toplam Parça")}</div>
+            <div class="mt-0.5 text-[#c5c9d2]">{t("{0} parça", albumDetail.tracks.length)}</div>
           </div>
         {/if}
         <div>
-          <div class="text-[#6d727e]">Ses Çıkışı</div>
+          <div class="text-[#6d727e]">{t("Ses Çıkışı")}</div>
           <div class="mt-0.5 truncate text-[#c5c9d2]">
             {isLocal
               ? `Spox • ${spotifyStore.localEngine?.bitrateKbps ?? 320} kbps`
-              : (activeDevice?.name ?? "Spotify Connect")}
+              : [activeDevice?.name ?? "Spotify Connect", spotifyStore.soloistQuality].filter(Boolean).join(" • ")}
           </div>
         </div>
         {#if albumDetail?.label}
           <div class="col-span-2">
-            <div class="text-[#6d727e]">Plak Şirketi</div>
+            <div class="text-[#6d727e]">{t("Plak Şirketi")}</div>
             <div class="mt-0.5 truncate text-[#c5c9d2]">{albumDetail.label}</div>
           </div>
         {/if}
       </div>
 
       {#if albumLoading}
-        <div class="mt-2 text-[11px] text-[#6d727e]">Albüm detayları alınıyor...</div>
+        <div class="mt-2 text-[11px] text-[#6d727e]">{t("Albüm detayları alınıyor...")}</div>
       {/if}
     </div>
 
@@ -310,8 +311,8 @@
         class="w-full rounded-2xl bg-white/[0.03] p-3 text-left ring-1 ring-white/[0.05] transition-colors hover:bg-white/[0.06]"
       >
         <div class="mb-2 flex items-center justify-between text-[11px] font-medium text-[#7d828e]">
-          <span>Sıradaki Parça</span>
-          <span class="text-[#989da8]">Sırayı Aç →</span>
+          <span>{t("Sıradaki Parça")}</span>
+          <span class="text-[#989da8]">{t("Sırayı Aç →")}</span>
         </div>
         <div class="flex items-center gap-2.5">
           {#if nextUpTrack.albumImageUrl}

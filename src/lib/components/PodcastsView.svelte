@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../i18n";
   import { onMount, untrack } from "svelte";
   import {
     cachedCoverUrl,
@@ -147,9 +148,9 @@
       await setShowFollowed(show.id, follow);
       shows = follow ? [show, ...shows] : shows.filter((s) => s.id !== show.id);
       memShows = shows;
-      spotifyStore.showToast(follow ? `"${show.name}" takip ediliyor` : `"${show.name}" takipten çıkarıldı`);
+      spotifyStore.showToast(follow ? t("\"{0}\" takip ediliyor", show.name) : t("\"{0}\" takipten çıkarıldı", show.name));
     } catch (err) {
-      spotifyStore.showToast(`Takip değiştirilemedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Takip değiştirilemedi: {0}", errorMessage(err)));
     } finally {
       changingFollow = false;
     }
@@ -170,13 +171,13 @@
         explicit: false,
       }, undefined, episodeProgress()[ep.id]?.positionMs ?? 0);
     } catch (err) {
-      errorText = String(err);
+      errorText = errorMessage(err);
     }
   }
 
   function formatMinutes(ms: number): string {
     const mins = Math.max(1, Math.round(ms / 60000));
-    return `${mins} dk`;
+    return t("{0} dk", mins);
   }
 
   // Asked for by a pasted link.
@@ -203,13 +204,13 @@
           onclick={() => (selectedShow = null)}
           class="mb-1 text-xs text-[#878c98] hover:text-[#eceef2]"
         >
-          ← Tüm Podcastler
+          {t("← Tüm Podcastler")}
         </button>
         <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{selectedShow.name}</h1>
         <p class="mt-0.5 text-xs text-[#7d828e]">{selectedShow.publisher}</p>
       {:else}
-        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Podcastler</h1>
-        <p class="mt-0.5 text-xs text-[#7d828e]">Takip ettiğin programlar ve bölümler</p>
+        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Podcastler")}</h1>
+        <p class="mt-0.5 text-xs text-[#7d828e]">{t("Takip ettiğin programlar ve bölümler")}</p>
       {/if}
     </div>
 
@@ -225,7 +226,7 @@
           : 'bg-white/[0.1] text-[#eceef2] hover:bg-white/[0.08]'}"
       >
         <Icon name={following ? "check" : "plus"} size={13} />
-        <span>{following ? "Takip Ediliyor" : "Takip Et"}</span>
+        <span>{following ? t("Takip Ediliyor") : t("Takip Et")}</span>
       </button>
     {/if}
     <button
@@ -234,7 +235,7 @@
       class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
     >
       <Icon name="refresh" size={13} />
-      <span>Yenile</span>
+      <span>{t("Yenile")}</span>
     </button>
     </div>
   </div>
@@ -248,11 +249,11 @@
   {#if selectedShow}
     {#if loadingEpisodes}
       <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-        Bölümler yükleniyor...
+        {t("Bölümler yükleniyor...")}
       </div>
     {:else if episodes.length === 0}
       <div class="p-8 text-center text-xs text-[#727783]">
-        {errorText ? "Bölümler yüklenemedi. Yenile ile tekrar dene." : "Bölüm bulunamadı."}
+        {errorText ? t("Bölümler yüklenemedi. Yenile ile tekrar dene.") : t("Bölüm bulunamadı.")}
       </div>
     {:else}
       <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
@@ -286,9 +287,9 @@
               <div class="mt-1.5 text-[11px] text-[#6d727e]">
                 {ep.releaseDate} •
                 {#if left?.done}
-                  {formatMinutes(ep.durationMs)} • Dinlendi
+                  {t("{0} • Dinlendi", formatMinutes(ep.durationMs))}
                 {:else if left}
-                  {formatMinutes(ep.durationMs - left.positionMs)} kaldı
+                  {t("{0} kaldı", formatMinutes(ep.durationMs - left.positionMs))}
                 {:else}
                   {formatMinutes(ep.durationMs)}
                 {/if}
@@ -313,7 +314,7 @@
               onclick={() => void loadMoreEpisodes()}
               class="rounded-xl bg-white/[0.05] px-4 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] disabled:opacity-50"
             >
-              {loadingMore ? "Yükleniyor..." : "Daha Eski Bölümler"}
+              {loadingMore ? t("Yükleniyor...") : t("Daha Eski Bölümler")}
             </button>
           </div>
         {/if}
@@ -321,13 +322,13 @@
     {/if}
   {:else if loadingShows}
     <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-      Podcastler yükleniyor...
+      {t("Podcastler yükleniyor...")}
     </div>
   {:else if shows.length === 0}
     <div class="p-10 text-center text-xs text-[#727783]">
       {errorText
-        ? "Podcastlerin yüklenemedi. Yenile ile tekrar dene."
-        : "Takip ettiğin bir podcast görünmüyor."}
+        ? t("Podcastlerin yüklenemedi. Yenile ile tekrar dene.")
+        : t("Takip ettiğin bir podcast görünmüyor.")}
     </div>
   {:else}
     <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
@@ -354,7 +355,7 @@
             <div class="min-w-0">
               <div class="truncate text-[13px] font-medium text-[#eceef2]">{show.name}</div>
               <div class="truncate text-[11.5px] text-[#7d828e]">
-                {show.publisher} • {show.totalEpisodes} bölüm
+                {t("{0} • {1} bölüm", show.publisher, show.totalEpisodes)}
               </div>
             </div>
           </button>

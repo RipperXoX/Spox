@@ -12,21 +12,29 @@
   let memFollowed: ArtistSummary[] = [];
   let memLoadedAt = 0;
   let memUserId: string | null = null;
+  /// Counts photo changes, so that a late answer about an earlier one is ignored.
+  let photoChanges = 0;
 </script>
 
 <script lang="ts">
+  import { locale, t } from "../i18n";
   import { onMount } from "svelte";
+  import { fly } from "svelte/transition";
   import {
     cachedCoverUrl,
     getFollowedArtists,
     getTopArtistsMonth,
     getTopTracksMonth,
     getUserProfileView,
+    removeProfilePhoto,
     setPlaylistFollowed,
+    setProfilePhoto,
     setUserFollowed,
     type ProfilePerson,
   } from "../ipc/commands";
+  import { toCoverImage } from "../coverImage";
   import { errorMessage } from "../errorMessage";
+  import { portal } from "../portal";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -116,12 +124,72 @@
         }
         ownFollowing = memProfile.following;
       }
-      spotifyStore.showToast(next ? `${displayName} takip ediliyor` : `${displayName} takipten çıkarıldı`);
+      spotifyStore.showToast(next ? t("{0} takip ediliyor", displayName) : t("{0} takipten çıkarıldı", displayName));
     } catch (err) {
       userFollowedOverride = !next;
-      spotifyStore.showToast(`Takip güncellenemedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Takip güncellenemedi: {0}", errorMessage(err)));
     } finally {
       userFollowBusy = false;
+    }
+  }
+
+  let photoInput = $state<HTMLInputElement | null>(null);
+  let photoMenu = $state<{ x: number; y: number } | null>(null);
+  let photoBusy = $state(false);
+
+  function showOwnPhoto(imageUrl: string | null, keep: boolean) {
+    if (memProfile) memProfile = { ...memProfile, imageUrl };
+    if (!isOtherUser && profileView) profileView = { ...profileView, imageUrl };
+    spotifyStore.setOwnAvatar(imageUrl, keep);
+  }
+
+  async function onPhotoPicked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    // Empty again, so that picking the same file twice still counts as a change.
+    input.value = "";
+    if (!file || photoBusy) return;
+    const previous = avatarSrc;
+    const account = spotifyStore.user?.id;
+    photoBusy = true;
+    try {
+      const picture = await toCoverImage(file);
+      await setProfilePhoto(picture);
+      if (spotifyStore.user?.id !== account) return;
+      // The picked picture stands in until Spotify hands out the new address.
+      const change = ++photoChanges;
+      showOwnPhoto(picture, false);
+      spotifyStore.showToast(t("Profil fotoğrafın değişti"));
+      setTimeout(() => void takePhotoAddress(change, previous, account), 4000);
+    } catch (err) {
+      spotifyStore.showToast(t("Fotoğraf değiştirilemedi: {0}", errorMessage(err)));
+    } finally {
+      photoBusy = false;
+    }
+  }
+
+  async function takePhotoAddress(change: number, previous: string | null, account: string | undefined) {
+    if (change !== photoChanges) return;
+    const fresh = await getUserProfileView(true).catch(() => null);
+    if (!fresh?.imageUrl || fresh.imageUrl === previous || change !== photoChanges) return;
+    if (spotifyStore.user?.id === account) showOwnPhoto(fresh.imageUrl, true);
+  }
+
+  async function removePhoto() {
+    photoMenu = null;
+    if (photoBusy) return;
+    const account = spotifyStore.user?.id;
+    photoBusy = true;
+    try {
+      await removeProfilePhoto();
+      photoChanges += 1;
+      if (spotifyStore.user?.id !== account) return;
+      showOwnPhoto(null, true);
+      spotifyStore.showToast(t("Profil fotoğrafın kaldırıldı"));
+    } catch (err) {
+      spotifyStore.showToast(t("Fotoğraf kaldırılamadı: {0}", errorMessage(err)));
+    } finally {
+      photoBusy = false;
     }
   }
 
@@ -137,13 +205,13 @@
       await setPlaylistFollowed(pl.id, !currentlySaved);
       if (currentlySaved) {
         spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pl.id);
-        spotifyStore.showToast(`"${pl.name}" kitaplıktan kaldırıldı`);
+        spotifyStore.showToast(t("\"{0}\" kitaplıktan kaldırıldı", pl.name));
       } else {
         spotifyStore.addPlaylistToList(pl);
-        spotifyStore.showToast(`"${pl.name}" kitaplığına eklendi`);
+        spotifyStore.showToast(t("\"{0}\" kitaplığına eklendi", pl.name));
       }
     } catch (err) {
-      spotifyStore.showToast(`Liste güncellenemedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Liste güncellenemedi: {0}", errorMessage(err)));
     } finally {
       playlistSaveBusyId = null;
     }
@@ -186,8 +254,8 @@
   );
   const displayName = $derived(
     isOtherUser
-      ? (profileView?.name ?? name ?? (profileError ? cleanTargetUserId : "Spotify Kullanıcısı"))
-      : (profileView?.name ?? user?.displayName ?? "Spotify Kullanıcısı")
+      ? (profileView?.name ?? name ?? (profileError ? cleanTargetUserId : t("Spotify Kullanıcısı")))
+      : (profileView?.name ?? user?.displayName ?? t("Spotify Kullanıcısı"))
   );
 
   const displayPublicPlaylists = $derived.by(() => {
@@ -211,6 +279,8 @@
   });
 
   const PREVIEW_COUNT = 6;
+  const PHOTO_MENU_ITEM =
+    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]";
   const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-6";
 
   // Deterministic subtle ambient hue per account name (pure CSS, zero network/GPU cost).
@@ -256,11 +326,11 @@
 
   function findPeople() {
     appState.searchPeopleFirst = true;
-    tabsStore.openTab({ id: "search", title: "Keşfet & Ara", kind: "search" });
+    tabsStore.openTab({ id: "search", title: t("Keşfet & Ara"), kind: "search" });
   }
 
   const matches = (text: string) =>
-    text.toLocaleLowerCase("tr").includes(listFilter.trim().toLocaleLowerCase("tr"));
+    text.toLocaleLowerCase(locale).includes(listFilter.trim().toLocaleLowerCase("tr"));
   const shownPlaylists = $derived(displayPublicPlaylists.filter((p) => matches(p.name)));
   const shownFollowing = $derived(filteredFollowing.filter((p) => matches(p.name)));
   const shownFollowers = $derived(displayFollowers.filter((p) => matches(p.name)));
@@ -269,16 +339,16 @@
   const playlistsArePublic = $derived(isOtherUser || Boolean(profileView?.publicPlaylists.length));
 
   const sections = $derived<{ id: ProfileTab; label: string; count: number | null }[]>([
-    { id: "overview", label: "Genel", count: null },
-    { id: "playlists", label: "Listeler", count: displayPublicPlaylists.length },
+    { id: "overview", label: t("Genel"), count: null },
+    { id: "playlists", label: t("Listeler"), count: displayPublicPlaylists.length },
     {
       id: "following",
-      label: "Takip Edilenler",
+      label: t("Takip Edilenler"),
       count: profileView?.followingCount ?? displayFollowing.length,
     },
     {
       id: "followers",
-      label: "Takipçiler",
+      label: t("Takipçiler"),
       count: profileView?.followersCount ?? displayFollowers.length,
     },
   ]);
@@ -410,7 +480,7 @@
       type="button"
       onclick={() => scrollRow(el, -1)}
       class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-      aria-label="Sola kaydır"
+      aria-label={t("Sola kaydır")}
     >
       <Icon name="chevron-left" size={14} />
     </button>
@@ -418,7 +488,7 @@
       type="button"
       onclick={() => scrollRow(el, 1)}
       class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-      aria-label="Sağa kaydır"
+      aria-label={t("Sağa kaydır")}
     >
       <Icon name="chevron-right" size={14} />
     </button>
@@ -438,7 +508,7 @@
       onclick={() => openSection(section)}
       class="shrink-0 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-white"
     >
-      Tümünü Gör
+      {t("Tümünü Gör")}
     </button>
   {/if}
 {/snippet}
@@ -469,7 +539,7 @@
       {/if}
     </div>
     <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">{person.name}</div>
-    <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{person.isArtist ? "Sanatçı" : "Kullanıcı"}</div>
+    <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{person.isArtist ? t("Sanatçı") : t("Kullanıcı")}</div>
   </button>
 {/snippet}
 
@@ -502,8 +572,8 @@
           void spotifyStore.playContext(pl.uri, false);
         }}
         class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
-        title="Listeyi çal"
-        aria-label="{pl.name} listesini çal"
+        title={t("Listeyi çal")}
+        aria-label={t("{0} listesini çal", pl.name)}
       >
         <Icon name="play" size={15} />
       </button>
@@ -511,7 +581,7 @@
     <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
     <div class="mt-0.5 flex h-6 items-center justify-between gap-1.5">
       <span class="truncate text-[11px] text-[#7d828e]">
-        {pl.trackCount > 0 ? `${pl.trackCount} parça` : pl.description || pl.ownerName}
+        {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.description || pl.ownerName}
       </span>
       {#if isOtherUser}
         {@const saved = isPlaylistInLibrary(pl.id)}
@@ -525,8 +595,8 @@
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 {saved
             ? 'bg-[#38d9e8]/18 text-[#5eead4] hover:bg-red-500/15 hover:text-red-300'
             : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
-          title={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
-          aria-label={saved ? "Kitaplıktan kaldır" : "Kitaplığa ekle"}
+          title={saved ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
+          aria-label={saved ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
         >
           <Icon name={saved ? "check" : "plus"} size={12} />
         </button>
@@ -552,7 +622,7 @@
         type="button"
         onclick={() => (listFilter = "")}
         class="text-[#727783] hover:text-white"
-        aria-label="Filtreyi temizle"
+        aria-label={t("Filtreyi temizle")}
       >
         <Icon name="close" size={11} />
       </button>
@@ -570,7 +640,7 @@
         class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
       >
         <Icon name="search" size={12} />
-        <span>Kişi Bul</span>
+        <span>{t("Kişi Bul")}</span>
       </button>
     {/if}
   </div>
@@ -584,6 +654,29 @@
   </div>
 {/snippet}
 
+{#snippet avatar()}
+  {#if avatarSrc}
+    <img
+      src={cachedCoverUrl(avatarSrc, 144)}
+      alt={displayName}
+      class="h-36 w-36 shrink-0 rounded-full object-cover shadow-2xl"
+    />
+  {:else}
+    <div
+      class="flex h-36 w-36 shrink-0 items-center justify-center rounded-full text-5xl font-semibold text-[#eceef2] shadow-2xl"
+      style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.55), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.3));`}
+    >
+      {displayName.slice(0, 1).toUpperCase()}
+    </div>
+  {/if}
+{/snippet}
+
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === "Escape") photoMenu = null;
+  }}
+/>
+
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Hero -->
   <div class="spox-profile-hero relative {wallCovers.length > 0 ? 'min-h-64' : ''}">
@@ -592,24 +685,79 @@
     {/if}
 
     <div class="relative flex flex-wrap items-end gap-6">
-      {#if avatarSrc}
-        <img
-          src={cachedCoverUrl(avatarSrc, 144)}
-          alt={displayName}
-          class="h-36 w-36 shrink-0 rounded-full object-cover shadow-2xl"
-        />
+      {#if isOtherUser || !user}
+        {@render avatar()}
       {:else}
-        <div
-          class="flex h-36 w-36 shrink-0 items-center justify-center rounded-full text-5xl font-semibold text-[#eceef2] shadow-2xl"
-          style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.55), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.3));`}
-        >
-          {displayName.slice(0, 1).toUpperCase()}
+        <div class="shrink-0">
+          <button
+            type="button"
+            disabled={photoBusy}
+            onclick={(e) => {
+              if (!avatarSrc) return photoInput?.click();
+              const box = e.currentTarget.getBoundingClientRect();
+              photoMenu = { x: box.left, y: box.bottom + 8 };
+            }}
+            aria-haspopup={avatarSrc ? "menu" : undefined}
+            aria-expanded={avatarSrc ? photoMenu !== null : undefined}
+            aria-label={avatarSrc ? t("Profil fotoğrafını değiştir") : t("Profil fotoğrafı ekle")}
+            class="group relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#38d9e8]"
+          >
+            {@render avatar()}
+            <span
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-full text-xs font-medium transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 {photoBusy ||
+              photoMenu
+                ? 'opacity-100'
+                : 'opacity-0'}"
+              style="background: rgba(0, 0, 0, 0.55); color: #fff;"
+            >
+              <Icon name={photoBusy ? "refresh" : "image"} size={20} class={photoBusy ? "animate-spin" : ""} />
+              <span>{photoBusy ? t("Kaydediliyor") : avatarSrc ? t("Değiştir") : t("Fotoğraf ekle")}</span>
+            </span>
+          </button>
+          {#if photoMenu}
+            <button
+              use:portal
+              type="button"
+              class="fixed inset-0 z-40 cursor-default"
+              aria-label={t("Menüyü kapat")}
+              tabindex="-1"
+              onclick={() => (photoMenu = null)}
+            ></button>
+            <div
+              use:portal
+              role="menu"
+              in:fly={{ y: -4, duration: 120 }}
+              style="left: {Math.min(photoMenu.x, window.innerWidth - 216)}px; top: {Math.max(
+                8,
+                Math.min(photoMenu.y, window.innerHeight - 92)
+              )}px;"
+              class="fixed z-50 w-52 rounded-2xl bg-[#1e2026] p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  photoMenu = null;
+                  photoInput?.click();
+                }}
+                class={PHOTO_MENU_ITEM}
+              >
+                <Icon name="image" size={13} />
+                <span>{t("Yeni fotoğraf seç")}</span>
+              </button>
+              <button type="button" role="menuitem" onclick={() => void removePhoto()} class={PHOTO_MENU_ITEM}>
+                <Icon name="close" size={13} />
+                <span>{t("Fotoğrafı kaldır")}</span>
+              </button>
+            </div>
+          {/if}
+          <input bind:this={photoInput} type="file" accept="image/*" onchange={onPhotoPicked} class="hidden" />
         </div>
       {/if}
 
       <div class="min-w-0 flex-1 basis-64">
         <div class="flex items-center gap-2 text-[11px] font-medium text-[#8e939f]">
-          <span>{isOtherUser ? "Kullanıcı Profili" : "Profilin"}</span>
+          <span>{isOtherUser ? t("Kullanıcı Profili") : t("Profilin")}</span>
           {#if !isOtherUser && user?.product}
             <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] capitalize text-[#5eead4]">
               {user.product}
@@ -631,7 +779,7 @@
                 : 'bg-[#eceef2] text-[#111214] hover:bg-white'}"
             >
               <Icon name={isTargetUserFollowed ? "check" : "plus"} size={13} />
-              <span>{isTargetUserFollowed ? "Takip Ediliyor" : "Takip Et"}</span>
+              <span>{isTargetUserFollowed ? t("Takip Ediliyor") : t("Takip Et")}</span>
             </button>
           {:else}
             <button
@@ -640,7 +788,7 @@
               class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
             >
               <Icon name="search" size={13} />
-              <span>Kişi Bul</span>
+              <span>{t("Kişi Bul")}</span>
             </button>
           {/if}
           {#if (isOtherUser && cleanTargetUserId) || user?.id}
@@ -651,12 +799,12 @@
                 if (!pid) return;
                 void navigator.clipboard
                   .writeText(`https://open.spotify.com/user/${pid}`)
-                  .then(() => spotifyStore.showToast("Profil bağlantısı kopyalandı"));
+                  .then(() => spotifyStore.showToast(t("Profil bağlantısı kopyalandı")));
               }}
               class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 text-xs text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
             >
               <Icon name="link" size={13} />
-              <span>Bağlantıyı Kopyala</span>
+              <span>{t("Bağlantıyı Kopyala")}</span>
             </button>
           {/if}
           <button
@@ -664,8 +812,8 @@
             disabled={loading}
             onclick={() => void loadProfile(true)}
             class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.06] text-[#d8dce3] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
-            title="Yenile"
-            aria-label="Profili yenile"
+            title={t("Yenile")}
+            aria-label={t("Profili yenile")}
           >
             <Icon name="refresh" size={13} class={loading ? "animate-spin" : ""} />
           </button>
@@ -676,7 +824,7 @@
 
   {#if profileError && !(isOtherUser && !profileView)}
     <div class="mt-3 rounded-xl bg-red-500/10 px-3.5 py-2 text-xs text-red-300 ring-1 ring-red-500/20">
-      Profil güncellenemedi: {profileError}
+      {t("Profil güncellenemedi: {0}", profileError)}
     </div>
   {/if}
 
@@ -684,14 +832,14 @@
     <div class="mt-5">
       {#if profileError}
         <div class="px-5 py-10 text-center">
-          <p class="text-[13px] font-medium text-[#eceef2]">Profil açılamadı</p>
+          <p class="text-[13px] font-medium text-[#eceef2]">{t("Profil açılamadı")}</p>
           <p class="mx-auto mt-1 max-w-md text-xs text-[#7d828e]">{profileError}</p>
           <button
             type="button"
             onclick={() => void loadProfile(true)}
             class="mt-3 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1]"
           >
-            Tekrar Dene
+            {t("Tekrar Dene")}
           </button>
         </div>
       {:else}
@@ -702,7 +850,7 @@
     <div
       class="mt-4 mb-5 flex flex-wrap gap-1 border-b border-white/[0.06]"
       role="tablist"
-      aria-label="Profil bölümleri"
+      aria-label={t("Profil bölümleri")}
     >
       {#each sections as section (section.id)}
         {@const active = activeSection === section.id}
@@ -717,7 +865,7 @@
         >
           <span>{section.label}</span>
           {#if section.count !== null}
-            <span class="text-[11px] tabular-nums text-[#7d828e]">{section.count.toLocaleString("tr-TR")}</span>
+            <span class="text-[11px] tabular-nums text-[#7d828e]">{section.count.toLocaleString(locale)}</span>
           {/if}
         </button>
       {/each}
@@ -729,7 +877,7 @@
           {@render skeletonCards(8)}
         {:else}
           {@render emptyNote(
-            isOtherUser ? "Bu profilde herkese açık bir şey yok." : "Profilinde gösterilecek bir şey yok.",
+            isOtherUser ? t("Bu profilde herkese açık bir şey yok.") : t("Profilinde gösterilecek bir şey yok."),
             !isOtherUser
           )}
         {/if}
@@ -738,7 +886,7 @@
       {#if !isOtherUser && topArtists.length > 0}
         <section class="mb-9">
           <div class="mb-3 flex items-center justify-between gap-2">
-            {@render sectionTitle("Bu Ay En Çok Dinlediğin Sanatçılar", "Son 4 hafta", null)}
+            {@render sectionTitle(t("Bu Ay En Çok Dinlediğin Sanatçılar"), t("Son 4 hafta"), null)}
             {@render scrollArrows(topArtistsRowEl)}
           </div>
           <div
@@ -769,7 +917,7 @@
                 {/if}
               </div>
               <div class="w-full truncate text-[12.5px] font-medium text-[#eceef2]">{artist.name}</div>
-              <div class="mt-0.5 text-[10.5px] text-[#7d828e]">Sanatçı</div>
+              <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{t("Sanatçı")}</div>
             </button>
           {/each}
           </div>
@@ -779,7 +927,7 @@
       {#if !isOtherUser && topTracks.length > 0}
         <section class="mb-9">
           <div class="mb-3">
-            {@render sectionTitle("Bu Ay En Çok Dinlediğin Şarkılar", "Son 4 hafta", null)}
+            {@render sectionTitle(t("Bu Ay En Çok Dinlediğin Şarkılar"), t("Son 4 hafta"), null)}
           </div>
           <div class="-mx-2.5 space-y-0.5">
           {#each topTracks as track, idx (track.id + ":" + idx)}
@@ -819,7 +967,7 @@
               </span>
               <div class="flex shrink-0 items-center gap-1">
                 <AddToPlaylistMenu
-                  {track}
+                  tracks={[track]}
                   position="up"
                   triggerClass="opacity-0 group-hover:opacity-100"
                 />
@@ -829,8 +977,8 @@
                   class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
                     ? 'text-[#38d9e8]'
                     : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
-                  title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-                  aria-label="Beğen"
+                  title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+                  aria-label={t("Beğen")}
                 >
                   <Icon name={liked ? "heart-filled" : "heart"} size={14} />
                 </button>
@@ -848,7 +996,7 @@
         <section class="mb-9">
           <div class="mb-3 flex items-center justify-between gap-2">
             {@render sectionTitle(
-              playlistsArePublic ? "Herkese Açık Listeler" : "Kitaplığındaki Listeler",
+              playlistsArePublic ? t("Herkese Açık Listeler") : t("Kitaplığındaki Listeler"),
               "",
               displayPublicPlaylists.length > PREVIEW_COUNT ? "playlists" : null
             )}
@@ -865,7 +1013,7 @@
         <section class="mb-9">
           <div class="mb-3 flex items-center justify-between gap-2">
             {@render sectionTitle(
-              "Takip Edilenler",
+              t("Takip Edilenler"),
               "",
               displayFollowing.length > PREVIEW_COUNT ? "following" : null
             )}
@@ -880,9 +1028,9 @@
     {:else if activeSection === "playlists"}
       <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <span class="text-[11.5px] text-[#787d89]">
-          {playlistsArePublic ? "Profilde görünen herkese açık listeler" : "Kitaplığındaki listeler"}
+          {playlistsArePublic ? t("Profilde görünen herkese açık listeler") : t("Kitaplığındaki listeler")}
         </span>
-        {@render filterField("Listelerde ara...")}
+        {@render filterField(t("Listelerde ara..."))}
       </div>
       {#if shownPlaylists.length > 0}
         <div class={cardGrid}>
@@ -894,7 +1042,7 @@
         {@render skeletonCards(8)}
       {:else}
         {@render emptyNote(
-          listFilter.trim() ? "Bu ada uyan liste yok." : "Herkese açık liste yok.",
+          listFilter.trim() ? t("Bu ada uyan liste yok.") : t("Herkese açık liste yok."),
           false
         )}
       {/if}
@@ -902,9 +1050,9 @@
       <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap gap-1.5">
           {#each [
-            { id: "all" as const, label: "Tümü", count: displayFollowing.length },
-            { id: "users" as const, label: "Kullanıcılar", count: followingUsersCount },
-            { id: "artists" as const, label: "Sanatçılar", count: followingArtistsCount },
+            { id: "all" as const, label: t("Tümü"), count: displayFollowing.length },
+            { id: "users" as const, label: t("Kullanıcılar"), count: followingUsersCount },
+            { id: "artists" as const, label: t("Sanatçılar"), count: followingArtistsCount },
           ] as option (option.id)}
             <button
               type="button"
@@ -919,7 +1067,7 @@
             </button>
           {/each}
         </div>
-        {@render filterField("Takip edilenlerde ara...")}
+        {@render filterField(t("Takip edilenlerde ara..."))}
       </div>
       {#if shownFollowing.length > 0}
         <div class={cardGrid}>
@@ -931,16 +1079,16 @@
         {@render skeletonCards(8)}
       {:else}
         {@render emptyNote(
-          listFilter.trim() ? "Bu ada uyan kimse yok." : "Burada takip edilen kimse yok.",
+          listFilter.trim() ? t("Bu ada uyan kimse yok.") : t("Burada takip edilen kimse yok."),
           !isOtherUser
         )}
       {/if}
     {:else}
       <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <span class="text-[11.5px] text-[#787d89]">
-          {isOtherUser ? "Bu profili takip edenler" : "Seni takip edenler"}
+          {isOtherUser ? t("Bu profili takip edenler") : t("Seni takip edenler")}
         </span>
-        {@render filterField("Takipçilerde ara...")}
+        {@render filterField(t("Takipçilerde ara..."))}
       </div>
       {#if shownFollowers.length > 0}
         <div class={cardGrid}>
@@ -952,7 +1100,7 @@
         {@render skeletonCards(8)}
       {:else}
         {@render emptyNote(
-          listFilter.trim() ? "Bu ada uyan takipçi yok." : "Henüz takipçi yok.",
+          listFilter.trim() ? t("Bu ada uyan takipçi yok.") : t("Henüz takipçi yok."),
           false
         )}
       {/if}

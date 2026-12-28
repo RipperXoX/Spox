@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { tick } from "svelte";
   import { pastedImage, toCoverImage } from "../coverImage";
   import { errorMessage } from "../errorMessage";
@@ -134,7 +135,7 @@
       class="spox-pop-enter w-full max-w-md rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       <h2 class="text-base font-medium text-[#eceef2]">
-        {mode === "create" ? "Yeni Çalma Listesi" : "Çalma Listesini Düzenle"}
+        {mode === "create" ? t("Yeni Çalma Listesi") : t("Çalma Listesini Düzenle")}
       </h2>
 
       <div class="mt-4 space-y-3">
@@ -145,18 +146,18 @@
             disabled={busy}
             onclick={() => fileInputEl?.click()}
             class="group relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/[0.05] text-[#7c818d] ring-1 ring-white/[0.08] transition-colors hover:ring-[#38d9e8]/50"
-            title="Kapak fotoğrafı seç"
+            title={t("Kapak fotoğrafı seç")}
           >
             {#if coverPreview}
-              <img src={coverPreview} alt="Kapak önizleme" class="h-full w-full object-cover" />
+              <img src={coverPreview} alt={t("Kapak önizleme")} class="h-full w-full object-cover" />
             {:else}
-              <span class="text-[11px] font-medium">Kapak</span>
+              <span class="text-[11px] font-medium">{t("Kapak")}</span>
             {/if}
           </button>
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium text-[#eceef2]">Kapak Fotoğrafı</div>
+            <div class="text-xs font-medium text-[#eceef2]">{t("Kapak Fotoğrafı")}</div>
             <div class="mt-0.5 text-[11px] text-[#787d89]">
-              Bir görsel seç veya Ctrl+V ile yapıştır; Spox ortasını kare olarak kırpar.
+              {t("Bir görsel seç veya Ctrl+V ile yapıştır; Spox ortasını kare olarak kırpar.")}
             </div>
             <div class="mt-2 flex items-center gap-1.5">
               <button
@@ -165,7 +166,7 @@
                 onclick={() => fileInputEl?.click()}
                 class="rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.14] disabled:opacity-50"
               >
-                Dosya Aç
+                {t("Dosya Aç")}
               </button>
               {#if cover !== undefined}
                 <button
@@ -174,7 +175,7 @@
                   onclick={() => (cover = undefined)}
                   class="rounded-lg px-2 py-1 text-[11px] text-[#8e939f] hover:text-white"
                 >
-                  Geri Al
+                  {t("Geri Al")}
                 </button>
               {:else if coverRemovable && initialCoverUrl}
                 <button
@@ -183,7 +184,7 @@
                   onclick={() => (cover = null)}
                   class="rounded-lg px-2 py-1 text-[11px] text-[#8e939f] hover:text-white"
                 >
-                  Kapağı Kaldır
+                  {t("Kapağı Kaldır")}
                 </button>
               {/if}
             </div>
@@ -198,37 +199,37 @@
         </div>
 
         <label class="block space-y-1">
-          <span class="text-[11.5px] text-[#8e939f]">Liste Adı</span>
+          <span class="text-[11.5px] text-[#8e939f]">{t("Liste Adı")}</span>
           <input
             bind:this={nameInputEl}
             type="text"
             bind:value={name}
             disabled={busy}
-            placeholder="Örn: Gece Sürüşü"
+            placeholder={t("Örn: Gece Sürüşü")}
             class="w-full rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20 disabled:opacity-50"
           />
         </label>
 
         <label class="block space-y-1">
-          <span class="text-[11.5px] text-[#8e939f]">Açıklama</span>
+          <span class="text-[11.5px] text-[#8e939f]">{t("Açıklama")}</span>
           <textarea
             bind:value={description}
             disabled={busy}
             rows="3"
-            placeholder="İsteğe bağlı açıklama..."
+            placeholder={t("İsteğe bağlı açıklama...")}
             class="w-full resize-none rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#5d626d] ring-1 ring-white/[0.08] outline-none focus:ring-white/20 disabled:opacity-50"
           ></textarea>
         </label>
 
         <div class="flex items-center justify-between gap-3 rounded-xl bg-[#131418] px-3 py-2.5 ring-1 ring-white/[0.06]">
           <div>
-            <div class="text-xs font-medium text-[#eceef2]">Görünürlük</div>
+            <div class="text-xs font-medium text-[#eceef2]">{t("Görünürlük")}</div>
             <div class="text-[11px] text-[#787d89]">
               {mode === "edit" && !visibilityTouched
-                ? "Değiştirilmezse mevcut gizlilik korunur."
+                ? t("Değiştirilmezse mevcut gizlilik korunur.")
                 : isPublic
-                  ? "Profilinde ve bağlantıyla herkes görebilir."
-                  : "Yalnızca sen görebilirsin (Gizli)."}
+                  ? t("Profilinde ve bağlantıyla herkes görebilir.")
+                  : t("Yalnızca sen görebilirsin (Gizli).")}
             </div>
           </div>
           <div class="flex shrink-0 gap-1 rounded-lg bg-[#1d1f24] p-0.5">
@@ -243,7 +244,7 @@
                 ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                 : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
             >
-              Gizli
+              {t("Gizli")}
             </button>
             <button
               type="button"
@@ -256,7 +257,7 @@
                 ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
                 : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
             >
-              Herkese Açık
+              {t("Herkese Açık")}
             </button>
           </div>
         </div>
@@ -275,14 +276,14 @@
           onclick={safeClose}
           class="rounded-xl bg-white/[0.05] px-3.5 py-1.5 text-xs text-[#b7bcc6] hover:bg-white/[0.09] disabled:opacity-45"
         >
-          İptal
+          {t("İptal")}
         </button>
         <button
           type="submit"
           disabled={busy || !name.trim()}
           class="rounded-xl bg-[#eceef2] px-4 py-1.5 text-xs font-medium text-[#111214] hover:bg-white disabled:opacity-45"
         >
-          {busy ? "Kaydediliyor..." : mode === "create" ? "Oluştur" : "Kaydet"}
+          {busy ? t("Kaydediliyor...") : mode === "create" ? t("Oluştur") : t("Kaydet")}
         </button>
       </div>
     </form>

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { cachedCoverUrl, type NotificationItem, type UpdateInfo } from "../ipc/commands";
+  import { locale, t } from "../i18n";
+  import { cachedCoverUrl, type NotificationItem, type PersonNews, type UpdateInfo } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
   import { notificationsStore } from "../stores/notifications.svelte";
+  import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
 
@@ -12,7 +14,8 @@
 
   let { update, onInstallUpdate }: Props = $props();
 
-  type Filter = "all" | "music" | "podcasts";
+  type Filter = "all" | "people" | "music" | "podcasts";
+  type Row = { id: string; filter: Filter; day: string; item?: NotificationItem; news?: PersonNews };
 
   let open = $state(false);
   let filter = $state<Filter>("all");
@@ -21,14 +24,66 @@
   let rootEl = $state<HTMLDivElement | null>(null);
 
   const unseen = $derived(notificationsStore.unseenCount + (update ? 1 : 0));
-  const hasBoth = $derived(
-    notificationsStore.items.some(isEpisode) && notificationsStore.items.some((i) => !isEpisode(i))
+  const FILTERS: [Filter, string][] = [
+    ["all", t("Tümü")],
+    ["people", t("Kişiler")],
+    ["music", t("Müzik")],
+    ["podcasts", "Podcast"],
+  ];
+
+  // Newest first. On one day the people come before the releases.
+  const rows = $derived.by(() => {
+    const people: Row[] = notificationsStore.people.map((news) => ({
+      id: news.id,
+      filter: "people",
+      day: localDay(news.atMs),
+      news,
+    }));
+    const releases: Row[] = notificationsStore.items.map((item) => ({
+      id: item.uri,
+      filter: isEpisode(item) ? "podcasts" : "music",
+      day: item.releaseDate ?? "",
+      item,
+    }));
+    return [...people, ...releases].sort((a, b) => b.day.localeCompare(a.day));
+  });
+  const filters = $derived(
+    FILTERS.filter(([id]) => id === "all" || rows.some((row) => row.filter === id))
   );
-  const shown = $derived(
-    !hasBoth || filter === "all"
-      ? notificationsStore.items
-      : notificationsStore.items.filter((i) => isEpisode(i) === (filter === "podcasts"))
-  );
+  const active = $derived(filters.some(([id]) => id === filter) ? filter : "all");
+  const shown = $derived(active === "all" ? rows : rows.filter((row) => row.filter === active));
+
+  function localDay(ms: number): string {
+    const at = new Date(ms);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  }
+
+  /** What follows the name. */
+  function newsText(news: PersonNews): string {
+    const list = `"${news.playlistName ?? ""}"`;
+    const mine = spotifyStore.playlists.find((p) => p.id === news.playlistId)?.ownerName;
+    const own = mine === spotifyStore.user?.id || mine === spotifyStore.user?.displayName;
+    if (news.kind === "followed") return t("seni takip etmeye başladı");
+    if (news.kind === "saved") return t("{0} listeni kaydetti", list);
+    return t("{0} {1} {2} şarkı ekledi", list, own ? t("listene") : t("listesine"), news.count);
+  }
+
+  function newsName(news: PersonNews): string {
+    return news.name ?? (news.kind === "saved" ? t("{0} kişi", news.count) : t("Bir Spotify kullanıcısı"));
+  }
+
+  function openNews(news: PersonNews) {
+    open = false;
+    const list = spotifyStore.playlists.find((p) => p.id === news.playlistId);
+    if (news.kind === "added" && list) {
+      tabsStore.openPlaylistTab(list);
+    } else if (news.username) {
+      tabsStore.openUserProfileTab({ id: news.username, name: news.name ?? news.username });
+    } else if (list) {
+      tabsStore.openPlaylistTab(list);
+    }
+  }
 
   function isEpisode(item: NotificationItem): boolean {
     return item.uri.startsWith("spotify:episode:");
@@ -38,6 +93,7 @@
     unseenOnOpen = new Set([
       ...unseenOnOpen,
       ...notificationsStore.items.filter((i) => notificationsStore.isUnseen(i)).map((i) => i.uri),
+      ...notificationsStore.people.filter((n) => notificationsStore.isPersonUnseen(n)).map((n) => n.id),
     ]);
     notificationsStore.markAllSeen();
   }
@@ -72,7 +128,7 @@
         imageUrl: item.imageUrl,
       };
     }
-    tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" });
+    tabsStore.openTab({ id: "podcasts", title: t("Podcastler"), kind: "podcasts" });
   }
 
   /** `date` may be only a year or a month. */
@@ -80,17 +136,17 @@
     const [year, month, day] = date.split("-").map(Number);
     if (!month) return date;
     const at = new Date(year, month - 1, day || 1);
-    if (!day) return at.toLocaleDateString("tr-TR", { month: "long", year: "numeric" });
+    if (!day) return at.toLocaleDateString(locale, { month: "long", year: "numeric" });
     const today = new Date();
     const days = Math.round(
       (new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - at.getTime()) /
         86_400_000
     );
-    if (days === 0) return "Bugün";
-    if (days === 1) return "Dün";
-    if (days > 1 && days < 7) return `${days} gün önce`;
+    if (days === 0) return t("Bugün");
+    if (days === 1) return t("Dün");
+    if (days > 1 && days < 7) return t("{0} gün önce", days);
     const sameYear = year === today.getFullYear();
-    return at.toLocaleDateString("tr-TR", {
+    return at.toLocaleDateString(locale, {
       day: "numeric",
       month: "long",
       year: sameYear ? undefined : "numeric",
@@ -121,8 +177,8 @@
     class="relative flex h-8 w-8 items-center justify-center rounded-lg transition-colors {open
       ? 'bg-white/[0.1] text-[#38d9e8]'
       : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
-    title="Yenilikler"
-    aria-label={unseen > 0 ? `Yenilikler, ${unseen} yeni` : "Yenilikler"}
+    title={t("Bildirimler")}
+    aria-label={unseen > 0 ? t("Bildirimler, {0} yeni", unseen) : t("Bildirimler")}
     aria-expanded={open}
   >
     <Icon name="bell" size={14} />
@@ -141,16 +197,16 @@
     >
       <div class="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
         <div>
-          <div class="text-[12.5px] font-semibold text-[#eceef2]">Yenilikler</div>
-          <div class="text-[10.5px] text-[#787d89]">Takip ettiğin sanatçılar ve podcastler</div>
+          <div class="text-[12.5px] font-semibold text-[#eceef2]">{t("Bildirimler")}</div>
+          <div class="text-[10.5px] text-[#787d89]">{t("Listelerin, takipçilerin ve yeni çıkanlar")}</div>
         </div>
         <button
           type="button"
           disabled={notificationsStore.loading}
           onclick={() => void load(true)}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
-          title="Yenile"
-          aria-label="Yenilikleri yenile"
+          title={t("Yenile")}
+          aria-label={t("Bildirimleri yenile")}
         >
           <Icon name="refresh" size={12} class={notificationsStore.loading ? "animate-spin" : ""} />
         </button>
@@ -159,8 +215,8 @@
       {#if update}
         <div class="flex items-center justify-between gap-3 border-b border-white/[0.06] px-3.5 py-2.5">
           <div class="min-w-0">
-            <div class="text-[12px] font-medium text-[#eceef2]">Spox v{update.version} hazır</div>
-            <div class="text-[10.5px] text-[#787d89]">Uygulama güncellemesi</div>
+            <div class="text-[12px] font-medium text-[#eceef2]">{t("Spox v{0} hazır", update.version)}</div>
+            <div class="text-[10.5px] text-[#787d89]">{t("Uygulama güncellemesi")}</div>
           </div>
           <button
             type="button"
@@ -170,19 +226,19 @@
             }}
             class="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#5eead4] transition-colors hover:bg-white/[0.1]"
           >
-            Güncelle
+            {t("Güncelle")}
           </button>
         </div>
       {/if}
 
-      {#if hasBoth}
+      {#if filters.length > 2}
         <div class="flex gap-1 px-3 pt-2.5 pb-1">
-          {#each [["all", "Tümü"], ["music", "Müzik"], ["podcasts", "Podcast"]] as [id, label] (id)}
+          {#each filters as [id, label] (id)}
             <button
               type="button"
-              onclick={() => (filter = id as Filter)}
-              aria-pressed={filter === id}
-              class="rounded-full px-2.5 py-1 text-[11px] transition-colors {filter === id
+              onclick={() => (filter = id)}
+              aria-pressed={active === id}
+              class="rounded-full px-2.5 py-1 text-[11px] transition-colors {active === id
                 ? 'bg-white/[0.1] text-[#eceef2]'
                 : 'text-[#8e939f] hover:bg-white/[0.05]'}"
             >
@@ -195,24 +251,54 @@
       <div class="no-scrollbar max-h-96 overflow-y-auto p-1.5">
         {#if notificationsStore.error}
           <div class="px-4 {shown.length ? 'py-2' : 'py-7'} text-center text-xs text-[#8e939f]">
-            <p>Yenilikler alınamadı: {notificationsStore.error}</p>
+            <p>{t("Yenilikler alınamadı: {0}", notificationsStore.error)}</p>
             <button
               type="button"
               disabled={notificationsStore.loading}
               onclick={() => void load(true)}
               class="mt-2.5 rounded-xl bg-white/[0.06] px-3.5 py-1.5 text-[11.5px] text-[#eceef2] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
             >
-              Tekrar Dene
+              {t("Tekrar Dene")}
             </button>
           </div>
         {:else if shown.length === 0}
           <div class="px-5 py-8 text-center text-xs text-[#787d89]">
             {notificationsStore.loading
-              ? "Yenilikler yükleniyor..."
-              : "Şu an yeni bir şey yok. Sanatçı ve podcast takip ettikçe yeni çıkanlar burada görünür."}
+              ? t("Bildirimler yükleniyor...")
+              : t("Şu an yeni bir şey yok. Listelerine eklenenler, yeni takipçilerin ve takip ettiğin sanatçıların yeni çıkanları burada görünür.")}
           </div>
         {/if}
-        {#each shown as item (item.uri)}
+        {#each shown as { id, item, news } (id)}
+          {#if news}
+            <button
+              type="button"
+              onclick={() => openNews(news)}
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07]"
+            >
+              {#if news.imageUrl}
+                <img
+                  src={cachedCoverUrl(news.imageUrl, 44)}
+                  alt=""
+                  loading="lazy"
+                  class="h-11 w-11 shrink-0 rounded-full bg-white/[0.05] object-cover"
+                />
+              {:else}
+                <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#6d727e]">
+                  <Icon name={news.username ? "user" : "users"} size={16} />
+                </div>
+              {/if}
+              <div class="min-w-0 flex-1">
+                <div class="line-clamp-2 text-[12px] leading-snug text-[#b7bcc6]">
+                  <span class="font-medium text-[#eceef2]">{newsName(news)}</span>
+                  {newsText(news)}
+                </div>
+                <div class="mt-0.5 text-[10.5px] text-[#787d89]">{formatDate(localDay(news.atMs))}</div>
+              </div>
+              {#if unseenOnOpen.has(id)}
+                <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38d9e8]" title={t("Yeni")}></span>
+              {/if}
+            </button>
+          {:else if item}
           <button
             type="button"
             onclick={() => openItem(item)}
@@ -238,9 +324,10 @@
               </div>
             </div>
             {#if unseenOnOpen.has(item.uri)}
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38d9e8]" title="Yeni"></span>
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38d9e8]" title={t("Yeni")}></span>
             {/if}
           </button>
+          {/if}
         {/each}
       </div>
     </div>

@@ -37,7 +37,7 @@
 </script>
 
 <div class="spox-f11-backdrop pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-  {#if appState.ecoMode || kind === "plain"}
+  {#if appState.calm || kind === "plain"}
     <!-- The colour of the theme shows through. -->
   {:else if kind === "tint"}
     <AudioFlowBackground />

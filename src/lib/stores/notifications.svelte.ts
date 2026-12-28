@@ -1,9 +1,17 @@
 import { errorMessage } from "../errorMessage";
-import { getNotifications, type NotificationItem } from "../ipc/commands";
+import {
+  getNotifications,
+  getPeopleNews,
+  type NotificationItem,
+  type PersonNews,
+  type WatchedList,
+} from "../ipc/commands";
 
 const SEEN_KEY = "spox:seen-releases:v1";
 const MAX_SEEN = 400;
 const FRESH_MS = 30 * 60_000;
+/// Older news of people is shown, but the bell does not count it.
+const PEOPLE_NEW_MS = 7 * 24 * 60 * 60_000;
 
 function loadSeen(): string[] {
   try {
@@ -14,29 +22,50 @@ function loadSeen(): string[] {
   }
 }
 
-/** New releases of the artists and podcasts the user follows. */
+/** New releases of the artists and podcasts the user follows, and what people did with the lists. */
 class NotificationsStore {
   items = $state<NotificationItem[]>([]);
+  people = $state<PersonNews[]>([]);
   loading = $state(false);
   error = $state<string | null>(null);
+  /** The playlists whose people are looked at. Set by the app, which knows them. */
+  watchedLists: () => WatchedList[] = () => [];
   private seen = $state<string[]>(loadSeen());
   private loadedAt = 0;
+  private peopleLoadedAt = 0;
   private request = 0;
 
   isUnseen(item: NotificationItem): boolean {
     return item.isNew && !this.seen.includes(item.uri);
   }
 
+  isPersonUnseen(news: PersonNews): boolean {
+    return Date.now() - news.atMs < PEOPLE_NEW_MS && !this.seen.includes(news.id);
+  }
+
   get unseenCount(): number {
-    return this.items.filter((item) => this.isUnseen(item)).length;
+    return (
+      this.items.filter((item) => this.isUnseen(item)).length +
+      this.people.filter((news) => this.isPersonUnseen(news)).length
+    );
   }
 
   /** Only a list that arrived counts as loaded, so a failure is tried again. */
   async load(force = false) {
     if (this.loading) return;
-    if (!force && this.loadedAt > 0 && Date.now() - this.loadedAt < FRESH_MS) return;
+    const stale = (at: number) => force || at === 0 || Date.now() - at >= FRESH_MS;
+    const lists = stale(this.peopleLoadedAt) ? this.watchedLists() : [];
+    if (!stale(this.loadedAt) && lists.length === 0) return;
     const request = ++this.request;
     this.loading = true;
+    await Promise.all([
+      stale(this.loadedAt) ? this.loadReleases(request, force) : null,
+      lists.length > 0 ? this.loadPeople(request, lists) : null,
+    ]);
+    if (request === this.request) this.loading = false;
+  }
+
+  private async loadReleases(request: number, force: boolean) {
     try {
       const items = await getNotifications(force || this.loadedAt > 0);
       if (request !== this.request) return;
@@ -45,14 +74,23 @@ class NotificationsStore {
       this.loadedAt = Date.now();
     } catch (err) {
       if (request === this.request) this.error = errorMessage(err);
-    } finally {
-      if (request === this.request) this.loading = false;
+    }
+  }
+
+  private async loadPeople(request: number, lists: WatchedList[]) {
+    try {
+      const people = await getPeopleNews(lists);
+      if (request !== this.request) return;
+      this.people = people;
+      this.peopleLoadedAt = Date.now();
+    } catch {
+      // The releases are still there, and the next look tries again.
     }
   }
 
   markAllSeen() {
-    const uris = this.items.map((item) => item.uri);
-    this.seen = [...uris, ...this.seen.filter((uri) => !uris.includes(uri))].slice(0, MAX_SEEN);
+    const shown = [...this.people.map((news) => news.id), ...this.items.map((item) => item.uri)];
+    this.seen = [...shown, ...this.seen.filter((uri) => !shown.includes(uri))].slice(0, MAX_SEEN);
     try {
       localStorage.setItem(SEEN_KEY, JSON.stringify(this.seen));
     } catch {
@@ -64,9 +102,11 @@ class NotificationsStore {
   reset() {
     this.request += 1;
     this.items = [];
+    this.people = [];
     this.loading = false;
     this.error = null;
     this.loadedAt = 0;
+    this.peopleLoadedAt = 0;
   }
 }
 

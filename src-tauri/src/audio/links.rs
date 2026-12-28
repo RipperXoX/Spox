@@ -122,7 +122,24 @@ fn short_link(text: &str) -> Option<url::Url> {
     })
 }
 
+pub fn is_link(text: &str) -> bool {
+    parse_link(text).is_some() || short_link(text).is_some()
+}
+
 impl LocalAudioEngine {
+    /// What to play for a link. People have nothing to play.
+    pub async fn playable_uri(&self, text: &str) -> Result<String, String> {
+        let link = match (parse_link(text), short_link(text)) {
+            (Some(link), _) => link,
+            (None, Some(url)) => self.follow_short_link(url).await?,
+            (None, None) => return Err("Bu bir Spotify bağlantısına benzemiyor.".to_string()),
+        };
+        if link.kind == LinkKind::User {
+            return Err("Bir profil çalınamaz.".to_string());
+        }
+        Ok(link.uri())
+    }
+
     async fn follow_short_link(&self, url: url::Url) -> Result<SpotifyLink, String> {
         let failed = "Kısa bağlantı açılamadı. Uzun Spotify bağlantısını yapıştırmayı dene.";
         let response = self
@@ -173,7 +190,7 @@ impl LocalAudioEngine {
                 .await
                 .map_err(|_| missing())?;
             target.name = profile.name;
-            target.subtitle = format!("{} takipçi", profile.followers_count);
+            target.subtitle = crate::i18n::tr_with("{0} takipçi", &[&profile.followers_count]);
             target.image_url = profile.image_url;
             return Ok(target);
         }
@@ -189,7 +206,7 @@ impl LocalAudioEngine {
                     .await
                     .unwrap_or_else(|| summary.owner_name.clone());
                 target.name = summary.name.clone();
-                target.subtitle = format!("{owner} • {} parça", summary.track_count);
+                target.subtitle = crate::i18n::tr_with("{0} • {1} parça", &[&owner, &summary.track_count]);
                 target.image_url = summary.image_url.clone();
                 if session.username() != summary.owner_name {
                     summary.owner_name = owner;

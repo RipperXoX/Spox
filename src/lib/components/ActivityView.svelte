@@ -1,9 +1,10 @@
 <script module lang="ts">
+  import { locale, t } from "../i18n";
   import type { ListeningActivity } from "../ipc/commands";
 
   const PERIODS = [
-    { value: 7, label: "7 gün" },
-    { value: 30, label: "30 gün" },
+    { value: 7, label: t("7 gün") },
+    { value: 30, label: t("30 gün") },
   ] as const;
   type Period = (typeof PERIODS)[number]["value"];
 
@@ -31,7 +32,8 @@
   let failed = $state(false);
   let confirmingClear = $state(false);
   let clearing = $state(false);
-  let pointedDay = $state<DailyActivity | null>(null);
+  /** Its date, so that it shows new numbers as well. */
+  let pointedDate = $state<string | null>(null);
   let rowsShown = $state(ROWS_AT_ONCE);
 
   async function refresh() {
@@ -49,7 +51,7 @@
 
   function choosePeriod(next: Period) {
     period = lastPeriod = next;
-    pointedDay = null;
+    pointedDate = null;
     activity = known.get(next) ?? activity;
     void refresh();
   }
@@ -61,18 +63,32 @@
       confirmingClear = false;
       known.clear();
       await refresh();
-      spotifyStore.showToast("Dinleme geçmişi silindi");
+      spotifyStore.showToast(t("Dinleme geçmişi silindi"));
     } catch {
-      spotifyStore.showToast("Dinleme geçmişi silinemedi");
+      spotifyStore.showToast(t("Dinleme geçmişi silinemedi"));
     } finally {
       clearing = false;
     }
   }
 
+  // Values of their own, so that a new report about the same song changes nothing.
+  const songUri = $derived(spotifyStore.playback?.track?.uri);
+  const playing = $derived(spotifyStore.playback?.isPlaying ?? false);
+
   // On opening the page and with every new song.
   $effect(() => {
-    void spotifyStore.playback?.track?.uri;
+    void songUri;
     untrack(() => void refresh());
+  });
+
+  // A song counts after 30 seconds, so the page looks again just after that and while it goes on.
+  $effect(() => {
+    void songUri;
+    if (!playing) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 32_000);
+    return () => clearInterval(timer);
   });
 
   const wallCovers = $derived.by<string[]>(() => {
@@ -89,27 +105,28 @@
 
   const longestDay = $derived(Math.max(1, ...(activity?.daily ?? []).map((day) => day.minutes)));
   const busiestDay = $derived(activity?.daily.find((day) => day.minutes === longestDay) ?? null);
+  const pointedDay = $derived(activity?.daily.find((day) => day.date === pointedDate) ?? null);
   const shownDay = $derived(pointedDay ?? busiestDay);
 
-  const WEEKDAY = new Intl.DateTimeFormat("tr", { weekday: "short" });
-  const LONG_DAY = new Intl.DateTimeFormat("tr", { day: "numeric", month: "long", weekday: "long" });
-  const CLOCK = new Intl.DateTimeFormat("tr", { hour: "2-digit", minute: "2-digit" });
+  const WEEKDAY = new Intl.DateTimeFormat(locale, { weekday: "short" });
+  const LONG_DAY = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", weekday: "long" });
+  const CLOCK = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 
   /// Noon, so that no change of the clocks moves it to another day.
   const dateOf = (day: DailyActivity) => new Date(`${day.date}T12:00`);
 
   function dayMark(day: DailyActivity, index: number, count: number): string {
     const ago = count - 1 - index;
-    if (ago === 0) return "Bugün";
+    if (ago === 0) return t("Bugün");
     if (count <= 7) return WEEKDAY.format(dateOf(day));
     return ago % 5 === 0 ? String(dateOf(day).getDate()) : "";
   }
 
   function dayName(date: Date): string {
     const today = new Date();
-    if (date.toDateString() === today.toDateString()) return "Bugün";
+    if (date.toDateString() === today.toDateString()) return t("Bugün");
     today.setDate(today.getDate() - 1);
-    if (date.toDateString() === today.toDateString()) return "Dün";
+    if (date.toDateString() === today.toDateString()) return t("Dün");
     return LONG_DAY.format(date);
   }
 
@@ -125,8 +142,8 @@
 
   function duration(minutes: number): string {
     const hours = Math.floor(minutes / 60);
-    if (hours === 0) return `${minutes} dk`;
-    return minutes % 60 > 0 ? `${hours} sa ${minutes % 60} dk` : `${hours} sa`;
+    if (hours === 0) return t("{0} dk", minutes);
+    return minutes % 60 > 0 ? t("{0} sa {1} dk", hours, minutes % 60) : t("{0} sa", hours);
   }
 
   function openArtist(uri: string | null | undefined, name: string) {
@@ -157,28 +174,35 @@
     {/if}
 
     <div class="relative">
-      <h1 class="text-[13px] font-medium text-[#b7bcc6]">Dinleme Etkinliği</h1>
+      <h1 class="text-[13px] font-medium text-[#b7bcc6]">{t("Dinleme Etkinliği")}</h1>
       {#if activity && activity.totalPlays > 0}
         <p class="spox-profile-name mt-1 font-extrabold text-[#eceef2]">{duration(activity.totalMinutes)}</p>
         <p class="mt-1.5 text-[13px] text-[#b7bcc6]">
-          Son {activity.daily.length} günde {activity.totalPlays} şarkı ve {activity.artists} sanatçı dinledin.
+          {t("Son {0} günde {1} şarkı ve {2} sanatçı dinledin.", activity.daily.length, activity.totalPlays, activity.artists)}
         </p>
       {:else if activity}
-        <p class="spox-profile-name mt-1 font-extrabold text-[#eceef2]">Henüz sessiz</p>
-        <p class="mt-1.5 text-[13px] text-[#b7bcc6]">Son {period} günde Spox'ta bir şey dinlemedin.</p>
+        <p class="spox-profile-name mt-1 font-extrabold text-[#eceef2]">{t("Henüz sessiz")}</p>
+        <p class="mt-1.5 text-[13px] text-[#b7bcc6]">{t("Son {0} günde Spox'ta bir şey dinlemedin.", period)}</p>
       {/if}
 
       <div class="mt-5 flex min-h-9 flex-wrap items-center gap-2">
         {#if confirmingClear}
-          <span role="status" class="text-xs text-[#d8dce3]">Bu bilgisayardaki geçmiş kalıcı olarak silinsin mi?</span>
+          <span role="status" class="text-xs text-[#d8dce3]">{t("Bu bilgisayardaki geçmiş kalıcı olarak silinsin mi?")}</span>
           <button type="button" disabled={clearing} onclick={() => void clearHistory()} class={DANGER}>
-            {clearing ? "Siliniyor..." : "Sil"}
+            {clearing ? t("Siliniyor...") : t("Sil")}
           </button>
-          <button type="button" disabled={clearing} onclick={() => (confirmingClear = false)} class={BUTTON}>Vazgeç</button>
+          <button type="button" disabled={clearing} onclick={() => (confirmingClear = false)} class={BUTTON}>{t("Vazgeç")}</button>
         {:else}
-          <Segmented label="Dönem" value={period} options={PERIODS} onSelect={choosePeriod} />
+          <Segmented label={t("Dönem")} value={period} options={PERIODS} onSelect={choosePeriod} />
+          <button
+            type="button"
+            onclick={() => tabsStore.openTab({ id: "recap", title: t("Spox Özeti"), kind: "recap" })}
+            class={BUTTON}
+          >
+            {t("Spox Özeti")}
+          </button>
           {#if activity && activity.items.length > 0}
-            <button type="button" onclick={() => (confirmingClear = true)} class={BUTTON}>Geçmişi sil</button>
+            <button type="button" onclick={() => (confirmingClear = true)} class={BUTTON}>{t("Geçmişi sil")}</button>
           {/if}
         {/if}
       </div>
@@ -187,7 +211,7 @@
 
   {#if !activity}
     <div class="flex h-48 items-center justify-center text-xs text-[#7d828e]">
-      {failed ? "Dinleme etkinliği yüklenemedi." : "Dinleme etkinliği yükleniyor..."}
+      {failed ? t("Dinleme etkinliği yüklenemedi.") : t("Dinleme etkinliği yükleniyor...")}
     </div>
   {:else}
     {#if activity.totalPlays > 0}
@@ -195,27 +219,27 @@
         <div class="grid grid-cols-1 gap-x-12 gap-y-10 @3xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <!-- Time per day -->
           <section class="flex min-w-0 flex-col">
-            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">Günlere göre</h2>
+            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">{t("Günlere göre")}</h2>
             <p class="mt-0.5 h-5 truncate text-xs text-[#989da8]" aria-live="polite">
               {#if shownDay}
-                {pointedDay ? "" : "En çok: "}{dayName(dateOf(shownDay))}, {duration(shownDay.minutes)}, {shownDay.count} şarkı
+                {t("{0}{1}, {2}, {3} şarkı", pointedDay ? "" : t("En çok: "), dayName(dateOf(shownDay)), duration(shownDay.minutes), shownDay.count)}
               {/if}
             </p>
             <div
               class="relative mt-4 min-h-52 flex-1 border-b border-white/[0.06]"
               role="group"
-              aria-label="Günlere göre dinleme süresi"
-              onpointerleave={() => (pointedDay = null)}
+              aria-label={t("Günlere göre dinleme süresi")}
+              onpointerleave={() => (pointedDate = null)}
             >
               <!-- Out of the flow, because the bars need a height to be a share of. -->
               <div class="absolute inset-0 flex">
                 {#each activity.daily as day (day.date)}
                   <button
                     type="button"
-                    aria-label="{dayName(dateOf(day))}: {duration(day.minutes)}, {day.count} şarkı"
-                    onpointerenter={() => (pointedDay = day)}
-                    onfocus={() => (pointedDay = day)}
-                    onblur={() => (pointedDay = null)}
+                    aria-label={t("{0}: {1}, {2} şarkı", dayName(dateOf(day)), duration(day.minutes), day.count)}
+                    onpointerenter={() => (pointedDate = day.date)}
+                    onfocus={() => (pointedDate = day.date)}
+                    onblur={() => (pointedDate = null)}
                     class="group flex h-full min-w-0 flex-1 cursor-default items-end justify-center px-px outline-none"
                   >
                     <span
@@ -240,7 +264,7 @@
 
           <!-- Songs -->
           <section class="min-w-0">
-            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">En çok dinlediğin şarkılar</h2>
+            <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">{t("En çok dinlediğin şarkılar")}</h2>
             <ol class="-mx-2.5 mt-3">
               {#each activity.topTracks.slice(0, 5) as top, i (top.track.uri)}
                 {@const isPlayingThis = spotifyStore.playback?.track?.uri === top.track.uri}
@@ -258,7 +282,7 @@
                       </span>
                       <span class="block truncate text-[11.5px] text-[#8e939f]">{top.track.artists.join(", ")}</span>
                     </span>
-                    <span class="shrink-0 text-[11.5px] tabular-nums text-[#989da8]">{top.plays} kez</span>
+                    <span class="shrink-0 text-[11.5px] tabular-nums text-[#989da8]">{t("{0} kez", top.plays)}</span>
                   </button>
                 </li>
               {/each}
@@ -268,7 +292,7 @@
 
         <!-- Artists -->
         <section class="mt-10">
-          <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">En çok dinlediğin sanatçılar</h2>
+          <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">{t("En çok dinlediğin sanatçılar")}</h2>
           <div class="mt-3.5 grid grid-cols-3 gap-x-5 gap-y-6 @2xl:grid-cols-6">
             {#each activity.topArtists as top (top.name)}
               <button
@@ -279,7 +303,7 @@
               >
                 {@render cover(top.imageUrl, 176, "aspect-square w-full rounded-2xl")}
                 <span class="mt-2.5 block truncate text-[13px] font-semibold text-[#eceef2]">{top.name}</span>
-                <span class="block truncate text-[11.5px] text-[#8e939f]">{top.plays} kez, {duration(top.minutes)}</span>
+                <span class="block truncate text-[11.5px] text-[#8e939f]">{t("{0} kez, {1}", top.plays, duration(top.minutes))}</span>
               </button>
             {/each}
           </div>
@@ -290,7 +314,7 @@
     <!-- Everything, day by day. Outside the container above, which would hold back the menus. -->
     {#if activity.items.length > 0}
       <section class="mt-11">
-        <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">Geçmiş</h2>
+        <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">{t("Geçmiş")}</h2>
         {#each historyDays as day (day.name)}
           <h3 class="mt-4 mb-1 text-xs font-medium text-[#8e939f]">{day.name}</h3>
           <div class="-mx-2.5">
@@ -319,33 +343,33 @@
                   {#if entry.track.artistUris?.[0]}
                     <button
                       type="button"
-                      onclick={() => openArtist(entry.track.artistUris?.[0], entry.track.artists[0] ?? "Sanatçı")}
+                      onclick={() => openArtist(entry.track.artistUris?.[0], entry.track.artists[0] ?? t("Sanatçı"))}
                       class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100 sm:inline-block"
                     >
-                      Sanatçı
+                      {t("Sanatçı")}
                     </button>
                   {/if}
                   {#if entry.track.albumUri}
                     <button
                       type="button"
                       onclick={() =>
-                        tabsStore.openAlbumTab({ uri: entry.track.albumUri!, name: entry.track.albumName || "Albüm" })}
+                        tabsStore.openAlbumTab({ uri: entry.track.albumUri!, name: entry.track.albumName || t("Albüm") })}
                       class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100 md:inline-block"
                     >
-                      Albüm
+                      {t("Albüm")}
                     </button>
                   {/if}
                   <button
                     type="button"
-                    onclick={() => void spotifyStore.enqueueTrack(entry.track)}
+                    onclick={() => void spotifyStore.enqueueTracks([entry.track])}
                     class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7c818d] opacity-0 transition-all group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white focus-visible:opacity-100"
-                    title="Sıraya ekle"
-                    aria-label="Sıraya ekle"
+                    title={t("Sıraya ekle")}
+                    aria-label={t("Sıraya ekle")}
                   >
                     <Icon name="queue" size={13} />
                   </button>
                   <AddToPlaylistMenu
-                    track={entry.track}
+                    tracks={[entry.track]}
                     position="up"
                     triggerClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   />
@@ -355,8 +379,8 @@
                     class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
                       ? 'text-[#38d9e8]'
                       : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white focus-visible:opacity-100'}"
-                    title={liked ? "Beğenilenlerden çıkar" : "Beğen"}
-                    aria-label="Beğen"
+                    title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+                    aria-label={t("Beğen")}
                   >
                     <Icon name={liked ? "heart-filled" : "heart"} size={14} />
                   </button>
@@ -366,7 +390,7 @@
           </div>
         {/each}
         {#if activity.items.length > rowsShown}
-          <button type="button" onclick={() => (rowsShown += ROWS_AT_ONCE)} class="{BUTTON} mt-4">Daha fazla göster</button>
+          <button type="button" onclick={() => (rowsShown += ROWS_AT_ONCE)} class="{BUTTON} mt-4">{t("Daha fazla göster")}</button>
         {/if}
       </section>
     {/if}

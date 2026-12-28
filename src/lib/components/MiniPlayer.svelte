@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { LogicalSize } from "@tauri-apps/api/dpi";
@@ -11,6 +12,7 @@
     openMainWindow,
     type CoverTint,
   } from "../ipc/commands";
+  import { followGames } from "../gameMode";
   import GlassLight from "./GlassLight.svelte";
   import Icon from "./Icon.svelte";
 
@@ -50,7 +52,7 @@
   );
 
   const ambientStyle = $derived.by(() => {
-    if (!coverTint || appState.ecoMode || appState.isGlass || !appState.ambientTintEnabled) return "";
+    if (!coverTint || appState.calm || appState.isGlass || !appState.ambientTintEnabled) return "";
     const { r, g, b } = coverTint;
     const alpha = layoutMode === "card" ? 0.22 : 0.14;
     return `background-image: radial-gradient(circle at 25% 18%, rgba(${r}, ${g}, ${b}, ${alpha}) 0%, rgba(21, 22, 25, 0) 72%);`;
@@ -78,11 +80,12 @@
   });
 
   $effect(() => {
-    document.documentElement.classList.toggle("eco-mode", appState.ecoMode);
+    document.documentElement.classList.toggle("eco-mode", appState.calm);
   });
 
   onMount(() => {
     void spotifyStore.bootstrapMini();
+    const unfollowGames = followGames();
 
     const onResize = () => {
       winHeight = window.innerHeight;
@@ -107,6 +110,7 @@
 
     return () => {
       window.removeEventListener("resize", onResize);
+      unfollowGames();
       window.removeEventListener("storage", onStorage);
       clearInterval(pollId);
     };
@@ -167,10 +171,10 @@
 
   const sizePresetTitle = $derived(
     layoutMode === "compact"
-      ? "Orta boyuta büyüt"
+      ? t("Orta boyuta büyüt")
       : layoutMode === "medium"
-        ? "Albüm kartı moduna büyüt"
-        : "Kompakt çubuğa küçült"
+        ? t("Albüm kartı moduna büyüt")
+        : t("Kompakt çubuğa küçült")
   );
 </script>
 
@@ -202,7 +206,7 @@
           {track?.name ?? "Spox"}
         </div>
         <div data-tauri-drag-region class="truncate text-[11px] text-[#838894]">
-          {track ? track.artists.join(", ") : "Çalan parça yok"}
+          {track ? track.artists.join(", ") : t("Çalan parça yok")}
         </div>
       </div>
 
@@ -214,8 +218,8 @@
             class="flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-150 hover:bg-white/[0.07] active:scale-90 {likedCurrent
               ? 'text-[#2ec26b]'
               : 'text-[#7d828e] hover:text-white'}"
-            title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
-            aria-label="Beğen"
+            title={likedCurrent ? t("Beğenilenlerden çıkar") : t("Beğen")}
+            aria-label={t("Beğen")}
           >
             <Icon name={likedCurrent ? "heart-filled" : "heart"} size={13} />
           </button>
@@ -226,7 +230,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-          aria-label="Önceki"
+          aria-label={t("Önceki")}
         >
           <Icon name="prev" size={13} />
         </button>
@@ -236,7 +240,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.togglePlayPause()}
           class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-all duration-150 hover:scale-[1.06] hover:bg-white active:scale-95 disabled:opacity-40"
-          aria-label="Oynat / Duraklat"
+          aria-label={t("Oynat / Duraklat")}
         >
           <Icon name={playing ? "pause" : "play"} size={13} />
         </button>
@@ -246,7 +250,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-          aria-label="Sonraki"
+          aria-label={t("Sonraki")}
         >
           <Icon name="next" size={13} />
         </button>
@@ -266,8 +270,8 @@
           type="button"
           onclick={closeMini}
           class="flex h-5 w-5 items-center justify-center rounded text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-          title="Mini oynatıcıyı kapat"
-          aria-label="Kapat"
+          title={t("Mini oynatıcıyı kapat")}
+          aria-label={t("Kapat")}
         >
           <Icon name="close" size={11} />
         </button>
@@ -277,8 +281,8 @@
           class="flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-white/[0.08] {alwaysOnTop
             ? 'text-[#38d9e8]'
             : 'text-[#6f7480] hover:text-[#eceef2]'}"
-          title={alwaysOnTop ? "Her zaman üstte (Açık)" : "Her zaman üstte (Kapalı)"}
-          aria-label="Her zaman üstte"
+          title={alwaysOnTop ? t("Her zaman üstte (Açık)") : t("Her zaman üstte (Kapalı)")}
+          aria-label={t("Her zaman üstte")}
         >
           <Icon name="pin" size={10} />
         </button>
@@ -286,8 +290,8 @@
           type="button"
           onclick={expandMain}
           class="flex h-5 w-5 items-center justify-center rounded text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-          title="Ana pencereyi aç"
-          aria-label="Ana pencereyi aç"
+          title={t("Ana pencereyi aç")}
+          aria-label={t("Ana pencereyi aç")}
         >
           <Icon name="maximize" size={10} />
         </button>
@@ -319,7 +323,7 @@
           }}
           onpointercancel={() => (isSeeking = false)}
           class="spox-slider block w-full"
-          aria-label="Parça konumu"
+          aria-label={t("Parça konumu")}
         />
       </div>
     {:else}
@@ -348,7 +352,7 @@
             {track?.name ?? "Spox"}
           </div>
           <div data-tauri-drag-region class="truncate text-[12px] text-[#9a9fa8]">
-            {track ? track.artists.join(", ") : "Çalan parça yok"}
+            {track ? track.artists.join(", ") : t("Çalan parça yok")}
           </div>
           {#if track?.albumName}
             <div data-tauri-drag-region class="mt-0.5 truncate text-[10.5px] text-[#6d727e]">
@@ -373,8 +377,8 @@
             class="flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08] {alwaysOnTop
               ? 'text-[#38d9e8]'
               : 'text-[#7c818d] hover:text-[#eceef2]'}"
-            title={alwaysOnTop ? "Her zaman üstte (Açık)" : "Her zaman üstte (Kapalı)"}
-            aria-label="Her zaman üstte"
+            title={alwaysOnTop ? t("Her zaman üstte (Açık)") : t("Her zaman üstte (Kapalı)")}
+            aria-label={t("Her zaman üstte")}
           >
             <Icon name="pin" size={12} />
           </button>
@@ -382,8 +386,8 @@
             type="button"
             onclick={expandMain}
             class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-            title="Ana pencereyi aç"
-            aria-label="Ana pencereyi aç"
+            title={t("Ana pencereyi aç")}
+            aria-label={t("Ana pencereyi aç")}
           >
             <Icon name="maximize" size={12} />
           </button>
@@ -391,8 +395,8 @@
             type="button"
             onclick={closeMini}
             class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-            title="Kapat"
-            aria-label="Kapat"
+            title={t("Kapat")}
+            aria-label={t("Kapat")}
           >
             <Icon name="close" size={12} />
           </button>
@@ -427,7 +431,7 @@
           }}
           onpointercancel={() => (isSeeking = false)}
           class="spox-slider flex-1"
-          aria-label="Parça konumu"
+          aria-label={t("Parça konumu")}
         />
         <span class="w-8 text-[10px] tabular-nums text-[#7c818d]">
           {track ? formatTime(track.durationMs) : "0:00"}
@@ -444,8 +448,8 @@
               class="flex h-7 w-7 items-center justify-center rounded-lg transition-all duration-150 hover:bg-white/[0.07] active:scale-90 {likedCurrent
                 ? 'text-[#2ec26b]'
                 : 'text-[#7d828e] hover:text-white'}"
-              title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
-              aria-label="Beğen"
+              title={likedCurrent ? t("Beğenilenlerden çıkar") : t("Beğen")}
+              aria-label={t("Beğen")}
             >
               <Icon name={likedCurrent ? "heart-filled" : "heart"} size={13} />
             </button>
@@ -458,7 +462,7 @@
             class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.07] disabled:opacity-35 {spotifyStore.shuffle
               ? 'text-[#2ec26b]'
               : 'text-[#7d828e] hover:text-white'}"
-            aria-label="Karıştır"
+            aria-label={t("Karıştır")}
           >
             <Icon name="shuffle" size={12} />
           </button>
@@ -468,7 +472,7 @@
             disabled={!spotifyStore.isAuthenticated}
             onclick={() => spotifyStore.previous()}
             class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-            aria-label="Önceki"
+            aria-label={t("Önceki")}
           >
             <Icon name="prev" size={13} />
           </button>
@@ -478,7 +482,7 @@
             disabled={!spotifyStore.isAuthenticated}
             onclick={() => spotifyStore.togglePlayPause()}
             class="flex h-8 w-8 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-all duration-150 hover:scale-[1.06] hover:bg-white active:scale-95 disabled:opacity-40"
-            aria-label="Oynat / Duraklat"
+            aria-label={t("Oynat / Duraklat")}
           >
             <Icon name={playing ? "pause" : "play"} size={13} />
           </button>
@@ -488,7 +492,7 @@
             disabled={!spotifyStore.isAuthenticated}
             onclick={() => spotifyStore.next()}
             class="flex h-7 w-7 items-center justify-center rounded-lg text-[#9a9fa8] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-            aria-label="Sonraki"
+            aria-label={t("Sonraki")}
           >
             <Icon name="next" size={13} />
           </button>
@@ -501,7 +505,7 @@
             'off'
               ? 'text-[#2ec26b]'
               : 'text-[#7d828e] hover:text-white'}"
-            aria-label="Tekrarla"
+            aria-label={t("Tekrarla")}
           >
             <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={12} />
           </button>
@@ -518,7 +522,7 @@
             type="button"
             onclick={() => spotifyStore.toggleMute()}
             class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7d828e] hover:bg-white/[0.06] hover:text-white"
-            aria-label="Sessize al"
+            aria-label={t("Sessize al")}
           >
             <Icon name={spotifyStore.muted ? "volume-mute" : "volume"} size={13} />
           </button>
@@ -546,7 +550,7 @@
             onpointerup={() => (isDraggingVolume = false)}
             onpointercancel={() => (isDraggingVolume = false)}
             class="spox-slider w-16"
-            aria-label="Ses seviyesi"
+            aria-label={t("Ses seviyesi")}
           />
         </div>
       </div>
@@ -581,8 +585,8 @@
             class="flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08] {alwaysOnTop
               ? 'text-[#38d9e8]'
               : 'text-[#7c818d] hover:text-[#eceef2]'}"
-            title={alwaysOnTop ? "Her zaman üstte (Açık)" : "Her zaman üstte (Kapalı)"}
-            aria-label="Her zaman üstte"
+            title={alwaysOnTop ? t("Her zaman üstte (Açık)") : t("Her zaman üstte (Kapalı)")}
+            aria-label={t("Her zaman üstte")}
           >
             <Icon name="pin" size={12} />
           </button>
@@ -590,8 +594,8 @@
             type="button"
             onclick={expandMain}
             class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-            title="Ana pencereyi aç"
-            aria-label="Ana pencereyi aç"
+            title={t("Ana pencereyi aç")}
+            aria-label={t("Ana pencereyi aç")}
           >
             <Icon name="maximize" size={12} />
           </button>
@@ -599,8 +603,8 @@
             type="button"
             onclick={closeMini}
             class="flex h-6 w-6 items-center justify-center rounded-lg text-[#7c818d] transition-colors hover:bg-white/[0.08] hover:text-[#eceef2]"
-            title="Kapat"
-            aria-label="Kapat"
+            title={t("Kapat")}
+            aria-label={t("Kapat")}
           >
             <Icon name="close" size={12} />
           </button>
@@ -628,10 +632,10 @@
       <div class="mt-3 flex shrink-0 items-center justify-between gap-2">
         <div class="min-w-0 flex-1">
           <div class="truncate text-[14.5px] font-semibold text-[#eceef2]">
-            {track?.name ?? "Çalan parça yok"}
+            {track?.name ?? t("Çalan parça yok")}
           </div>
           <div class="truncate text-[12px] text-[#8e939f]">
-            {track ? track.artists.join(", ") : "Dinlemek için bir parça seç"}
+            {track ? track.artists.join(", ") : t("Dinlemek için bir parça seç")}
           </div>
         </div>
         {#if track && spotifyStore.isAuthenticated}
@@ -641,8 +645,8 @@
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.07] active:scale-90 {likedCurrent
               ? 'text-[#2ec26b]'
               : 'text-[#7d828e] hover:text-white'}"
-            title={likedCurrent ? "Beğenilenlerden çıkar" : "Beğen"}
-            aria-label="Beğen"
+            title={likedCurrent ? t("Beğenilenlerden çıkar") : t("Beğen")}
+            aria-label={t("Beğen")}
           >
             <Icon name={likedCurrent ? "heart-filled" : "heart"} size={15} />
           </button>
@@ -674,7 +678,7 @@
           }}
           onpointercancel={() => (isSeeking = false)}
           class="spox-slider block w-full"
-          aria-label="Parça konumu"
+          aria-label={t("Parça konumu")}
         />
         <div class="mt-1 flex justify-between text-[10px] tabular-nums text-[#7c818d]">
           <span>{track ? formatTime(displayedProgress) : "0:00"}</span>
@@ -691,7 +695,7 @@
           class="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.07] disabled:opacity-35 {spotifyStore.shuffle
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-white'}"
-          aria-label="Karıştır"
+          aria-label={t("Karıştır")}
         >
           <Icon name="shuffle" size={13} />
         </button>
@@ -701,7 +705,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.previous()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b6bac4] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-          aria-label="Önceki"
+          aria-label={t("Önceki")}
         >
           <Icon name="prev" size={15} />
         </button>
@@ -711,7 +715,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.togglePlayPause()}
           class="flex h-10 w-10 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] shadow-md transition-all duration-150 hover:scale-[1.06] hover:bg-white active:scale-95 disabled:opacity-40"
-          aria-label="Oynat / Duraklat"
+          aria-label={t("Oynat / Duraklat")}
         >
           <Icon name={playing ? "pause" : "play"} size={15} />
         </button>
@@ -721,7 +725,7 @@
           disabled={!spotifyStore.isAuthenticated}
           onclick={() => spotifyStore.next()}
           class="flex h-8 w-8 items-center justify-center rounded-full text-[#b6bac4] hover:bg-white/[0.07] hover:text-white disabled:opacity-35"
-          aria-label="Sonraki"
+          aria-label={t("Sonraki")}
         >
           <Icon name="next" size={15} />
         </button>
@@ -734,7 +738,7 @@
           'off'
             ? 'text-[#2ec26b]'
             : 'text-[#7d828e] hover:text-white'}"
-          aria-label="Tekrarla"
+          aria-label={t("Tekrarla")}
         >
           <Icon name={spotifyStore.repeatMode === "track" ? "repeat-one" : "repeat"} size={13} />
         </button>
@@ -752,7 +756,7 @@
           type="button"
           onclick={() => spotifyStore.toggleMute()}
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#7d828e] hover:bg-white/[0.06] hover:text-white"
-          aria-label="Sessize al"
+          aria-label={t("Sessize al")}
         >
           <Icon name={spotifyStore.muted ? "volume-mute" : "volume"} size={13} />
         </button>
@@ -780,7 +784,7 @@
           onpointerup={() => (isDraggingVolume = false)}
           onpointercancel={() => (isDraggingVolume = false)}
           class="spox-slider flex-1"
-          aria-label="Ses seviyesi"
+          aria-label={t("Ses seviyesi")}
         />
       </div>
     </div>

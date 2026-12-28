@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { onDestroy, onMount } from "svelte";
   import { getEqConfig, setEqConfig, type EqConfig } from "../ipc/commands";
   import SettingRow from "./SettingRow.svelte";
@@ -7,12 +8,12 @@
   const BAND_LABELS = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"];
 
   const PRESETS: { id: string; label: string; bands: number[] }[] = [
-    { id: "flat", label: "Düz", bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-    { id: "bass", label: "Bas", bands: [5.5, 4.5, 3.0, 1.0, 0, 0, 0.5, 1.0, 1.5, 1.5] },
-    { id: "vocal", label: "Vokal", bands: [-2.0, -1.5, -0.5, 1.5, 3.0, 3.5, 2.5, 1.0, 0, -1.0] },
-    { id: "acoustic", label: "Akustik", bands: [2.5, 2.0, 1.0, 0.5, 1.5, 1.0, 2.0, 2.5, 2.0, 1.0] },
-    { id: "electronic", label: "Elektronik", bands: [4.5, 3.5, 1.5, 0, -1.5, 0.5, 2.0, 3.0, 3.5, 4.0] },
-    { id: "night", label: "Gece", bands: [-3.0, -2.0, 0.5, 1.5, 2.0, 1.5, 0.5, -0.5, -2.0, -3.0] },
+    { id: "flat", label: t("Düz"), bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { id: "bass", label: t("Bas"), bands: [5.5, 4.5, 3.0, 1.0, 0, 0, 0.5, 1.0, 1.5, 1.5] },
+    { id: "vocal", label: t("Vokal"), bands: [-2.0, -1.5, -0.5, 1.5, 3.0, 3.5, 2.5, 1.0, 0, -1.0] },
+    { id: "acoustic", label: t("Akustik"), bands: [2.5, 2.0, 1.0, 0.5, 1.5, 1.0, 2.0, 2.5, 2.0, 1.0] },
+    { id: "electronic", label: t("Elektronik"), bands: [4.5, 3.5, 1.5, 0, -1.5, 0.5, 2.0, 3.0, 3.5, 4.0] },
+    { id: "night", label: t("Gece"), bands: [-3.0, -2.0, 0.5, 1.5, 2.0, 1.5, 0.5, -0.5, -2.0, -3.0] },
   ];
 
   let config = $state<EqConfig>({
@@ -73,8 +74,8 @@
   }
 </script>
 
-<SettingRow title="Ekolayzer" hint="Bas, vokal ve tizleri kendine göre ayarla.">
-  <Toggle checked={config.enabled} label="Ekolayzer" onToggle={() => void toggleEnabled()} />
+<SettingRow title={t("Ekolayzer")} hint={t("Bas, vokal ve tizleri kendine göre ayarla.")}>
+  <Toggle checked={config.enabled} label={t("Ekolayzer")} onToggle={() => void toggleEnabled()} />
   {#snippet more()}
     {#if config.enabled}
       <div class="mt-3.5 flex flex-wrap gap-1.5">

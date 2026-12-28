@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
@@ -13,6 +14,7 @@
   import { appState } from "../stores/app.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+  import SongRequests from "./SongRequests.svelte";
 
   let loading = $state(false);
   let remoteQueue = $state.raw<TrackItem[]>([]);
@@ -81,7 +83,7 @@
     try {
       await send();
     } catch (err) {
-      spotifyStore.showToast(`Sıra değiştirilemedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Sıra değiştirilemedi: {0}", errorMessage(err)));
     }
     await refresh();
   }
@@ -107,8 +109,18 @@
     void changeQueue(remoteQueue.slice(queued), 0, clearQueue);
   }
 
-  /// Plays a song and goes on with the list it is in. A song from elsewhere plays by itself.
-  function play(track: TrackItem, idx: number) {
+  /// Goes on from this song with the same queue. Only when the device does not take that, the song
+  /// is started anew with the list it is in.
+  async function play(track: TrackItem, idx: number) {
+    if (remoteQueue[idx]?.uri === track.uri) {
+      const [before, beforeQueued] = [remoteQueue, queued];
+      queueReqSeq += 1;
+      const added = remoteQueue.slice(0, Math.min(idx, queued));
+      remoteQueue = [...added, ...remoteQueue.slice(idx + 1)];
+      queued = added.length + Math.max(0, beforeQueued - idx - 1);
+      if (await spotifyStore.playFromQueue(track, idx)) return;
+      [remoteQueue, queued] = [before, beforeQueued];
+    }
     const ctx = spotifyStore.lastContextUri ?? undefined;
     const id = ctx?.split(":").pop() ?? "";
     const inContext =
@@ -143,7 +155,7 @@
   {#if spotifyStore.playback?.track}
     {@const cur = spotifyStore.playback.track}
     <div class="mb-3">
-      <div class="mb-1.5 text-[11px] font-medium text-[#727783]">Şimdi Çalıyor</div>
+      <div class="mb-1.5 text-[11px] font-medium text-[#727783]">{t("Şimdi Çalıyor")}</div>
       <div class="flex items-center gap-2.5 rounded-xl bg-white/[0.05] p-2">
         {#if cur.albumImageUrl}
           <img src={cachedCoverUrl(cur.albumImageUrl, 36)} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
@@ -163,7 +175,7 @@
   <div class="mb-1.5 flex items-center justify-between">
     <div class="flex items-center gap-1.5">
       <span class="text-[11px] font-medium text-[#727783]">
-        Sıradakiler ({displayQueue.length})
+        {t("Sıradakiler ({0})", displayQueue.length)}
       </span>
       {#if ecoQueueLimited}
         <span class="rounded bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#38d9e8]">
@@ -177,9 +189,9 @@
           type="button"
           onclick={handleClear}
           class="text-[11px] text-[#7c818d] hover:text-red-300"
-          title="Sıraya eklediğin şarkıları çıkar"
+          title={t("Sıraya eklediğin şarkıları çıkar")}
         >
-          Temizle
+          {t("Temizle")}
         </button>
       {/if}
       <button
@@ -188,21 +200,23 @@
         disabled={loading}
         class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
       >
-        {loading ? "..." : "Yenile"}
+        {loading ? "..." : t("Yenile")}
       </button>
     </div>
   </div>
 
+  <SongRequests />
+
   {#if displayQueue.length === 0}
     <div class="flex flex-1 items-center justify-center text-center text-xs text-[#727783]">
-      Sırada parça görünmüyor.
+      {t("Sırada parça görünmüyor.")}
     </div>
   {:else}
     <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto">
       {#each displayQueue as track, idx (track.id + ":" + idx)}
         {#if queued > 0 && (idx === 0 || idx === queued)}
           <div class="px-2 pt-1.5 pb-0.5 text-[10.5px] font-medium text-[#727783]">
-            {idx === 0 ? "Senin eklediklerin" : "Listeden devam"}
+            {idx === 0 ? t("Senin eklediklerin") : t("Listeden devam")}
           </div>
         {/if}
         <div
@@ -210,7 +224,7 @@
         >
           <button
             type="button"
-            onclick={() => play(track, idx)}
+            onclick={() => void play(track, idx)}
             class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
             {#if !ecoHideCovers}
@@ -239,15 +253,15 @@
           </button>
 
           <div class="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-            <AddToPlaylistMenu {track} position="up" />
+            <AddToPlaylistMenu tracks={[track]} position="up" />
             <button
               type="button"
               onclick={() => void spotifyStore.toggleLikeTrack(track)}
               class="flex h-6 w-6 items-center justify-center rounded transition-colors {spotifyStore.isTrackLiked(track.id)
                 ? 'text-[#38d9e8]'
                 : 'text-[#8e939f] hover:text-white'}"
-              title="Beğen"
-              aria-label="Beğen"
+              title={t("Beğen")}
+              aria-label={t("Beğen")}
             >
               <Icon name={spotifyStore.isTrackLiked(track.id) ? "heart-filled" : "heart"} size={12} />
             </button>
@@ -260,8 +274,8 @@
                   type="button"
                   onclick={() => handleMove(idx, idx - 1)}
                   class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
-                  title="Yukarı taşı"
-                  aria-label="Yukarı taşı"
+                  title={t("Yukarı taşı")}
+                  aria-label={t("Yukarı taşı")}
                 >
                   ↑
                 </button>
@@ -271,8 +285,8 @@
                   type="button"
                   onclick={() => handleMove(idx, idx + 1)}
                   class="flex h-5 w-5 items-center justify-center rounded text-[11px] text-[#8e939f] hover:bg-white/[0.09] hover:text-white"
-                  title="Aşağı taşı"
-                  aria-label="Aşağı taşı"
+                  title={t("Aşağı taşı")}
+                  aria-label={t("Aşağı taşı")}
                 >
                   ↓
                 </button>
@@ -281,8 +295,8 @@
                 type="button"
                 onclick={() => handleRemove(idx)}
                 class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
-                title="Sıradan kaldır"
-                aria-label="Sıradan kaldır"
+                title={t("Sıradan kaldır")}
+                aria-label={t("Sıradan kaldır")}
               >
                 <Icon name="close" size={10} />
               </button>

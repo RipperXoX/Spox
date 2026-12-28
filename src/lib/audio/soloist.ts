@@ -4,6 +4,7 @@
  * this window.
  */
 
+import { t } from "../i18n";
 import {
   listenSoloist,
   sendToSoloist,
@@ -41,6 +42,20 @@ function toTrack(entity: SoloistEntity): TrackItem {
   };
 }
 
+const TIERS: Record<string, string> = {
+  low: t("Düşük"),
+  normal: "Normal",
+  high: t("Yüksek"),
+  very_high: t("Çok yüksek"),
+  lossless: t("Kayıpsız"),
+};
+
+function describeQuality(quality: SoloistMessage["audio_quality"]): string | null {
+  const tier = TIERS[quality?.tier ?? ""];
+  if (!tier) return null;
+  return quality?.source_bit_depth ? `${tier} (${quality.source_bit_depth} bit)` : tier;
+}
+
 class SoloistEngine implements OfficialPlayer {
   readonly name = "Spox Soloist";
   deviceId: string | null = null;
@@ -63,6 +78,8 @@ class SoloistEngine implements OfficialPlayer {
   private shuffle = false;
   private repeatMode: RepeatMode = "off";
   private queue: TrackItem[] = [];
+  /** What really plays, as Soloist says it. */
+  quality: string | null = null;
 
   start(volumePercent: number, callbacks: OfficialPlayerCallbacks): Promise<string> {
     if (this.startPromise) return this.startPromise;
@@ -80,7 +97,7 @@ class SoloistEngine implements OfficialPlayer {
     callbacks: OfficialPlayerCallbacks
   ): Promise<string> {
     const assertCurrent = () => {
-      if (run !== this.run) throw new Error("Soloist durduruldu.");
+      if (run !== this.run) throw new Error(t("Soloist durduruldu."));
     };
     const signedIn = new Promise<void>((resolve, reject) => {
       this.signedIn = resolve;
@@ -101,14 +118,14 @@ class SoloistEngine implements OfficialPlayer {
       const timeout = setTimeout(
         () =>
           this.cancelStart?.(
-            new Error("Soloist Spotify hesabına bağlanamadı. İnternetini kontrol et veya Ayarlar > Gelişmiş'te \"Hesabı bağla\"ya bas.")
+            new Error(t("Soloist Spotify hesabına bağlanamadı. İnternetini kontrol et veya Ayarlar > Gelişmiş'te \"Hesabı bağla\"ya bas."))
           ),
         SIGN_IN_TIMEOUT_MS
       );
       await signedIn.finally(() => clearTimeout(timeout));
       assertCurrent();
     }
-    if (!status.deviceId) throw new Error("Soloist cihaz kimliğini bildirmedi.");
+    if (!status.deviceId) throw new Error(t("Soloist cihaz kimliğini bildirmedi."));
     this.deviceId = status.deviceId;
     this.ready = true;
     callbacks.onReady(status.deviceId);
@@ -125,7 +142,7 @@ class SoloistEngine implements OfficialPlayer {
   private receive(message: SoloistMessage, callbacks: OfficialPlayerCallbacks) {
     if (message.type === "auth_state" && message.logged_in) this.signedIn?.();
     if (message.type === "stopped" || (message.type === "auth_state" && !message.logged_in)) {
-      const error = message.error ?? "Soloist'in Spotify oturumu kapandı.";
+      const error = message.error ?? t("Soloist'in Spotify oturumu kapandı.");
       if (this.ready) {
         // The song does not get further than this.
         const at = this.positionMs ?? 0;
@@ -148,8 +165,13 @@ class SoloistEngine implements OfficialPlayer {
     if (message.type === "playback_state") {
       this.track = message.item?.uri ? toTrack(message.item) : null;
       this.playing = message.status === "playing" || message.status === "buffering";
+      this.quality = this.track ? describeQuality(message.audio_quality) : null;
     }
-    if (message.position) this.position = message.position;
+    if (message.position) {
+      // A clock that runs ahead of this computer's would hold the song back.
+      const at = Math.min(message.position.timestamp_ms, Date.now());
+      this.position = { ...message.position, timestamp_ms: at };
+    }
     if (message.volume !== undefined) {
       const held = this.heldVolume;
       if (held && Date.now() < held.until && message.volume !== held.percent) {
@@ -202,7 +224,7 @@ class SoloistEngine implements OfficialPlayer {
 
   stop() {
     this.run += 1;
-    this.cancelStart?.(new Error("Soloist durduruldu."));
+    this.cancelStart?.(new Error(t("Soloist durduruldu.")));
     this.cancelStart = null;
     this.signedIn = null;
     this.unlisten?.();
@@ -215,6 +237,7 @@ class SoloistEngine implements OfficialPlayer {
     this.active = false;
     this.position = null;
     this.heldVolume = null;
+    this.quality = null;
     this.queue = [];
     void stopSoloist();
   }

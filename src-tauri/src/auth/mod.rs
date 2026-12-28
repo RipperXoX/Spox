@@ -2,6 +2,7 @@
 //! Uses Spotify's built-in desktop PKCE client ID by default for 1-click login,
 //! while still supporting an optional user-supplied custom Developer Client ID.
 
+use crate::i18n::tr;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::Utc;
 use rand::RngCore;
@@ -441,20 +442,30 @@ impl AuthManager {
     }
 }
 
-fn generate_random_url_safe(byte_len: usize) -> String {
+pub(crate) fn generate_random_url_safe(byte_len: usize) -> String {
     let mut bytes = vec![0u8; byte_len];
     rand::thread_rng().fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn compute_s256_challenge(verifier: &str) -> String {
+pub(crate) fn compute_s256_challenge(verifier: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(verifier.as_bytes());
     let digest = hasher.finalize();
     URL_SAFE_NO_PAD.encode(digest)
 }
 
-async fn wait_for_oauth_callback(
+/// What the page in the browser says after signing in.
+const PAGE_TEXTS: [&str; 6] = [
+    "Giriş iptal edildi",
+    "Bu sekmeyi kapatabilirsin.",
+    "Güvenlik doğrulaması başarısız.",
+    "Spox'a bağlandın",
+    "Bu sekme kapanacaktır, Spox penceresine dönebilirsin.",
+    "Eksik yetkilendirme kodu.",
+];
+
+pub(crate) async fn wait_for_oauth_callback(
     listener: TcpListener,
     expected_state: &str,
 ) -> Result<String, AuthError> {
@@ -555,6 +566,7 @@ async fn wait_for_oauth_callback(
             )
         };
 
+        let html_body = PAGE_TEXTS.iter().fold(html_body.to_string(), |page, text| page.replace(text, tr(text)));
         let response = format!(
             "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html_body}",
             html_body.len()

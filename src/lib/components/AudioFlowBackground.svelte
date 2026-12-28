@@ -5,7 +5,7 @@
 
   let { enabled = true }: { enabled?: boolean } = $props();
 
-  const tint = $derived(enabled && !appState.ecoMode ? appState.coverTint : null);
+  const tint = $derived(enabled && !appState.calm ? appState.coverTint : null);
   const scene = $derived.by<Scene | null>(() => {
     if (!tint) return null;
     const color: Rgb = [tint.r, tint.g, tint.b];

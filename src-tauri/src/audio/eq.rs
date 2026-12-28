@@ -4,6 +4,7 @@
 use librespot_playback::audio_backend::{Sink, SinkResult};
 use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
+use librespot_playback::mixer::VolumeGetter;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -223,6 +224,8 @@ pub struct EqSink {
     inner: Box<dyn Sink>,
     shared: Arc<SharedEqState>,
     meter: Arc<AudioMeter>,
+    /// The meter shows what is heard, and the sound gets its volume only after this.
+    volume: Box<dyn VolumeGetter + Send>,
     last_gen: u64,
     bypass: bool,
     coeffs: [BiquadCoeffs; 10],
@@ -233,11 +236,17 @@ pub struct EqSink {
 }
 
 impl EqSink {
-    pub fn new(inner: Box<dyn Sink>, shared: Arc<SharedEqState>, meter: Arc<AudioMeter>) -> Self {
+    pub fn new(
+        inner: Box<dyn Sink>,
+        shared: Arc<SharedEqState>,
+        meter: Arc<AudioMeter>,
+        volume: Box<dyn VolumeGetter + Send>,
+    ) -> Self {
         let mut sink = Self {
             inner,
             shared,
             meter,
+            volume,
             last_gen: 0,
             bypass: true,
             coeffs: [BiquadCoeffs::default(); 10],
@@ -305,8 +314,9 @@ impl Sink for EqSink {
                             r = self.right[band].process(r, c);
                         }
                     }
-                    frame[0] = l.clamp(-1.0, 1.0);
-                    frame[1] = r.clamp(-1.0, 1.0);
+                    // Not cut off here: the volume comes after this and makes room for a boost.
+                    frame[0] = l;
+                    frame[1] = r;
                 }
             }
 
@@ -335,11 +345,12 @@ impl Sink for EqSink {
 
                 if count > 0 {
                     let inv = 1.0 / (count as f64);
+                    let volume = self.volume.attenuation_factor();
                     // Preserve wide dynamic range so quiet verses (~0.15) vs hype drops (~0.85) stand out clearly.
-                    let bass_rms = ((bass_sq * inv).sqrt() * 2.1).clamp(0.0, 1.0) as f32;
-                    let mid_rms = ((mid_sq * inv).sqrt() * 2.5).clamp(0.0, 1.0) as f32;
-                    let treble_rms = ((treble_sq * inv).sqrt() * 3.4).clamp(0.0, 1.0) as f32;
-                    let energy_rms = ((total_sq * inv).sqrt() * 2.0).clamp(0.0, 1.0) as f32;
+                    let bass_rms = ((bass_sq * inv).sqrt() * volume * 2.1).clamp(0.0, 1.0) as f32;
+                    let mid_rms = ((mid_sq * inv).sqrt() * volume * 2.5).clamp(0.0, 1.0) as f32;
+                    let treble_rms = ((treble_sq * inv).sqrt() * volume * 3.4).clamp(0.0, 1.0) as f32;
+                    let energy_rms = ((total_sq * inv).sqrt() * volume * 2.0).clamp(0.0, 1.0) as f32;
                     self.meter.store(bass_rms, mid_rms, treble_rms, energy_rms);
                 }
             }

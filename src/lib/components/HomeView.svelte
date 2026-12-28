@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
@@ -48,14 +49,14 @@
   let recentRowEl = $state<HTMLDivElement | null>(null);
 
   const MIX_KINDS: Record<MixGroup["kind"], string> = {
-    genre: "Tür",
-    mood: "Ruh Hali",
-    decade: "Dönem",
-    artist: "Sanatçı",
-    daily: "Günlük",
-    discover: "Keşif",
-    friends: "Arkadaşlarla",
-    niche: "Sıra Dışı",
+    genre: t("Tür"),
+    mood: t("Ruh Hali"),
+    decade: t("Dönem"),
+    artist: t("Sanatçı"),
+    daily: t("Günlük"),
+    discover: t("Keşif"),
+    friends: t("Arkadaşlarla"),
+    niche: t("Sıra Dışı"),
   };
   let mixGroups = $state.raw<MixGroup[]>(memMixes);
   let mixKind = $state(memMixKind);
@@ -89,11 +90,11 @@
 
   function formatAgo(ts: number): string {
     const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-    if (diffMin < 1) return "Az önce";
-    if (diffMin < 60) return `${diffMin} dk önce`;
+    if (diffMin < 1) return t("Az önce");
+    if (diffMin < 60) return t("{0} dk önce", diffMin);
     const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return `${diffHr} sa önce`;
-    return `${Math.floor(diffHr / 24)} gün önce`;
+    if (diffHr < 24) return t("{0} sa önce", diffHr);
+    return t("{0} gün önce", Math.floor(diffHr / 24));
   }
   let allRowEl = $state<HTMLDivElement | null>(null);
 
@@ -155,7 +156,7 @@
       if (!(artistsLoaded && fresh) && !artistsLoading) loadTopArtists();
       if (Date.now() - memMixesLoadedAt > 3_600_000 && !mixesLoading) loadMixes();
 
-      if (!appState.ecoMode) {
+      if (!appState.calm) {
         const relFresh = memNewReleasesLoadedAt > 0 && Date.now() - memNewReleasesLoadedAt < 600_000;
         if (!(releasesLoaded && relFresh) && !releasesLoading) {
           releasesLoading = true;
@@ -203,12 +204,12 @@
   <div class="mt-2 mb-8 flex flex-wrap items-end justify-between gap-3">
     <div>
       <h1 class="text-3xl font-extrabold tracking-tight text-[#eceef2]">
-        Merhaba, {spotifyStore.user?.displayName ?? "Spox"}
+        {t("Merhaba, {0}", spotifyStore.user?.displayName ?? "Spox")}
       </h1>
       <p class="mt-0.5 text-xs text-[#7d828e]">
         {spotifyStore.localEngine?.running
-          ? "Yerel ses motoru hazır"
-          : (health?.audioEngine ?? "Spotify Connect hazır")}
+          ? t("Yerel ses motoru hazır")
+          : (health?.audioEngine ?? t("Spotify Connect hazır"))}
         {#if spotifyStore.playback?.device}
           • {spotifyStore.playback.device.name}
         {/if}
@@ -224,48 +225,48 @@
             class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] ring-1 ring-inset ring-[#38d9e8]/30 transition-colors hover:bg-[#38d9e8]/25"
           >
             <Icon name="plus" size={13} />
-            <span>Yeni Liste</span>
+            <span>{t("Yeni Liste")}</span>
           </button>
         {/if}
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "liked", title: "Beğenilenler", kind: "liked" })}
+          onclick={() => tabsStore.openTab({ id: "liked", title: t("Beğenilenler"), kind: "liked" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="heart" size={13} />
-          <span>Beğenilenler</span>
+          <span>{t("Beğenilenler")}</span>
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "downloads", title: "İndirilenler", kind: "downloads" })}
+          onclick={() => tabsStore.openTab({ id: "downloads", title: t("İndirilenler"), kind: "downloads" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="download" size={13} />
-          <span>İndirilenler</span>
+          <span>{t("İndirilenler")}</span>
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "activity", title: "Etkinlik", kind: "activity" })}
+          onclick={() => tabsStore.openTab({ id: "activity", title: t("Etkinlik"), kind: "activity" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="activity" size={13} />
-          <span>Etkinlik</span>
+          <span>{t("Etkinlik")}</span>
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" })}
+          onclick={() => tabsStore.openTab({ id: "podcasts", title: t("Podcastler"), kind: "podcasts" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="podcast" size={13} />
-          <span>Podcastler</span>
+          <span>{t("Podcastler")}</span>
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "library", title: "Kitaplığın", kind: "library" })}
+          onclick={() => tabsStore.openTab({ id: "library", title: t("Kitaplığın"), kind: "library" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="disc" size={13} />
-          <span>Kitaplığın</span>
+          <span>{t("Kitaplığın")}</span>
         </button>
         <button
           type="button"
@@ -273,22 +274,22 @@
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="lyrics" size={13} />
-          <span>Sözler</span>
+          <span>{t("Sözler")}</span>
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.openTab({ id: "settings", title: "Ayarlar", kind: "settings" })}
+          onclick={() => tabsStore.openTab({ id: "settings", title: t("Ayarlar"), kind: "settings" })}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="settings" size={13} />
-          <span>Ayarlar</span>
+          <span>{t("Ayarlar")}</span>
         </button>
         <button
           type="button"
           onclick={() => appState.setLayout("classic")}
           class="rounded-xl bg-white/[0.09] px-3 py-1.5 text-xs font-medium text-[#eceef2] transition-colors hover:bg-white/[0.14]"
         >
-          Zen'den Çık
+          {t("Zen'den Çık")}
         </button>
       </div>
     {/if}
@@ -299,15 +300,15 @@
     <section class="mb-9">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">En Çok Dinlediğin Listeler</h2>
-          <p class="text-[11px] text-[#787d89]">Sık dinlediğin ve öne çıkan çalma listelerin</p>
+          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("En Çok Dinlediğin Listeler")}</h2>
+          <p class="text-[11px] text-[#787d89]">{t("Sık dinlediğin ve öne çıkan çalma listelerin")}</p>
         </div>
         <div class="flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(topRowEl, -1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sola kaydır"
+            aria-label={t("Sola kaydır")}
           >
             <Icon name="chevron-left" size={14} />
           </button>
@@ -315,7 +316,7 @@
             type="button"
             onclick={() => scrollRow(topRowEl, 1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sağa kaydır"
+            aria-label={t("Sağa kaydır")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
@@ -348,8 +349,8 @@
                 type="button"
                 onclick={(e) => playPlaylistNow(e, pl)}
                 class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-[#5eead4]"
-                title="Hemen Oynat"
-                aria-label={`${pl.name} oynat`}
+                title={t("Hemen Oynat")}
+                aria-label={t("{0} oynat", pl.name)}
               >
                 <Icon name="play" size={14} />
               </button>
@@ -357,15 +358,14 @@
             <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
             <div class="mt-0.5 flex w-full min-w-0 items-center justify-between gap-1.5 text-[11.5px] text-[#7d828e]">
               <span class="truncate">
-                {pl.trackCount > 0 ? `${pl.trackCount} parça` : (pl.ownerName || "Çalma Listesi")}
+                {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : (pl.ownerName || t("Çalma Listesi"))}
               </span>
-              {#if spotifyStore.isPlaylistDownloaded(pl.id)}
+              {#if spotifyStore.isPlaylistFullyDownloaded(pl.id)}
                 <span
-                  class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#38d9e8]/14 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]"
-                  title="Çevrimdışı önbelleğe indirildi"
+                  class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
+                  title={t("Tamamı indirildi")}
                 >
                   <Icon name="check" size={9} />
-                  <span>İnik</span>
                 </span>
               {/if}
             </div>
@@ -380,9 +380,9 @@
     <section class="mb-9">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Senin İçin Mixler</h2>
+          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Senin İçin Mixler")}</h2>
           <p class="text-[11px] text-[#787d89]">
-            {mixGroup ? "Spotify'ın dinlediklerine göre hazırladığı mixler" : "En çok dinlediğin sanatçılardan radyolar"}
+            {mixGroup ? t("Spotify'ın dinlediklerine göre hazırladığı mixler") : t("En çok dinlediğin sanatçılardan radyolar")}
           </p>
         </div>
         <div class="flex items-center gap-0.5">
@@ -390,7 +390,7 @@
             type="button"
             onclick={() => scrollRow(mixesRowEl, -1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sola kaydır"
+            aria-label={t("Sola kaydır")}
           >
             <Icon name="chevron-left" size={14} />
           </button>
@@ -398,7 +398,7 @@
             type="button"
             onclick={() => scrollRow(mixesRowEl, 1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sağa kaydır"
+            aria-label={t("Sağa kaydır")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
@@ -406,7 +406,7 @@
       </div>
 
       {#if mixGroups.length > 1}
-        <div class="mb-3.5 flex flex-wrap gap-1.5" role="tablist" aria-label="Mix türleri">
+        <div class="mb-3.5 flex flex-wrap gap-1.5" role="tablist" aria-label={t("Mix türleri")}>
           {#each mixGroups as group (group.kind)}
             {@const active = group === mixGroup}
             <button
@@ -450,8 +450,8 @@
                 type="button"
                 onclick={(e) => playPlaylistNow(e, mix)}
                 class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
-                title="Hemen Oynat"
-                aria-label={`${mix.name} oynat`}
+                title={t("Hemen Oynat")}
+                aria-label={t("{0} oynat", mix.name)}
               >
                 <Icon name="play" size={14} />
               </button>
@@ -474,10 +474,10 @@
                 iconSize={26}
               />
               <div class="mt-2.5 w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">
-                {artist.name} Radyosu
+                {t("{0} Radyosu", artist.name)}
               </div>
               <div class="mt-0.5 w-full min-w-0 truncate text-[11px] text-[#7d828e]">
-                {artist.name} ve benzerleri
+                {t("{0} ve benzerleri", artist.name)}
               </div>
             </button>
           {/each}
@@ -491,15 +491,15 @@
     <section class="mb-9">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Son Çalınanlar</h2>
-          <p class="text-[11px] text-[#787d89]">En son dinlediğin parçalar</p>
+          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Son Çalınanlar")}</h2>
+          <p class="text-[11px] text-[#787d89]">{t("En son dinlediğin parçalar")}</p>
         </div>
         <div class="flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(recentRowEl, -1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sola kaydır"
+            aria-label={t("Sola kaydır")}
           >
             <Icon name="chevron-left" size={14} />
           </button>
@@ -507,7 +507,7 @@
             type="button"
             onclick={() => scrollRow(recentRowEl, 1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sağa kaydır"
+            aria-label={t("Sağa kaydır")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
@@ -562,16 +562,16 @@
     <div class="mb-3 flex items-center justify-between gap-2">
       <div>
         <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
-          Bu Ayın En Çok Dinlenen Sanatçıları
+          {t("Bu Ayın En Çok Dinlenen Sanatçıları")}
         </h2>
-        <p class="text-[11px] text-[#787d89]">Son 4 haftada en çok dinlediğin sanatçılar</p>
+        <p class="text-[11px] text-[#787d89]">{t("Son 4 haftada en çok dinlediğin sanatçılar")}</p>
       </div>
       <div class="flex items-center gap-0.5">
         <button
           type="button"
           onclick={() => scrollRow(artistRowEl, -1)}
           class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-          aria-label="Sola kaydır"
+          aria-label={t("Sola kaydır")}
         >
           <Icon name="chevron-left" size={14} />
         </button>
@@ -579,7 +579,7 @@
           type="button"
           onclick={() => scrollRow(artistRowEl, 1)}
           class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-          aria-label="Sağa kaydır"
+          aria-label={t("Sağa kaydır")}
         >
           <Icon name="chevron-right" size={14} />
         </button>
@@ -624,13 +624,13 @@
               {/if}
             </div>
             <div class="w-full truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
-            <div class="mt-0.5 text-[11px] text-[#7d828e]">Sanatçı</div>
+            <div class="mt-0.5 text-[11px] text-[#7d828e]">{t("Sanatçı")}</div>
           </button>
         {/each}
       </div>
     {:else}
       <div class="py-6 text-xs text-[#7d828e]">
-        Birkaç parça dinledikçe bu ayın en çok dinlenen sanatçıları burada görünecek.
+        {t("Birkaç parça dinledikçe bu ayın en çok dinlenen sanatçıları burada görünecek.")}
       </div>
     {/if}
   </section>
@@ -641,7 +641,7 @@
       <div class="mb-3 flex items-center justify-between gap-2">
         <div>
           <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
-            Tüm Çalma Listelerin ({spotifyStore.playlists.length})
+            {t("Tüm Çalma Listelerin ({0})", spotifyStore.playlists.length)}
           </h2>
         </div>
         <div class="flex items-center gap-0.5">
@@ -649,7 +649,7 @@
             type="button"
             onclick={() => scrollRow(allRowEl, -1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sola kaydır"
+            aria-label={t("Sola kaydır")}
           >
             <Icon name="chevron-left" size={14} />
           </button>
@@ -657,7 +657,7 @@
             type="button"
             onclick={() => scrollRow(allRowEl, 1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sağa kaydır"
+            aria-label={t("Sağa kaydır")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
@@ -684,7 +684,7 @@
             />
             <div class="min-w-0 flex-1">
               <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
-              <div class="truncate text-[11.5px] text-[#7d828e]">{pl.trackCount} parça</div>
+              <div class="truncate text-[11.5px] text-[#7d828e]">{t("{0} parça", pl.trackCount)}</div>
             </div>
           </button>
         {/each}
@@ -697,15 +697,15 @@
     <section class="mt-9">
       <div class="mb-3 flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Yeni Çıkanlar</h2>
-          <p class="text-[11px] text-[#787d89]">Takip ettiğin sanatçılardan en güncel albüm ve tekliler</p>
+          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Yeni Çıkanlar")}</h2>
+          <p class="text-[11px] text-[#787d89]">{t("Takip ettiğin sanatçılardan en güncel albüm ve tekliler")}</p>
         </div>
         <div class="flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(releasesRowEl, -1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sola kaydır"
+            aria-label={t("Sola kaydır")}
           >
             <Icon name="chevron-left" size={14} />
           </button>
@@ -713,7 +713,7 @@
             type="button"
             onclick={() => scrollRow(releasesRowEl, 1)}
             class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
-            aria-label="Sağa kaydır"
+            aria-label={t("Sağa kaydır")}
           >
             <Icon name="chevron-right" size={14} />
           </button>
@@ -755,8 +755,8 @@
                   void spotifyStore.playContext(alb.uri, false);
                 }}
                 class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#111214] opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-[#5eead4]"
-                title="Albümü Oynat"
-                aria-label={`${alb.name} oynat`}
+                title={t("Albümü Oynat")}
+                aria-label={t("{0} oynat", alb.name)}
               >
                 <Icon name="play" size={14} />
               </button>

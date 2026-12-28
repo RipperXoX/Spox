@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { errorMessage } from "../errorMessage";
   import type { ArtistDetail } from "../ipc/commands";
 
   const artistMemCache = new Map<string, ArtistDetail>();
@@ -12,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import {
     cachedCoverUrl,
@@ -67,7 +69,7 @@
       if (seq === reqSeq && artistId === id) {
         loadedId = id;
         loadedWithEngine = withEngine;
-        errorText = String(err);
+        errorText = errorMessage(err);
       }
     } finally {
       if (seq === reqSeq && artistId === id) {
@@ -97,10 +99,10 @@
     following = next;
     try {
       await setArtistFollowed(artist.id, next);
-      spotifyStore.showToast(next ? `${artist.name} takip ediliyor` : `${artist.name} takipten çıkarıldı`);
+      spotifyStore.showToast(next ? t("{0} takip ediliyor", artist.name) : t("{0} takipten çıkarıldı", artist.name));
     } catch (e) {
       following = !next;
-      spotifyStore.showToast(`Takip güncellenemedi: ${String(e)}`);
+      spotifyStore.showToast(t("Takip güncellenemedi: {0}", errorMessage(e)));
     } finally {
       followBusy = false;
     }
@@ -114,7 +116,7 @@
 
 {#if loading && !artist}
   <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-    Sanatçı yükleniyor...
+    {t("Sanatçı yükleniyor...")}
   </div>
 {:else if errorText && !artist}
   <div class="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-200 ring-1 ring-amber-400/20">
@@ -136,7 +138,7 @@
       {/if}
 
       <div class="min-w-0 flex-1">
-        <div class="text-[11px] font-medium text-[#7d828e]">Sanatçı</div>
+        <div class="text-[11px] font-medium text-[#7d828e]">{t("Sanatçı")}</div>
         <h1 class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-[#eceef2]">
           {artist.name}
         </h1>
@@ -148,7 +150,7 @@
             class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
           >
             <Icon name="play" size={13} />
-            <span>Oynat</span>
+            <span>{t("Oynat")}</span>
           </button>
           <button
             type="button"
@@ -156,16 +158,16 @@
             class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="shuffle" size={13} />
-            <span>Karıştır</span>
+            <span>{t("Karıştır")}</span>
           </button>
           <button
             type="button"
             onclick={() => artist && void spotifyStore.startRadioForSeed(artist.uri, artist.name)}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
-            title="Bu sanatçıya benzer parçalardan oluşan radyo başlat"
+            title={t("Bu sanatçıya benzer parçalardan oluşan radyo başlat")}
           >
             <Icon name="podcast" size={13} />
-            <span>Radyo</span>
+            <span>{t("Radyo")}</span>
           </button>
           <button
             type="button"
@@ -175,7 +177,7 @@
               ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
               : 'bg-white/[0.06] text-[#d5d8e0] hover:bg-white/[0.1]'}"
           >
-            <span>{following ? "Takip Ediliyor" : "Takip Et"}</span>
+            <span>{following ? t("Takip Ediliyor") : t("Takip Et")}</span>
           </button>
           <button
             type="button"
@@ -183,12 +185,12 @@
               artist &&
               void spotifyStore.copyShareLink(
                 `https://open.spotify.com/artist/${artist.id}`,
-                "Sanatçı"
+                t("Sanatçı")
               )}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="link" size={13} />
-            <span>Paylaş</span>
+            <span>{t("Paylaş")}</span>
           </button>
         </div>
       </div>
@@ -196,7 +198,7 @@
 
     {#if artist.topTracks.length > 0}
       <div>
-        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">Popüler Parçalar</h2>
+        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">{t("Popüler Parçalar")}</h2>
         <div class="flex flex-col" style="height: {Math.min(artist.topTracks.length * 52 + 44, 420)}px;">
           <TrackList tracks={artist.topTracks} contextUri={artist.uri} />
         </div>
@@ -205,7 +207,7 @@
 
     {#if artist.albums.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Albümler</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Albümler")}</h2>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.albums as album (album.id)}
             <button
@@ -216,7 +218,7 @@
               <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
                 <div class="truncate text-xs font-medium text-[#eceef2]">{album.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{album.releaseDate.slice(0, 4) || "Albüm"}</div>
+                <div class="text-[11px] text-[#7d828e]">{album.releaseDate.slice(0, 4) || t("Albüm")}</div>
               </div>
             </button>
           {/each}
@@ -226,7 +228,7 @@
 
     {#if artist.singles.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Tekliler &amp; EP'ler</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Tekliler & EP'ler")}</h2>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.singles as single (single.id)}
             <button
@@ -237,7 +239,7 @@
               <PlaylistCover imageUrl={single.imageUrl} alt={single.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
                 <div class="truncate text-xs font-medium text-[#eceef2]">{single.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{single.releaseDate.slice(0, 4) || "Tekli"}</div>
+                <div class="text-[11px] text-[#7d828e]">{single.releaseDate.slice(0, 4) || t("Tekli")}</div>
               </div>
             </button>
           {/each}
@@ -247,7 +249,7 @@
 
     {#if artist.relatedArtists.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">Benzer Sanatçılar</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Benzer Sanatçılar")}</h2>
         <div class="-mx-2 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
           {#each artist.relatedArtists as rel (rel.id)}
             <button

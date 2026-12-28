@@ -1,20 +1,27 @@
 //! Local native Rust audio playback engine powered by librespot 0.8 (Rodio + Spotify Connect)
 //! plus zero-rate-limit Spotify SpClient metadata/playlist access and 10-band Biquad EQ.
 
+mod avatar;
 mod cover;
+mod device_settings;
 pub mod eq;
 mod fade;
+pub mod folders;
 mod friends;
 mod key_retry;
+mod output;
 mod downloads;
 pub mod links;
 pub mod mixes;
 mod pathfinder;
 pub mod people;
-mod playlist_edit;
+pub mod playlist_edit;
+pub mod playlist_songs;
 mod queue;
+mod radio;
 pub mod reconnect;
 mod releases;
+pub mod social;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::audio::key_retry::{KeyStep, LoadFailure};
@@ -46,8 +53,7 @@ use librespot_metadata::{
     Album as MetaAlbum, Artist as MetaArtist, Episode as MetaEpisode, Metadata,
     Playlist as MetaPlaylist, Show as MetaShow, Track as MetaTrack,
 };
-use librespot_playback::audio_backend;
-use librespot_playback::config::{AudioFormat, Bitrate, PlayerConfig};
+use librespot_playback::config::{Bitrate, PlayerConfig};
 use librespot_playback::mixer::{self, Mixer, MixerConfig};
 use librespot_playback::config::VolumeCtrl;
 use librespot_playback::player::{Player, PlayerEvent};
@@ -69,7 +75,17 @@ use tokio::sync::{mpsc, Mutex, RwLock, Semaphore};
 
 pub const LOCAL_DEVICE_NAME: &str = "Spox";
 pub const LOCAL_PLAYER_EVENT_NAME: &str = "spox://local-player";
+/// The music was stopped because the user wants to sleep.
+pub const SLEEP_EVENT_NAME: &str = "spox://sleep-timer";
+
+fn announce_sleep(app: Option<&AppHandle>) {
+    if let Some(app) = app {
+        let _ = app.emit(SLEEP_EVENT_NAME, ());
+    }
+}
 const RADIO_SONGS: usize = 50;
+/// A stop this soon after "next" means that there was no next song.
+const NEXT_ENDS_LIST_WITHIN: Duration = Duration::from_secs(5);
 const DEFAULT_AUDIO_CACHE_LIMIT_MB: u64 = 1024; // 1 GB default bounded encrypted audio cache
 const MAX_AUDIO_CACHE_LIMIT_MB: u64 = 50 * 1024;
 
@@ -82,8 +98,6 @@ pub fn audio_cache_limit_mb(chosen: Option<u64>) -> u64 {
 
 #[derive(Debug, Error)]
 pub enum AudioError {
-    #[error("Yerel ses çıkış motoru (rodio) bulunamadı")]
-    BackendUnavailable,
     #[error("Ses mikseri başlatılamadı: {0}")]
     MixerInit(String),
     #[error("Spotify Connect yerel oturumu başlatılamadı: {0}")]
@@ -141,6 +155,10 @@ pub struct LocalPlayerPayload {
     pub status: LocalEngineStatus,
 }
 
+/// How long the volume bar has to rest before Spotify is told. With less than this, playing with
+/// the bar for a while made Spotify refuse everything for some time, song changes included.
+const ANNOUNCE_VOLUME_AFTER: Duration = Duration::from_millis(1_500);
+
 struct ActiveRuntime {
     generation: u64,
     spirc: Spirc,
@@ -194,13 +212,26 @@ pub struct LocalAudioEngine {
     liked_uris_cache: RwLock<Option<LikedCacheEntry>>,
     /// Goes up with every pause, so that a song that is still being started notices it.
     pauses: AtomicU64,
+    /// Goes up with everything the user starts. Looking up a radio takes a moment, and by then the
+    /// user may have picked something else.
+    picks: AtomicU64,
     fade: Arc<fade::Fade>,
+    unheard: output::Unheard,
+    /// The music stops at the end of this song.
+    stop_after: Arc<AtomicBool>,
+    /// Goes up with every volume the user picks, so that only the last one is announced.
+    volume_picks: Arc<AtomicU64>,
     /// The songs of the queue as it was last read, by address.
     queue_songs: Mutex<HashMap<String, TrackItem>>,
     watched_friends: Mutex<friends::WatchedFriends>,
     recovery: Arc<Recovery>,
     key_retry: mpsc::UnboundedSender<Duration>,
     key_retry_due: Mutex<mpsc::UnboundedReceiver<Duration>>,
+    /// The last song of a list that is over, for more of its kind.
+    radio_over: mpsc::UnboundedSender<String>,
+    radio_over_due: Mutex<mpsc::UnboundedReceiver<String>>,
+    /// When "next" was last pressed. On the last song it ends the list, just like the song itself.
+    next_asked: Arc<std::sync::Mutex<Option<Instant>>>,
     /// Kept for the life of the app, so a reconnect does not leave a ghost "Spox" device behind.
     device_id: String,
 }
@@ -224,6 +255,7 @@ impl LocalAudioEngine {
             ..LocalEngineStatus::default()
         };
         let (key_retry, key_retry_due) = mpsc::unbounded_channel();
+        let (radio_over, radio_over_due) = mpsc::unbounded_channel();
         Self {
             lifecycle_lock: Mutex::new(()),
             generation: Arc::new(AtomicU64::new(0)),
@@ -239,12 +271,19 @@ impl LocalAudioEngine {
             cache,
             liked_uris_cache: RwLock::new(None),
             pauses: AtomicU64::new(0),
+            picks: AtomicU64::new(0),
             fade: Arc::default(),
+            unheard: output::Unheard::default(),
+            stop_after: Arc::default(),
+            volume_picks: Arc::default(),
             queue_songs: Mutex::new(HashMap::new()),
             watched_friends: Mutex::default(),
             recovery: Arc::new(Recovery::default()),
             key_retry,
             key_retry_due: Mutex::new(key_retry_due),
+            radio_over,
+            radio_over_due: Mutex::new(radio_over_due),
+            next_asked: Arc::default(),
             device_id: SessionConfig::default().device_id,
         }
     }
@@ -299,21 +338,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn status(&self) -> LocalEngineStatus {
-        let mut st = self.status.read().await.clone();
-        let tracking = self.tracking.read().await;
-        if st.is_playing {
-            if let Some(anchor) = tracking.position_anchor {
-                let elapsed = anchor.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
-                let extrapolated = st.position_ms.saturating_add(elapsed);
-                if let Some(ref track) = st.current_track {
-                    let dur = track.duration_ms.min(u64::from(u32::MAX)) as u32;
-                    st.position_ms = extrapolated.min(dur);
-                } else {
-                    st.position_ms = extrapolated;
-                }
-            }
-        }
-        st
+        heard_status(&self.status, &self.tracking, &self.unheard).await
     }
 
     pub async fn is_running(&self) -> bool {
@@ -683,7 +708,6 @@ impl LocalAudioEngine {
             cache,
         );
 
-        let sink_builder = audio_backend::find(None).ok_or(AudioError::BackendUnavailable)?;
         let mixer_builder = mixer::find(None).ok_or_else(|| {
             AudioError::MixerInit("Varsayılan SoftMixer bulunamadı".to_string())
         })?;
@@ -716,26 +740,29 @@ impl LocalAudioEngine {
             position_update_interval: Some(Duration::from_millis(1000)),
             ..PlayerConfig::default()
         };
-        // Native 32-bit float matches Rodio's f32 SamplesBuffer and Windows WASAPI shared mode
-        // (avoids silent output on USB/Bluetooth headsets, Sonar, Voicemeeter, etc.).
-        let audio_format = AudioFormat::F32;
-
         let initial_volume_pct = self.status.read().await.volume_percent.max(1);
         mixer.set_volume(percent_to_u16(initial_volume_pct));
         let mixer_handle: Arc<dyn Mixer> = Arc::clone(&mixer);
 
         let eq_for_sink = Arc::clone(&self.eq_state);
         let meter_for_sink = Arc::clone(&self.meter);
-        let device_for_sink = selected_output_device;
+        let mixer_for_sink = Arc::clone(&mixer);
+        let unheard_for_sink = self.unheard.clone();
+        let unheard_for_events = self.unheard.clone();
         let player = Player::new(
             player_config,
             session.clone(),
-            mixer.get_soft_volume(),
+            Box::new(fade::FadeGain(Arc::clone(&self.fade))),
             move || {
                 Box::new(EqSink::new(
-                    sink_builder(device_for_sink.clone(), audio_format),
-                    Arc::clone(&eq_for_sink),
-                    Arc::clone(&meter_for_sink),
+                    Box::new(output::Speaker::new(
+                        selected_output_device,
+                        Arc::clone(&mixer_for_sink),
+                        unheard_for_sink,
+                    )),
+                    eq_for_sink,
+                    meter_for_sink,
+                    mixer_for_sink.get_soft_volume(),
                 ))
             },
         );
@@ -816,9 +843,13 @@ impl LocalAudioEngine {
         let recovery_for_events = Arc::clone(&self.recovery);
         let runtime_for_events = Arc::clone(&self.runtime);
         let key_retry = self.key_retry.clone();
+        let radio_over = self.radio_over.clone();
+        let next_asked = Arc::clone(&self.next_asked);
         let fade = Arc::clone(&self.fade);
+        let stop_after = Arc::clone(&self.stop_after);
         tokio::spawn(async move {
             let mut activating = false;
+            let mut song_ended = false;
             while let Some(event) = event_channel.recv().await {
                 if gen_for_events.load(Ordering::Acquire) != my_gen {
                     break;
@@ -920,6 +951,62 @@ impl LocalAudioEngine {
                 {
                     continue;
                 }
+                match event {
+                    // The next song starts by itself, so it is paused right away and not heard.
+                    PlayerEvent::EndOfTrack { .. } if stop_after.load(Ordering::Acquire) => {
+                        fade.hush(true);
+                    }
+                    PlayerEvent::EndOfTrack { .. } => song_ended = true,
+                    PlayerEvent::Loading { .. }
+                    | PlayerEvent::TrackChanged { .. }
+                    | PlayerEvent::Playing { .. } => {
+                        song_ended = false;
+                        *next_asked.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                        if matches!(event, PlayerEvent::Playing { .. })
+                            && fade.is_hushed()
+                            && stop_after.swap(false, Ordering::AcqRel)
+                        {
+                            if let Some(rt) = runtime_for_events.read().await.as_ref() {
+                                recovery_for_events.watch().pause_asked();
+                                let _ = rt.spirc.pause();
+                                let _ = rt.spirc.set_position_ms(0);
+                            }
+                            // The pause ends the silence. Should it get lost, the music is not.
+                            let fade = Arc::clone(&fade);
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_secs(3)).await;
+                                fade.hush(false);
+                            });
+                            announce_sleep(app_for_events.as_ref());
+                        }
+                    }
+                    PlayerEvent::Paused { .. } => fade.hush(false),
+                    PlayerEvent::Stopped { .. } if fade.is_hushed() => {
+                        fade.hush(false);
+                        stop_after.store(false, Ordering::Release);
+                        announce_sleep(app_for_events.as_ref());
+                    }
+                    PlayerEvent::Stopped { .. } => {
+                        let skipped = next_asked
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .take()
+                            .is_some_and(|at| at.elapsed() < NEXT_ENDS_LIST_WITHIN);
+                        let own_list = recovery_for_events.source().as_ref().is_some_and(|source| {
+                            source.context_uri.is_none()
+                                && !source.uris.is_empty()
+                                && source.inactive_since.is_none()
+                        });
+                        let last = status_for_events.read().await.current_track_uri.clone();
+                        if let Some(last) = last.filter(|uri| {
+                            own_list && (song_ended || skipped) && radio::is_song(uri)
+                        }) {
+                            let _ = radio_over.send(last);
+                        }
+                        song_ended = false;
+                    }
+                    _ => {}
+                }
                 let event_type = apply_player_event(
                     &status_for_events,
                     &tracking_for_events,
@@ -932,7 +1019,6 @@ impl LocalAudioEngine {
                         &fade,
                         &status_for_events,
                         &tracking_for_events,
-                        &runtime_for_events,
                     )
                     .await;
                 }
@@ -940,7 +1026,8 @@ impl LocalAudioEngine {
                     if gen_for_events.load(Ordering::Acquire) != my_gen {
                         break;
                     }
-                    let snapshot = status_for_events.read().await.clone();
+                    let snapshot =
+                        heard_status(&status_for_events, &tracking_for_events, &unheard_for_events).await;
                     if kind == "track_changed" {
                         tokio::spawn(add_album_uri(
                             session_for_events.clone(),
@@ -1064,14 +1151,17 @@ impl LocalAudioEngine {
 
     /// Loads and starts playing a track or playlist directly via librespot (zero Web API rate limits).
     /// When `shuffle` is `Some(true)` and `track_uri` is `None`, librespot picks a random starting track.
+    /// `songs` are played around the song instead of its radio.
     pub async fn load_and_play(
         &self,
         context_uri: Option<&str>,
         track_uri: Option<&str>,
         shuffle: Option<bool>,
         position_ms: Option<u32>,
+        songs: &[String],
     ) -> Result<(), AudioError> {
         let seek_to = position_ms.unwrap_or(0);
+        let pick = self.new_pick();
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
 
@@ -1106,21 +1196,13 @@ impl LocalAudioEngine {
                 )
             }
             (None, Some(track)) => {
-                // Single track (e.g. played from Search): populate Spotify Track Radio / Autoplay
-                // queue via zero-rate-limit SpClient so Next & Queue work immediately like Spotify.
-                let radio_tracks = tokio::time::timeout(
-                    Duration::from_millis(1800),
-                    self.fetch_track_radio(track),
-                )
-                .await
-                .unwrap_or_default();
-
-                let mut uris = Vec::with_capacity(1 + radio_tracks.len());
-                uris.push(track.to_string());
-                for item in &radio_tracks {
-                    if item.uri != track {
-                        uris.push(item.uri.clone());
-                    }
+                let uris = if songs.len() > 1 {
+                    songs.to_vec()
+                } else {
+                    self.followed_by_radio(vec![track.to_string()]).await
+                };
+                if !self.is_last_pick(pick) {
+                    return Ok(());
                 }
                 track_list = uris.clone();
 
@@ -1129,7 +1211,8 @@ impl LocalAudioEngine {
                     LoadRequestOptions {
                         start_playing: true,
                         seek_to,
-                        ..LoadRequestOptions::default()
+                        context_options,
+                        playing_track: Some(PlayingTrack::Uri(track.to_string())),
                     },
                 )
             }
@@ -1232,6 +1315,11 @@ impl LocalAudioEngine {
             || (!is_playing && device.name.eq_ignore_ascii_case(LOCAL_DEVICE_NAME))
     }
 
+    pub fn stop_after_song(&self, stop: bool) {
+        self.stop_after.store(stop, Ordering::Release);
+        self.fade.hush(false);
+    }
+
     pub async fn pause(&self) -> Result<(), AudioError> {
         self.pauses.fetch_add(1, Ordering::AcqRel);
         self.recovery.watch().pause_asked();
@@ -1245,6 +1333,7 @@ impl LocalAudioEngine {
     pub async fn next(&self) -> Result<(), AudioError> {
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
+        *self.next_asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         rt.spirc
             .next()
             .map_err(|e| AudioError::ControlFailed(e.to_string()))
@@ -1281,7 +1370,6 @@ impl LocalAudioEngine {
         let raw_vol = percent_to_u16(clamped);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
-        // Apply immediately to local SoftMixer (0ms latency, guaranteed audible change).
         rt.mixer.set_volume(raw_vol);
         let is_active = {
             let mut st = self.status.write().await;
@@ -1290,11 +1378,24 @@ impl LocalAudioEngine {
         };
         // Only send Spirc volume update when active so idle `Not Active` warnings don't fire. Each
         // one costs two requests, and too many of them make Spotify refuse the song changes as well.
+        // Spirc also sets the volume here once more when it gets to it, and while the bar is still
+        // moving that would be an old one.
+        let pick = self.volume_picks.fetch_add(1, Ordering::AcqRel) + 1;
         if is_active {
-            let known = self.tracking.write().await.announced_volume.replace(raw_vol);
-            if known != Some(raw_vol) {
-                let _ = rt.spirc.set_volume(raw_vol);
-            }
+            let picks = Arc::clone(&self.volume_picks);
+            let (runtime, tracking) = (Arc::clone(&self.runtime), Arc::clone(&self.tracking));
+            tokio::spawn(async move {
+                tokio::time::sleep(ANNOUNCE_VOLUME_AFTER).await;
+                if picks.load(Ordering::Acquire) != pick {
+                    return;
+                }
+                let guard = runtime.read().await;
+                let Some(rt) = guard.as_ref() else { return };
+                let known = tracking.write().await.announced_volume.replace(raw_vol);
+                if known != Some(raw_vol) {
+                    let _ = rt.spirc.set_volume(raw_vol);
+                }
+            });
         }
         Ok(())
     }
@@ -1724,12 +1825,15 @@ impl LocalAudioEngine {
 
         let mut added_by_map: HashMap<String, String> = HashMap::new();
         let mut page_uris: Vec<SpotifyUri> = Vec::with_capacity(pl.contents.items.len());
+        // A song can be in the list twice, so these are taken in the order of the list.
+        let mut added_at: HashMap<String, std::collections::VecDeque<i64>> = HashMap::new();
         for item in &pl.contents.items {
             if let Ok(u) = SpotifyUri::from_uri(item.uri()) {
                 if matches!(u, SpotifyUri::Track { .. }) {
                     let added_by = item.attributes.added_by().trim();
-                    if !added_by.is_empty() {
-                        if let Ok(canon) = u.to_uri() {
+                    if let Ok(canon) = u.to_uri() {
+                        added_at.entry(canon.clone()).or_default().push_back(item.attributes.timestamp());
+                        if !added_by.is_empty() {
                             added_by_map.entry(canon).or_insert_with(|| added_by.to_string());
                         }
                     }
@@ -1756,6 +1860,10 @@ impl LocalAudioEngine {
 
         let mut items = resolve_tracks_batch(&session, page_uris).await?;
         for t in &mut items {
+            t.added_at = added_at
+                .get_mut(&t.uri)
+                .and_then(std::collections::VecDeque::pop_front)
+                .filter(|&at| at > 0);
             if let Some(who) = added_by_map.get(&t.uri) {
                 let resolved = display_names
                     .get(who)
@@ -2757,33 +2865,14 @@ impl LocalAudioEngine {
         };
 
         // 1. Primary: Spotify's official Track Radio seed endpoint
-        let endpoint = format!("/inspiredby-mix/v2/seed_to_playlist/{track_uri}?response-format=json");
-        if let Ok(bytes) = session
-            .spclient()
-            .request(&http::Method::GET, &endpoint, None, None)
-            .await
-        {
-            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                let radio_uri = json
-                    .get("mediaItems")
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| arr.first())
-                    .and_then(|item| item.get("uri"))
-                    .and_then(|u| u.as_str());
-                if let Some(pl_uri) = radio_uri {
-                    let pl_id = pl_uri.rsplit(':').next().unwrap_or(pl_uri);
-                    if let Ok(paged) = self.fetch_spclient_playlist_tracks(pl_id, RADIO_SONGS, 0).await {
-                        use rand::seq::SliceRandom;
-                        let mut filtered: Vec<TrackItem> = paged
-                            .items
-                            .into_iter()
-                            .filter(|t| t.uri != track_uri)
-                            .collect();
-                        filtered.shuffle(&mut rand::thread_rng());
-                        if !filtered.is_empty() {
-                            return filtered;
-                        }
-                    }
+        if let Some(playlist) = self.radio_playlist_id(&session, track_uri).await {
+            if let Ok(paged) = self.fetch_spclient_playlist_tracks(&playlist, RADIO_SONGS, 0).await {
+                use rand::seq::SliceRandom;
+                let mut filtered: Vec<TrackItem> =
+                    paged.items.into_iter().filter(|t| t.uri != track_uri).collect();
+                filtered.shuffle(&mut rand::thread_rng());
+                if !filtered.is_empty() {
+                    return filtered;
                 }
             }
         }
@@ -2811,7 +2900,7 @@ impl LocalAudioEngine {
 
     /// Saves or removes a track from the user's Liked Songs ("collection") via zero-rate-limit
     /// internal SpClient `/collection/v2/write`.
-    pub async fn spclient_set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
+    pub async fn set_tracks_liked(&self, track_ids: &[String], liked: bool) -> Result<(), String> {
         let session = self
             .session()
             .await
@@ -2821,9 +2910,18 @@ impl LocalAudioEngine {
             return Err("Kullanıcı adı alınamadı".to_string());
         }
 
-        let clean_id = track_id.rsplit(':').next().unwrap_or(track_id);
-        let uri = format!("spotify:track:{clean_id}");
         let now_secs = chrono::Utc::now().timestamp().max(1) as i32;
+        let items: Vec<serde_json::Value> = track_ids
+            .iter()
+            .map(|id| {
+                let id = id.rsplit(':').next().unwrap_or(id);
+                serde_json::json!({
+                    "uri": format!("spotify:track:{id}"),
+                    "added_at": now_secs,
+                    "is_removed": !liked
+                })
+            })
+            .collect();
         let update_id = format!(
             "{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}",
             rand::random::<u32>(),
@@ -2846,11 +2944,7 @@ impl LocalAudioEngine {
         let json_body = serde_json::json!({
             "username": username,
             "set": "collection",
-            "items": [{
-                "uri": uri,
-                "added_at": now_secs,
-                "is_removed": !liked
-            }],
+            "items": items,
             "client_update_id": update_id
         });
 
@@ -3279,7 +3373,7 @@ impl LocalAudioEngine {
                 let name = dev
                     .get("name")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("Spotify Cihazı")
+                    .unwrap_or(crate::i18n::tr("Spotify Cihazı"))
                     .to_string();
                 if name.eq_ignore_ascii_case(LOCAL_DEVICE_NAME) {
                     continue;
@@ -3289,12 +3383,12 @@ impl LocalAudioEngine {
                     .and_then(|v| v.as_str())
                     .unwrap_or("COMPUTER");
                 let device_type = match raw_type.to_ascii_uppercase().as_str() {
-                    "SMARTPHONE" | "PHONE" => "Telefon",
+                    "SMARTPHONE" | "PHONE" => crate::i18n::tr("Telefon"),
                     "TABLET" => "Tablet",
-                    "COMPUTER" => "Bilgisayar",
-                    "SPEAKER" | "CAST_AUDIO" => "Hoparlör",
+                    "COMPUTER" => crate::i18n::tr("Bilgisayar"),
+                    "SPEAKER" | "CAST_AUDIO" => crate::i18n::tr("Hoparlör"),
                     "TV" | "CAST_VIDEO" => "TV",
-                    "GAME_CONSOLE" => "Konsol",
+                    "GAME_CONSOLE" => crate::i18n::tr("Konsol"),
                     _ => raw_type,
                 }
                 .to_string();
@@ -3545,12 +3639,12 @@ impl LocalAudioEngine {
                 .and_then(|v| v.as_str())
                 .unwrap_or("COMPUTER");
             let device_type = match raw_type.to_ascii_uppercase().as_str() {
-                "SMARTPHONE" | "PHONE" => "Telefon",
+                "SMARTPHONE" | "PHONE" => crate::i18n::tr("Telefon"),
                 "TABLET" => "Tablet",
-                "COMPUTER" => "Bilgisayar",
-                "SPEAKER" | "CAST_AUDIO" => "Hoparlör",
+                "COMPUTER" => crate::i18n::tr("Bilgisayar"),
+                "SPEAKER" | "CAST_AUDIO" => crate::i18n::tr("Hoparlör"),
                 "TV" | "CAST_VIDEO" => "TV",
-                "GAME_CONSOLE" => "Konsol",
+                "GAME_CONSOLE" => crate::i18n::tr("Konsol"),
                 _ => raw_type,
             }
             .to_string();
@@ -3559,7 +3653,7 @@ impl LocalAudioEngine {
                 name: d
                     .get("name")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("Spotify Cihazı")
+                    .unwrap_or(crate::i18n::tr("Spotify Cihazı"))
                     .to_string(),
                 device_type,
                 is_active: true,
@@ -3692,6 +3786,7 @@ impl LocalAudioEngine {
             explicit: false,
             added_by: None,
             added_by_id: None,
+            added_at: None,
         };
 
         if (track_item.name == "Parça"
@@ -3775,7 +3870,9 @@ impl LocalAudioEngine {
                 "context": {
                     "uri": uris[0],
                     "pages": [{ "tracks": tracks_arr }]
-                }
+                },
+                "options": offset_uri
+                    .map_or_else(|| serde_json::json!({}), |uri| serde_json::json!({ "skip_to": { "track_uri": uri } }))
             })
         } else {
             serde_json::json!({ "endpoint": "resume" })
@@ -3992,7 +4089,7 @@ impl LocalAudioEngine {
                             uri,
                             name: pl_name,
                             description: if followers > 0 {
-                                format!("{followers} takipçi")
+                                crate::i18n::tr_with("{0} takipçi", &[&followers])
                             } else {
                                 String::new()
                             },
@@ -4073,7 +4170,7 @@ impl LocalAudioEngine {
     pub async fn fetch_spclient_lyrics(
         &self,
         track_id: &str,
-    ) -> Option<crate::extras::LyricsResult> {
+    ) -> Option<crate::extras::lyrics::LyricsResult> {
         let session = self.session().await?;
         let clean_id = track_id.rsplit(':').next().unwrap_or(track_id).trim();
         if clean_id.is_empty() {
@@ -4109,7 +4206,7 @@ impl LocalAudioEngine {
         }
 
         if sync_type == "LINE_SYNCED" {
-            let synced: Vec<crate::extras::LyricLine> = lines_arr
+            let synced: Vec<crate::extras::lyrics::LyricLine> = lines_arr
                 .iter()
                 .filter_map(|line| {
                     let time_ms = line
@@ -4123,11 +4220,11 @@ impl LocalAudioEngine {
                         .unwrap_or("")
                         .trim()
                         .to_string();
-                    Some(crate::extras::LyricLine { time_ms, text })
+                    Some(crate::extras::lyrics::LyricLine { time_ms, text, words: Vec::new() })
                 })
                 .collect();
             if !synced.is_empty() {
-                return Some(crate::extras::LyricsResult {
+                return Some(crate::extras::lyrics::LyricsResult {
                     found: true,
                     instrumental: false,
                     synced,
@@ -4142,7 +4239,7 @@ impl LocalAudioEngine {
             .collect::<Vec<_>>()
             .join("\n");
         if !plain.trim().is_empty() {
-            return Some(crate::extras::LyricsResult {
+            return Some(crate::extras::lyrics::LyricsResult {
                 found: true,
                 instrumental: false,
                 synced: Vec::new(),
@@ -4659,6 +4756,7 @@ fn parse_web_api_search(root: &serde_json::Value, query: &str) -> SearchResults 
                         explicit,
                         added_by: None,
                         added_by_id: None,
+                        added_at: None,
                     })
                 })
                 .collect()
@@ -4918,6 +5016,7 @@ fn parse_spclient_search(root: &serde_json::Value) -> SearchResults {
                         explicit,
                         added_by: None,
                         added_by_id: None,
+                        added_at: None,
                     })
                 })
                 .collect()
@@ -5303,6 +5402,7 @@ fn meta_track_to_item(track: MetaTrack) -> TrackItem {
         explicit: track.is_explicit,
         added_by: None,
         added_by_id: None,
+        added_at: None,
     }
 }
 
@@ -5376,6 +5476,7 @@ fn audio_item_to_track_item(item: &AudioItem) -> TrackItem {
         explicit: item.is_explicit,
         added_by: None,
         added_by_id: None,
+        added_at: None,
     }
 }
 
@@ -5484,6 +5585,23 @@ fn watch_player_event(recovery: &Recovery, event: &PlayerEvent) {
         }
         _ => recovery.watch().heard(now),
     }
+}
+
+/// Where the song is for the ear. What is decoded waits in the output for about half a second, and
+/// only the fade, which works on it before that, wants to know the engine's own position.
+async fn heard_status(
+    status: &RwLock<LocalEngineStatus>,
+    tracking: &RwLock<PlaybackTracking>,
+    unheard: &output::Unheard,
+) -> LocalEngineStatus {
+    let anchor = tracking.read().await.position_anchor;
+    let mut st = status.read().await.clone();
+    if let Some(anchor) = anchor.filter(|_| st.is_playing) {
+        let elapsed = anchor.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+        let length = st.current_track.as_ref().map_or(u32::MAX, |t| t.duration_ms.min(u64::from(u32::MAX)) as u32);
+        st.position_ms = st.position_ms.saturating_add(elapsed).min(length).saturating_sub(unheard.ms());
+    }
+    st
 }
 
 async fn apply_player_event(

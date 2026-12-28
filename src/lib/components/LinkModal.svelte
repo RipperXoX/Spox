@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { t } from "../i18n";
+  import { tick, untrack } from "svelte";
   import { resolveSpotifyLink, type LinkTarget } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
   import { hasSpotifyLink } from "../spotifyLink";
@@ -26,7 +27,7 @@
     busy = false;
     if (!link) return;
     if (!hasSpotifyLink(link)) {
-      errorText = "Bu bir Spotify bağlantısına benzemiyor.";
+      errorText = t("Bu bir Spotify bağlantısına benzemiyor.");
       return;
     }
     busy = true;
@@ -45,7 +46,8 @@
     const request = appState.linkModal;
     if (!request) return;
     text = request.link;
-    void resolve();
+    // Reads the text. Without this each typed letter would put the first link back.
+    untrack(() => void resolve());
     void tick().then(() => inputEl?.focus());
   });
 
@@ -77,18 +79,18 @@
       class="spox-pop-enter w-full max-w-lg rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       <div class="flex items-center justify-between">
-        <h2 id="link-modal-title" class="text-base font-medium text-[#eceef2]">Bağlantıyla Ekle</h2>
+        <h2 id="link-modal-title" class="text-base font-medium text-[#eceef2]">{t("Bağlantıyla Ekle")}</h2>
         <button
           type="button"
           onclick={close}
           class="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] hover:bg-white/[0.08] hover:text-white"
-          aria-label="Kapat"
+          aria-label={t("Kapat")}
         >
           <Icon name="close" size={13} />
         </button>
       </div>
       <p class="mt-1 text-xs text-[#8e939f]">
-        Çalma listesi, şarkı, albüm, sanatçı, podcast veya profil bağlantısını yapıştır.
+        {t("Çalma listesi, şarkı, albüm, sanatçı, podcast veya profil bağlantısını yapıştır.")}
       </p>
 
       <div
@@ -102,7 +104,7 @@
           type="text"
           spellcheck="false"
           placeholder="https://open.spotify.com/playlist/..."
-          aria-label="Spotify bağlantısı"
+          aria-label={t("Spotify bağlantısı")}
           class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#656a75] outline-none"
         />
       </div>

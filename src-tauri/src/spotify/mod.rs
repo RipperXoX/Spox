@@ -72,7 +72,7 @@ pub struct AlbumSummary {
     pub image_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackItem {
     pub id: String,
@@ -91,6 +91,9 @@ pub struct TrackItem {
     pub added_by: Option<String>,
     #[serde(default)]
     pub added_by_id: Option<String>,
+    /// When it was added to the list, in Unix milliseconds.
+    #[serde(default)]
+    pub added_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,7 +349,7 @@ impl SpotifyClient {
         force_refresh: bool,
     ) -> Result<PagedTracks, SpotifyError> {
         let limit = limit.clamp(1, 100);
-        let cache_key = format!("playlist_tracks_v4:{playlist_id}:{limit}:{offset}");
+        let cache_key = format!("playlist_tracks_v5:{playlist_id}:{limit}:{offset}");
         if let Some(cached) =
             self.get_cached_if_allowed::<PagedTracks>(&cache_key, force_refresh)
         {
@@ -652,24 +655,14 @@ impl SpotifyClient {
         self.send_command(Method::DELETE, &path, None).await
     }
 
-    pub async fn add_track_to_playlist(
+    pub async fn add_tracks_to_playlist(
         &self,
         playlist_id: &str,
-        track_uri: &str,
+        track_uris: &[String],
     ) -> Result<(), SpotifyError> {
         let path = format!("/playlists/{playlist_id}/tracks");
-        let body = serde_json::json!({ "uris": [track_uri] });
+        let body = serde_json::json!({ "uris": track_uris });
         self.send_command(Method::POST, &path, Some(body)).await
-    }
-
-    pub async fn remove_track_from_playlist(
-        &self,
-        playlist_id: &str,
-        track_uri: &str,
-    ) -> Result<(), SpotifyError> {
-        let path = format!("/playlists/{playlist_id}/tracks");
-        let body = serde_json::json!({ "tracks": [{ "uri": track_uri }] });
-        self.send_command(Method::DELETE, &path, Some(body)).await
     }
 
     pub async fn create_playlist(
@@ -1167,6 +1160,7 @@ impl RawTrack {
             explicit: self.explicit,
             added_by: None,
             added_by_id: None,
+            added_at: None,
         }
     }
 }
@@ -1358,6 +1352,7 @@ impl From<PodcastEpisode> for TrackItem {
             explicit: false,
             added_by: None,
             added_by_id: None,
+            added_at: None,
         }
     }
 }

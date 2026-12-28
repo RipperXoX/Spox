@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { percent, t } from "../i18n";
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import {
+    getLyrics,
     getObsOverlayStatus,
     openExternalUrl,
     setObsOverlayEnabled,
     setObsWidgetOptions,
+    type LyricLine,
     type ObsOverlayStatus,
   } from "../ipc/commands";
   import { BUTTON, PRIMARY } from "../buttonStyles";
@@ -18,42 +21,43 @@
   import Toggle from "./Toggle.svelte";
 
   const LAYOUTS = [
-    { value: "card", label: "Kart" },
-    { value: "compact", label: "Şerit" },
-    { value: "vertical", label: "Dikey" },
-    { value: "vinyl", label: "Plak" },
+    { value: "card", label: t("Kart") },
+    { value: "compact", label: t("Şerit") },
+    { value: "vertical", label: t("Dikey") },
+    { value: "vinyl", label: t("Plak") },
+    { value: "lyrics", label: t("Sözler") },
   ];
   const THEMES = [
-    { value: "dark", label: "Koyu" },
-    { value: "light", label: "Açık" },
-    { value: "glass", label: "Cam" },
-    { value: "cover", label: "Kapak rengi" },
+    { value: "dark", label: t("Koyu") },
+    { value: "light", label: t("Açık") },
+    { value: "glass", label: t("Cam") },
+    { value: "cover", label: t("Kapak rengi") },
     { value: "neon", label: "Neon" },
-    { value: "accent", label: "Düz renk" },
+    { value: "accent", label: t("Düz renk") },
     { value: "retro", label: "Retro" },
-    { value: "none", label: "Arka plansız" },
+    { value: "none", label: t("Arka plansız") },
   ];
-  const percent = (...values: string[]) => values.map((value) => ({ value, label: `%${value}` }));
-  const SIZES = percent("75", "100", "125", "150");
-  const OPACITIES = percent("40", "60", "80", "100");
+  const percents = (...values: string[]) => values.map((value) => ({ value, label: percent(value) }));
+  const SIZES = percents("75", "100", "125", "150");
+  const OPACITIES = percents("40", "60", "80", "100");
   const CORNERS = [
-    { value: "sharp", label: "Keskin" },
-    { value: "soft", label: "Yumuşak" },
-    { value: "round", label: "Yuvarlak" },
+    { value: "sharp", label: t("Keskin") },
+    { value: "soft", label: t("Yumuşak") },
+    { value: "round", label: t("Yuvarlak") },
   ];
   const ALIGNS = [
-    { value: "left", label: "Sol" },
-    { value: "center", label: "Orta" },
-    { value: "right", label: "Sağ" },
+    { value: "left", label: t("Sol") },
+    { value: "center", label: t("Orta") },
+    { value: "right", label: t("Sağ") },
   ];
   const SWITCHES = [
-    { key: "cover", label: "Kapak" },
-    { key: "bar", label: "İlerleme çubuğu" },
-    { key: "time", label: "Süre" },
-    { key: "album", label: "Albüm adı" },
-    { key: "eq", label: "Hareketli çubuklar" },
-    { key: "scroll", label: "Uzun adları kaydır" },
-    { key: "hidePaused", label: "Duraklatınca gizle" },
+    { key: "cover", label: t("Kapak") },
+    { key: "bar", label: t("İlerleme çubuğu") },
+    { key: "time", label: t("Süre") },
+    { key: "album", label: t("Albüm adı") },
+    { key: "eq", label: t("Hareketli çubuklar") },
+    { key: "scroll", label: t("Uzun adları kaydır") },
+    { key: "hidePaused", label: t("Duraklatınca gizle") },
   ] as const;
 
   // The names are those the widget page reads (src-tauri/src/extras/obs_widget.html).
@@ -88,6 +92,11 @@
 
   const query = $derived(new URLSearchParams(options).toString());
   const link = $derived(`${status?.baseUrl ?? "http://127.0.0.1:17492"}/obs`);
+  const SAMPLE_LINES: LyricLine[] = [
+    { timeMs: 70_000, text: t("Şarkının sözleri burada görünür") },
+    { timeMs: 76_000, text: t("Sıradaki satır da hemen altında") },
+  ];
+  let lines = $state.raw<LyricLine[]>(SAMPLE_LINES);
   const track = $derived(spotifyStore.playback?.track ?? null);
 
   onMount(() => {
@@ -115,7 +124,7 @@
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = null;
     void setObsWidgetOptions(query).catch((err) =>
-      spotifyStore.showToast(`Kart ayarı kaydedilemedi: ${errorMessage(err)}`)
+      spotifyStore.showToast(t("Kart ayarı kaydedilemedi: {0}", errorMessage(err)))
     );
   }
 
@@ -147,15 +156,36 @@
           progressMs: untrack(() => spotifyStore.playback?.progressMs ?? 0),
         }
       : {
-          title: "Şarkı adı",
-          artist: "Sanatçı",
-          album: "Albüm adı",
+          title: t("Şarkı adı"),
+          artist: t("Sanatçı"),
+          album: t("Albüm adı"),
           coverUrl: null,
           durationMs: 200_000,
           progressMs: 72_000,
         };
     // Shown as playing, or there would be nothing to see with "hide when paused".
-    tellFrame({ song: { ...song, isPlaying: true } });
+    tellFrame({ song: { ...song, isPlaying: true }, lines: $state.snapshot(lines) });
+  });
+
+  // The card itself asks the server in Rust. The preview has none, so it gets the lines from here.
+  $effect(() => {
+    const song = track;
+    if (options.style !== "lyrics" || !status?.enabled) return;
+    if (!song) {
+      lines = SAMPLE_LINES;
+      return;
+    }
+    void getLyrics({
+      trackId: song.id,
+      trackName: song.name,
+      artistName: song.artists[0] ?? "",
+      albumName: song.albumName,
+      durationMs: song.durationMs,
+    })
+      .then((found) => {
+        if (song.uri === track?.uri) lines = found.synced;
+      })
+      .catch(() => {});
   });
 
   async function toggle() {
@@ -167,7 +197,7 @@
       if (next) await setObsWidgetOptions(query);
       status = await setObsOverlayEnabled(next);
     } catch (err) {
-      spotifyStore.showToast(`Yayın kartı açılamadı: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Yayın kartı açılamadı: {0}", errorMessage(err)));
     } finally {
       busy = false;
     }
@@ -179,7 +209,7 @@
       copied = true;
       setTimeout(() => (copied = false), 2000);
     } catch {
-      spotifyStore.showToast("Bağlantı kopyalanamadı");
+      spotifyStore.showToast(t("Bağlantı kopyalanamadı"));
     }
   }
 </script>
@@ -198,10 +228,10 @@
   {@render field(label, control)}
 {/snippet}
 
-<SettingRow title="Yayında göster (OBS)" hint="Yayınına eklenebilen, saydam arka planlı şarkı kartı.">
+<SettingRow title={t("Yayında göster (OBS)")} hint={t("Yayınına eklenebilen, saydam arka planlı şarkı kartı.")}>
   <Toggle
     checked={Boolean(status?.enabled)}
-    label="Yayında göster (OBS)"
+    label={t("Yayında göster (OBS)")}
     disabled={busy}
     onToggle={() => void toggle()}
   />
@@ -212,7 +242,7 @@
           {#if page}
             <iframe
               bind:this={frame}
-              title="Yayın kartının önizlemesi"
+              title={t("Yayın kartının önizlemesi")}
               srcdoc={page}
               sandbox="allow-scripts"
               class="mx-auto block shrink-0 border-0"
@@ -221,13 +251,13 @@
           {/if}
         </div>
 
-        {@render choice("style", "Düzen", LAYOUTS)}
-        {@render choice("theme", "Tema", THEMES)}
+        {@render choice("style", t("Düzen"), LAYOUTS)}
+        {@render choice("theme", t("Tema"), THEMES)}
         {#snippet colour()}
           <ColorPicker value={`#${options.accent}`} onChange={(hex) => set("accent", hex.slice(1))} />
         {/snippet}
-        {@render field("Renk", colour)}
-        {@render choice("size", "Boyut", SIZES)}
+        {@render field(t("Renk"), colour)}
+        {@render choice("size", t("Boyut"), SIZES)}
 
         <div class="flex flex-wrap gap-1.5 pt-0.5">
           {#each SWITCHES as item (item.key)}
@@ -252,15 +282,15 @@
           onclick={() => (details = !details)}
           class="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
         >
-          Köşe, hiza ve saydamlık
+          {t("Köşe, hiza ve saydamlık")}
           <Icon name="chevron-down" size={12} class="transition-transform {details ? 'rotate-180' : ''}" />
         </button>
         {#if details}
           <div class="spox-view-enter space-y-3">
-            {@render choice("corners", "Köşeler", CORNERS)}
-            {@render choice("align", "OBS kutusundaki yeri", ALIGNS)}
+            {@render choice("corners", t("Köşeler"), CORNERS)}
+            {@render choice("align", t("OBS kutusundaki yeri"), ALIGNS)}
             {#if options.theme !== "none"}
-              {@render choice("opacity", "Arka plan", OPACITIES)}
+              {@render choice("opacity", t("Arka plan"), OPACITIES)}
             {/if}
           </div>
         {/if}
@@ -272,18 +302,17 @@
             value={link}
             onclick={(e) => e.currentTarget.select()}
             class="h-8 min-w-0 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-[11px] text-[#c5c9d2] outline-none"
-            aria-label="OBS bağlantısı"
+            aria-label={t("OBS bağlantısı")}
           />
           <button type="button" onclick={() => void copyLink()} class={PRIMARY}>
-            {copied ? "Kopyalandı" : "Kopyala"}
+            {copied ? t("Kopyalandı") : t("Kopyala")}
           </button>
           <button type="button" onclick={() => void openExternalUrl(link)} class={BUTTON}>
-            Tarayıcıda aç
+            {t("Tarayıcıda aç")}
           </button>
         </div>
         <div class="text-[11px] leading-snug text-[#787d89]">
-          OBS'te Kaynaklar (+) → Tarayıcı'yı seç, bağlantıyı yapıştır ve boyutu {size.width} × {size.height} yap.
-          Burada değiştirdiklerin yayına kendiliğinden yansır.
+          {t("OBS'te Kaynaklar (+) → Tarayıcı'yı seç, bağlantıyı yapıştır ve boyutu {0} × {1} yap. Burada değiştirdiklerin yayına kendiliğinden yansır.", size.width, size.height)}
         </div>
       </div>
     {/if}

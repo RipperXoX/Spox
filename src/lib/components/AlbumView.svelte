@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { errorMessage } from "../errorMessage";
   import type { AlbumDetail } from "../ipc/commands";
 
   const albumMemCache = new Map<string, AlbumDetail>();
@@ -12,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from "../i18n";
   import { untrack } from "svelte";
   import { getAlbumDetail, setAlbumSaved } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -39,10 +41,10 @@
     const totalMins = Math.round(
       album.tracks.reduce((sum, t) => sum + t.durationMs, 0) / 60000
     );
-    if (totalMins < 60) return `${totalMins} dk`;
+    if (totalMins < 60) return t("{0} dk", totalMins);
     const hrs = Math.floor(totalMins / 60);
     const mins = totalMins % 60;
-    return `${hrs} sa ${mins} dk`;
+    return t("{0} sa {1} dk", hrs, mins);
   });
 
   async function load(id: string, force = false) {
@@ -74,7 +76,7 @@
       if (seq === reqSeq && albumId === id) {
         loadedId = id;
         loadedWithEngine = withEngine;
-        errorText = String(err);
+        errorText = errorMessage(err);
       }
     } finally {
       if (seq === reqSeq && albumId === id) {
@@ -104,10 +106,10 @@
     saved = next;
     try {
       await setAlbumSaved(album.id, next);
-      spotifyStore.showToast(next ? "Albüm kitaplığa kaydedildi" : "Albüm kitaplıktan kaldırıldı");
+      spotifyStore.showToast(next ? t("Albüm kitaplığa kaydedildi") : t("Albüm kitaplıktan kaldırıldı"));
     } catch (e) {
       saved = !next;
-      spotifyStore.showToast(`Albüm güncellenemedi: ${String(e)}`);
+      spotifyStore.showToast(t("Albüm güncellenemedi: {0}", errorMessage(e)));
     } finally {
       saveBusy = false;
     }
@@ -123,7 +125,7 @@
 
 {#if loading && !album}
   <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-    Albüm yükleniyor...
+    {t("Albüm yükleniyor...")}
   </div>
 {:else if errorText && !album}
   <div class="rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-200 ring-1 ring-amber-400/20">
@@ -141,7 +143,7 @@
       />
 
       <div class="min-w-0 flex-1">
-        <div class="text-[11px] font-medium text-[#7d828e]">Albüm</div>
+        <div class="text-[11px] font-medium text-[#7d828e]">{t("Albüm")}</div>
         <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-[#eceef2]">
           {album.name}
         </h1>
@@ -161,7 +163,7 @@
           {#if album.releaseDate}
             <span>• {album.releaseDate}</span>
           {/if}
-          <span>• {album.tracks.length} parça</span>
+          <span>{t("• {0} parça", album.tracks.length)}</span>
           {#if totalDurationLabel}
             <span>• {totalDurationLabel}</span>
           {/if}
@@ -174,7 +176,7 @@
             class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
           >
             <Icon name="play" size={13} />
-            <span>Oynat</span>
+            <span>{t("Oynat")}</span>
           </button>
           <button
             type="button"
@@ -182,7 +184,7 @@
             class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="shuffle" size={13} />
-            <span>Karıştır</span>
+            <span>{t("Karıştır")}</span>
           </button>
           <button
             type="button"
@@ -193,7 +195,7 @@
               : 'bg-white/[0.06] text-[#d5d8e0] hover:bg-white/[0.1]'}"
           >
             <Icon name={saved ? "heart-filled" : "heart"} size={13} />
-            <span>{saved ? "Kaydedildi" : "Kitaplığa Kaydet"}</span>
+            <span>{saved ? t("Kaydedildi") : t("Kitaplığa Kaydet")}</span>
           </button>
           <button
             type="button"
@@ -202,10 +204,10 @@
               else if (album) void spotifyStore.downloadTrackList(album.tracks, undefined, album.id);
             }}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
-            title={albumDownloading ? "İndirmeyi durdur" : "Albümü düşük güç önbelleğine indir"}
+            title={albumDownloading ? t("İndirmeyi durdur") : t("Albümü düşük güç önbelleğine indir")}
           >
             <Icon name={albumDownloading ? "close" : "download"} size={13} />
-            <span>{albumDownloading ? "Durdur" : "İndir"}</span>
+            <span>{albumDownloading ? t("Durdur") : t("İndir")}</span>
           </button>
           <button
             type="button"
@@ -213,12 +215,12 @@
               album &&
               void spotifyStore.copyShareLink(
                 `https://open.spotify.com/album/${album.id}`,
-                "Albüm"
+                t("Albüm")
               )}
             class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="link" size={13} />
-            <span>Paylaş</span>
+            <span>{t("Paylaş")}</span>
           </button>
         </div>
       </div>

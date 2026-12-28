@@ -10,6 +10,7 @@
  * free memory, because only then does it end its DRM process (about 90 MB in all).
  */
 
+import { t } from "../i18n";
 import { freeBrowserMemory, getSdkOauthToken, type TrackItem } from "../ipc/commands";
 import type { OfficialPlayer, OfficialPlayerCallbacks } from "./officialPlayer";
 
@@ -119,7 +120,7 @@ function unloadSdk() {
 
 function ensureSdkLoaded(): Promise<void> {
   if (typeof window === "undefined") {
-    return Promise.reject(new Error("Web ortamı mevcut değil"));
+    return Promise.reject(new Error(t("Web ortamı mevcut değil")));
   }
   if (window.Spotify?.Player) {
     return Promise.resolve();
@@ -130,7 +131,7 @@ function ensureSdkLoaded(): Promise<void> {
   sdkScriptPromise = new Promise<void>((resolve, reject) => {
     sdkScriptTimeout = setTimeout(() => {
       sdkScriptPromise = null;
-      reject(new Error("Spotify Web Playback SDK yüklenemedi (zaman aşımı)."));
+      reject(new Error(t("Spotify Web Playback SDK yüklenemedi (zaman aşımı).")));
     }, READY_TIMEOUT_MS);
 
     window.onSpotifyWebPlaybackSDKReady = () => {
@@ -147,7 +148,7 @@ function ensureSdkLoaded(): Promise<void> {
     script.onerror = () => {
       clearTimeout(sdkScriptTimeout);
       sdkScriptPromise = null;
-      reject(new Error("Spotify Web Playback SDK indirilemedi."));
+      reject(new Error(t("Spotify Web Playback SDK indirilemedi.")));
     };
     document.head.appendChild(script);
   });
@@ -186,7 +187,7 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
   }
 
   private assertCurrent(run: number) {
-    if (run !== this.run) throw new Error("Web SDK durduruldu.");
+    if (run !== this.run) throw new Error(t("Web SDK durduruldu."));
   }
 
   private async connect(run: number, callbacks: OfficialPlayerCallbacks): Promise<string> {
@@ -194,7 +195,7 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
     // instead of hanging silently for 15 seconds.
     const initialToken = await getSdkOauthToken();
     if (!initialToken) {
-      throw new Error("Oturum belirteci alınamadı. Lütfen yeniden giriş yapın.");
+      throw new Error(t("Oturum belirteci alınamadı. Lütfen yeniden giriş yapın."));
     }
     const probe = await fetch(
       "https://api.spotify.com/v1/melody/v1/check_scope?scope=web-playback",
@@ -202,12 +203,12 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
     ).catch(() => null);
     if (probe?.status === 429) {
       throw new Error(
-        "Uyumlu motor için aşağıdan kendi ücretsiz Spotify kimliğini (Client ID) bağla."
+        t("Uyumlu motor için Ayarlar > Gelişmiş'ten kendi ücretsiz Spotify kimliğini (Client ID) bağla.")
       );
     }
     if (probe?.status === 401 || probe?.status === 403) {
       throw new Error(
-        "Web Playback yetkisi (streaming) eksik veya hesap Premium değil. Çıkış yapıp tekrar giriş yapın."
+        t("Web Playback yetkisi (streaming) eksik veya hesap Premium değil. Çıkış yapıp tekrar giriş yapın.")
       );
     }
     this.assertCurrent(run);
@@ -215,16 +216,16 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
     await ensureSdkLoaded();
     this.assertCurrent(run);
     const Player = window.Spotify?.Player;
-    if (!Player) throw new Error("Spotify.Player başlatılamadı.");
+    if (!Player) throw new Error(t("Spotify.Player başlatılamadı."));
 
     return await new Promise<string>((resolve, reject) => {
       const current = () => run === this.run;
       const timeout = setTimeout(() => {
-        fail("Web Playback SDK hazır olamadı (DRM veya ağ zaman aşımı).");
+        fail(t("Web Playback SDK hazır olamadı (DRM veya ağ zaman aşımı)."));
       }, READY_TIMEOUT_MS);
       this.cancelStart = () => {
         clearTimeout(timeout);
-        reject(new Error("Web SDK durduruldu."));
+        reject(new Error(t("Web SDK durduruldu.")));
       };
       const fail = (message: string) => {
         clearTimeout(timeout);
@@ -269,17 +270,17 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
       });
 
       player.addListener("initialization_error", ({ message }) => {
-        fail(`Web SDK başlatma hatası (DRM): ${message}`);
+        fail(t("Web SDK başlatma hatası (DRM): {0}", message));
       });
       player.addListener("authentication_error", ({ message }) => {
-        fail(`Web SDK oturum hatası: ${message}`);
+        fail(t("Web SDK oturum hatası: {0}", message));
       });
       player.addListener("account_error", ({ message }) => {
-        fail(`Web SDK hesap hatası (Premium gerekli): ${message}`);
+        fail(t("Web SDK hesap hatası (Premium gerekli): {0}", message));
       });
       player.addListener("playback_error", ({ message }) => {
         if (!current() || /no list was loaded/i.test(message)) return;
-        callbacks.onError(`Web SDK oynatma hatası: ${message}`);
+        callbacks.onError(t("Web SDK oynatma hatası: {0}", message));
       });
 
       player.addListener("player_state_changed", (st) => {
@@ -315,7 +316,7 @@ export class WebPlaybackSdkEngine implements OfficialPlayer {
       });
 
       void player.connect().then((ok) => {
-        if (!ok) fail("Web Playback SDK bağlantısı kurulamadı.");
+        if (!ok) fail(t("Web Playback SDK bağlantısı kurulamadı."));
       });
     });
   }

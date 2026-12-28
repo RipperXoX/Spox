@@ -801,3 +801,49 @@ html.light *::-webkit-scrollbar-thumb {
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
 }
+
+/* A word of the lyrics fills from the left while it is sung. The words are the same ones before and
+   after, so nothing moves when the line changes. */
+.spox-word {
+  white-space: pre-wrap;
+}
+
+@property --spox-unsung {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+/* The line gets brighter as a whole while its words get dim, which cancels out. */
+.spox-sung-line {
+  --spox-unsung: 0.4;
+  animation: spox-unsung 420ms ease;
+}
+
+@keyframes spox-unsung {
+  from {
+    --spox-unsung: 1;
+  }
+}
+
+.spox-sung-line .spox-word {
+  /* Letters reach a little out of their word, and would be cut off there. */
+  padding-inline: 0.12em;
+  margin-inline: -0.12em;
+  -webkit-mask-image: linear-gradient(90deg, #000 47%, rgb(0 0 0 / var(--spox-unsung)) 53%);
+  mask-image: linear-gradient(90deg, #000 47%, rgb(0 0 0 / var(--spox-unsung)) 53%);
+  -webkit-mask-size: 212% 100%;
+  mask-size: 212% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+  animation: spox-word-fill linear both;
+}
+
+@keyframes spox-word-fill {
+  to {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}

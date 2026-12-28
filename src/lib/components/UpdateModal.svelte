@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { percent, t } from "../i18n";
   import { onMount } from "svelte";
   import {
     listenUpdateProgress,
@@ -82,17 +83,17 @@
         <h2 class="text-lg font-semibold tracking-tight text-[#eceef2]">
           {installing
             ? progress.stage === "installing"
-              ? "Spox Güncelleniyor..."
-              : "Güncelleme İndiriliyor..."
-            : "Yeni Spox Sürümü Hazır"}
+              ? t("Spox Güncelleniyor...")
+              : t("Güncelleme İndiriliyor...")
+            : t("Yeni Spox Sürümü Hazır")}
         </h2>
 
         <p class="mt-1 text-xs text-[#8a8f9c]">
           {installing
             ? progress.stage === "installing"
-              ? "Paket doğrulanıyor ve uygulama yeniden başlatılıyor."
-              : "Lütfen bekleyin, indirme tamamlandığında Spox otomatik güncellenecek."
-            : "Performans, kararlılık ve yeni özellikler için güncellemeniz önerilir."}
+              ? t("Paket doğrulanıyor ve uygulama yeniden başlatılıyor.")
+              : t("Lütfen bekleyin, indirme tamamlandığında Spox otomatik güncellenecek.")
+            : t("Performans, kararlılık ve yeni özellikler için güncellemeniz önerilir.")}
         </p>
 
         {#if update.notes && !installing}
@@ -108,12 +109,12 @@
             <div class="flex items-center justify-between text-[11px] tabular-nums text-[#9a9fa8]">
               <span>
                 {progress.stage === "installing"
-                  ? "Kurulum hazırlanıyor"
+                  ? t("Kurulum hazırlanıyor")
                   : progress.total
                     ? `${formatMb(progress.downloaded)} / ${formatMb(progress.total)}`
-                    : "İndiriliyor..."}
+                    : t("İndiriliyor...")}
               </span>
-              <span class="font-semibold text-[#5eead4]">%{pct}</span>
+              <span class="font-semibold text-[#5eead4]">{percent(pct)}</span>
             </div>
             <div class="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
@@ -137,14 +138,14 @@
               onclick={onClose}
               class="flex-1 rounded-xl bg-white/[0.06] py-2.5 text-xs font-medium text-[#b5bac6] transition-colors hover:bg-white/[0.1] hover:text-white"
             >
-              Sonra
+              {t("Sonra")}
             </button>
             <button
               type="button"
               onclick={onInstall}
               class="flex-1 rounded-xl bg-[#38d9e8] py-2.5 text-xs font-semibold text-[#111214] shadow-[0_6px_20px_rgba(56,217,232,0.25)] transition-all hover:brightness-110 active:scale-[0.98]"
             >
-              Şimdi Güncelle
+              {t("Şimdi Güncelle")}
             </button>
           </div>
         {/if}

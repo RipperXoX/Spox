@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { retryConnection } from "../ipc/commands";
 
@@ -7,11 +8,11 @@
   const message = $derived.by(() => {
     switch (phase) {
       case "reconnecting":
-        return "Spotify bağlantısı koptu, yeniden bağlanıyor…";
+        return t("Spotify bağlantısı koptu, yeniden bağlanıyor…");
       case "waiting_network":
-        return "İnternet bekleniyor. Bağlantı gelince kaldığı yerden devam edecek.";
+        return t("İnternet bekleniyor. Bağlantı gelince kaldığı yerden devam edecek.");
       case "failed":
-        return "Spotify bağlantısı kurulamadı.";
+        return t("Spotify bağlantısı kurulamadı.");
       default:
         return null;
     }
@@ -50,7 +51,7 @@
         onclick={handleRetry}
         class="shrink-0 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition-colors hover:bg-amber-400/30"
       >
-        Şimdi Dene
+        {t("Şimdi Dene")}
       </button>
     {/if}
   </div>

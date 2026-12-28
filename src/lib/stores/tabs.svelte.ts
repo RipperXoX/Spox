@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export type TabKind =
   | "home"
   | "library"
@@ -10,6 +12,8 @@ export type TabKind =
   | "lyrics"
   | "activity"
   | "downloads"
+  | "smart"
+  | "recap"
   | "profile"
   | "user-profile"
   | "now-playing"
@@ -33,10 +37,30 @@ const TABS_STORAGE_KEY = "spox:tabs-session:v1";
 const MAX_DYNAMIC_TABS = 30;
 
 const DEFAULT_TABS: SpoxTab[] = [
-  { id: "home", title: "Ana Sayfa", kind: "home", pinned: true },
-  { id: "liked", title: "Beğenilenler", kind: "liked", pinned: true, subtitle: "Sabitlenmiş Liste" },
-  { id: "search", title: "Keşfet & Ara", kind: "search", pinned: true },
+  { id: "home", title: t("Ana Sayfa"), kind: "home", pinned: true },
+  { id: "liked", title: t("Beğenilenler"), kind: "liked", pinned: true, subtitle: t("Sabitlenmiş Liste") },
+  { id: "search", title: t("Keşfet & Ara"), kind: "search", pinned: true },
 ];
+
+/** Pages of Spox itself. Their saved titles can be in the other language. */
+const PAGE_TITLES: Partial<Record<TabKind, string>> = {
+  home: t("Ana Sayfa"),
+  library: t("Kitaplığın"),
+  liked: t("Beğenilenler"),
+  search: t("Keşfet & Ara"),
+  downloads: t("İndirilenler"),
+  activity: t("Etkinlik"),
+  podcasts: t("Podcastler"),
+  settings: t("Ayarlar"),
+  lyrics: t("Şarkı Sözleri"),
+  smart: t("Akıllı Listeler"),
+  recap: t("Spox Özeti"),
+  "now-playing": t("Çalan Parça"),
+};
+const PAGE_SUBTITLES: Partial<Record<TabKind, string>> = {
+  liked: t("Sabitlenmiş Liste"),
+  downloads: t("Yerel Önbellek"),
+};
 
 interface PersistedTabs {
   tabs: SpoxTab[];
@@ -67,7 +91,11 @@ class TabsStore {
   constructor() {
     const saved = loadTabsSession();
     if (saved) {
-      this.tabs = saved.tabs.slice(-MAX_DYNAMIC_TABS - 5);
+      this.tabs = saved.tabs.slice(-MAX_DYNAMIC_TABS - 5).map((tab) => ({
+        ...tab,
+        title: tab.id === "profile" ? t("Profil") : (PAGE_TITLES[tab.kind] ?? tab.title),
+        subtitle: PAGE_SUBTITLES[tab.kind] ?? tab.subtitle,
+      }));
       // Always open on Ana Sayfa ("home") when Spox starts.
       this.activeTabId = "home";
       this.splitTabId =
@@ -240,7 +268,7 @@ class TabsStore {
       }
       return;
     }
-    this.openTab({ id: "lyrics", title: "Şarkı Sözleri", kind: "lyrics" });
+    this.openTab({ id: "lyrics", title: t("Şarkı Sözleri"), kind: "lyrics" });
   }
 
   openPlaylistTab(
@@ -408,9 +436,9 @@ class TabsStore {
   openDownloadsTab() {
     this.openTab({
       id: "downloads",
-      title: "İndirilenler",
+      title: t("İndirilenler"),
       kind: "downloads",
-      subtitle: "Yerel Önbellek",
+      subtitle: t("Yerel Önbellek"),
     });
   }
 
@@ -428,7 +456,7 @@ class TabsStore {
   openNowPlayingSplit() {
     const nowPlayingId = "now-playing";
     if (!this.tabs.some((t) => t.id === nowPlayingId)) {
-      this.tabs.push({ id: nowPlayingId, title: "Çalan Parça", kind: "now-playing" });
+      this.tabs.push({ id: nowPlayingId, title: t("Çalan Parça"), kind: "now-playing" });
     }
     this.splitTabId = nowPlayingId;
     this.persist();

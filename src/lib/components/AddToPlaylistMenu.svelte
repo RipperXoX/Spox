@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { spotifyStore } from "../stores/spotify.svelte";
   import type { TrackItem } from "../ipc/commands";
   import { portal } from "../portal";
@@ -6,7 +7,7 @@
   import Icon from "./Icon.svelte";
 
   interface Props {
-    track: TrackItem;
+    tracks: TrackItem[];
     position?: "up" | "down";
     onCreatePlaylist?: () => void;
     triggerClass?: string;
@@ -14,7 +15,7 @@
   }
 
   let {
-    track,
+    tracks,
     position = "up",
     onCreatePlaylist,
     triggerClass = "",
@@ -97,7 +98,7 @@
   async function pickPlaylist(playlistId: string, playlistName: string) {
     open = false;
     query = "";
-    await spotifyStore.addToPlaylist(playlistId, playlistName, track);
+    await spotifyStore.addToPlaylist(playlistId, playlistName, tracks);
   }
 </script>
 
@@ -107,8 +108,8 @@
   onclick={toggleMenu}
   class={triggerClass ||
     "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-all duration-150 hover:bg-white/[0.06] hover:text-[#eceef2] active:scale-90"}
-  title="Çalma listesine ekle"
-  aria-label="Çalma listesine ekle"
+  title={t("Çalma listesine ekle")}
+  aria-label={t("Çalma listesine ekle")}
 >
   <Icon name="list-plus" size={14} />
   {#if triggerLabel}
@@ -128,12 +129,12 @@
     class="spox-pop-enter fixed z-50 w-64 rounded-2xl bg-[#1a1c22] p-2.5 shadow-[0_20px_56px_rgba(0,0,0,0.78)] ring-1 ring-white/[0.12]"
   >
     <div class="mb-2 flex items-center justify-between px-1">
-      <span class="text-[11.5px] font-medium text-[#eceef2]">Listeye Ekle</span>
+      <span class="text-[11.5px] font-medium text-[#eceef2]">{t("Listeye Ekle")}</span>
       <button
         type="button"
         onclick={() => (open = false)}
         class="flex h-5 w-5 items-center justify-center rounded-md text-[#7c818d] hover:bg-white/[0.08] hover:text-white"
-        aria-label="Kapat"
+        aria-label={t("Kapat")}
       >
         <Icon name="close" size={11} />
       </button>
@@ -142,14 +143,14 @@
     <input
       type="text"
       bind:value={query}
-      placeholder="Liste ara..."
+      placeholder={t("Liste ara...")}
       class="mb-2 h-7 w-full rounded-lg bg-[#111214] px-2.5 text-[11.5px] text-[#eceef2] placeholder-[#686d79] ring-1 ring-white/[0.07] outline-none focus:ring-white/[0.2]"
     />
 
     <div class="no-scrollbar max-h-52 space-y-0.5 overflow-y-auto">
       {#if ownedPlaylists.length === 0}
         <div class="px-2 py-4 text-center text-[11px] text-[#787d89]">
-          Eşleşen çalma listesi yok.
+          {t("Eşleşen çalma listesi yok.")}
         </div>
       {:else}
         {#each ownedPlaylists as pl (pl.id)}
@@ -168,7 +169,7 @@
             />
             <div class="min-w-0 flex-1">
               <div class="truncate text-[12px] font-medium text-[#eceef2]">{pl.name}</div>
-              <div class="text-[10px] text-[#787d89]">{pl.trackCount} parça</div>
+              <div class="text-[10px] text-[#787d89]">{t("{0} parça", pl.trackCount)}</div>
             </div>
             <Icon name="plus" size={12} class="shrink-0 text-[#7c818d]" />
           </button>
@@ -187,7 +188,7 @@
           class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] py-1.5 text-[11.5px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.11]"
         >
           <Icon name="plus" size={12} />
-          <span>Yeni Liste Oluştur</span>
+          <span>{t("Yeni Liste Oluştur")}</span>
         </button>
       </div>
     {/if}

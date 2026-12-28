@@ -28,6 +28,8 @@
     | "mini"
     | "maximize"
     | "podcast"
+    | "folder"
+    | "folder-plus"
     | "queue"
     | "win-min"
     | "win-max"
@@ -128,8 +130,8 @@
   {:else if name === "chevron-right"}
     <path d="m9 18 6-6-6-6" />
   {:else if name === "refresh"}
-    <path d="M20 11a8 8 0 1 0 2 5.3" />
-    <path d="M20 4v7h-7" />
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
   {:else if name === "logout"}
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
     <path d="M16 17l5-5-5-5" />
@@ -220,6 +222,11 @@
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
     <polyline points="7 10 12 15 17 10" />
     <line x1="12" y1="15" x2="12" y2="3" />
+  {:else if name === "folder"}
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  {:else if name === "folder-plus"}
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M12 10.8v5M9.5 13.3h5" />
   {:else if name === "image"}
     <rect x="3" y="4" width="18" height="16" rx="2.5" />
     <circle cx="8.5" cy="9.5" r="1.5" />

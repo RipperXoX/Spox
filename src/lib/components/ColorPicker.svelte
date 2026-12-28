@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { onMount } from "svelte";
   import { ACCENT_PRESETS } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
@@ -167,7 +168,7 @@
       class="h-3.5 w-3.5 rounded-full ring-1 ring-white/25"
       style="background-color: {value};"
     ></span>
-    <span>Özel</span>
+    <span>{t("Özel")}</span>
   </button>
 
   {#if open}
@@ -175,12 +176,12 @@
       class="spox-pop-enter absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-[#1a1c22] p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
     >
       <div class="mb-2.5 flex items-center justify-between">
-        <span class="text-[11.5px] font-medium text-[#eceef2]">Özel Vurgu Rengi</span>
+        <span class="text-[11.5px] font-medium text-[#eceef2]">{t("Özel Vurgu Rengi")}</span>
         <button
           type="button"
           onclick={() => (open = false)}
           class="flex h-5 w-5 items-center justify-center rounded-md text-[#7c818d] hover:bg-white/[0.08] hover:text-white"
-          aria-label="Kapat"
+          aria-label={t("Kapat")}
         >
           <Icon name="close" size={11} />
         </button>
@@ -191,7 +192,7 @@
         bind:this={padEl}
         role="slider"
         tabindex="0"
-        aria-label="Renk doygunluğu ve parlaklığı"
+        aria-label={t("Renk doygunluğu ve parlaklığı")}
         aria-valuenow={sat}
         onpointerdown={onPadPointerDown}
         onpointermove={onPadPointerMove}
@@ -219,7 +220,7 @@
           }}
           class="h-2.5 w-full cursor-pointer appearance-none rounded-full outline-none"
           style="background: linear-gradient(to right, #ff3b30, #ffcc00, #34c759, #38d9e8, #007aff, #af52de, #ff2d55, #ff3b30);"
-          aria-label="Renk tonu"
+          aria-label={t("Renk tonu")}
         />
       </div>
 
@@ -236,7 +237,7 @@
           maxlength="7"
           spellcheck="false"
           class="h-7 min-w-0 flex-1 rounded-lg bg-[#111214] px-2.5 font-mono text-xs text-[#eceef2] uppercase ring-1 ring-white/[0.08] outline-none focus:ring-white/[0.22]"
-          aria-label="HEX renk kodu"
+          aria-label={t("HEX renk kodu")}
         />
         <button
           type="button"
@@ -245,9 +246,9 @@
             syncFromProp("#38d9e8");
           }}
           class="h-7 shrink-0 rounded-lg bg-white/[0.06] px-2 text-[11px] text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
-          title="Varsayılan turkuaza dön"
+          title={t("Varsayılan turkuaza dön")}
         >
-          Sıfırla
+          {t("Sıfırla")}
         </button>
       </div>
     </div>

@@ -463,6 +463,10 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; The terminal command, see `cli.rs`.
+  ${If} $UpdateMode <> 1
+    Delete "$LOCALAPPDATA\Microsoft\WindowsApps\spox.cmd"
+  ${EndIf}
   ; Tauri only knows the folder of the browser. The rest of Spox's data is here.
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1

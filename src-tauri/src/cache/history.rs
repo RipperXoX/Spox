@@ -27,12 +27,12 @@ pub enum PlayedBy {
 /// The song that is playing now.
 pub(super) struct Listening {
     by: PlayedBy,
-    track: TrackItem,
+    pub(super) track: TrackItem,
     /// Not there before the song is really heard.
-    row: Option<i64>,
+    pub(super) row: Option<i64>,
     heard_ms: u64,
     saved_ms: u64,
-    playing_since: Option<Instant>,
+    pub(super) playing_since: Option<Instant>,
     last_report: Instant,
 }
 
@@ -181,6 +181,12 @@ impl CacheStore {
     /// Every play since then, newest first.
     pub fn plays_since(&self, unix_secs: i64) -> Vec<Play> {
         self.plays("WHERE played_at >= ?1 ORDER BY played_at DESC, id DESC", unix_secs)
+    }
+
+    pub fn has_plays_before(&self, unix_secs: i64) -> bool {
+        let Ok(conn) = self.conn.lock() else { return false };
+        let sql = "SELECT EXISTS (SELECT 1 FROM listening_history WHERE played_at < ?1)";
+        conn.query_row(sql, params![unix_secs], |row| row.get(0)).unwrap_or(false)
     }
 
     fn plays(&self, which: &str, value: i64) -> Vec<Play> {

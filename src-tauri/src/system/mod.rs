@@ -3,22 +3,29 @@
 //! - Native system tray menu with transport controls
 //! - Windows battery/AC power detection via kernel32 GetSystemPowerStatus
 //! - OS Media Controls (Windows SMTC / macOS Now Playing / Linux MPRIS) via souvlaki
+//! - Playback buttons below the window preview on the Windows taskbar
 //! - Frameless always-on-top Mini Player window
 //! - Customizable global shortcuts
 
+pub mod cli;
+pub mod game;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod shortcuts;
 pub mod sleep_timer;
+#[cfg(target_os = "windows")]
+mod taskbar;
 
 use serde::Serialize;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use cli::VolumeChange;
 
 pub const SETTING_ECO_TRAY: &str = "eco_tray_enabled";
 pub const POWER_CHANGED_EVENT: &str = "spox://power-changed";
@@ -96,7 +103,7 @@ impl SystemManager {
         window: &WebviewWindow,
     ) {
         #[cfg(target_os = "windows")]
-        set_windows_smtc_app_name("Spox");
+        taskbar::attach(&app, window);
 
         #[cfg(target_os = "windows")]
         let hwnd = window
@@ -161,6 +168,9 @@ impl SystemManager {
         duration_ms: Option<u64>,
         is_playing: bool,
     ) {
+        #[cfg(target_os = "windows")]
+        taskbar::show_playback(title.is_some(), is_playing);
+
         let Ok(mut guard) = self.media_controls.lock() else {
             return;
         };
@@ -334,31 +344,35 @@ pub fn spawn_power_watcher(app: AppHandle) {
     });
 }
 
-pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "tray_show", "Spox'u Aç", true, None::<&str>)?;
-    let mini_item = MenuItem::with_id(app, "tray_mini", "Mini Oynatıcı", true, None::<&str>)?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let play_pause_item =
-        MenuItem::with_id(app, "tray_play_pause", "Oynat / Duraklat", true, None::<&str>)?;
-    let next_item = MenuItem::with_id(app, "tray_next", "Sonraki Parça", true, None::<&str>)?;
-    let prev_item = MenuItem::with_id(app, "tray_prev", "Önceki Parça", true, None::<&str>)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "tray_quit", "Çıkış", true, None::<&str>)?;
-
-    let menu = Menu::with_items(
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id: &str, text: &'static str| {
+        MenuItem::with_id(app, id, crate::i18n::tr(text), true, None::<&str>)
+    };
+    Menu::with_items(
         app,
         &[
-            &show_item,
-            &mini_item,
-            &sep1,
-            &play_pause_item,
-            &next_item,
-            &prev_item,
-            &sep2,
-            &quit_item,
+            &item("tray_show", "Spox'u Aç")?,
+            &item("tray_mini", "Mini Oynatıcı")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("tray_play_pause", "Oynat / Duraklat")?,
+            &item("tray_next", "Sonraki Parça")?,
+            &item("tray_prev", "Önceki Parça")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("tray_quit", "Çıkış")?,
         ],
-    )?;
+    )
+}
 
+/// After another language was chosen.
+pub fn translate_tray(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(tray) = app.tray_by_id("spox-tray") {
+        tray.set_menu(Some(tray_menu(app)?))?;
+    }
+    Ok(())
+}
+
+pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = tray_menu(app)?;
     let mut builder = TrayIconBuilder::with_id("spox-tray")
         .menu(&menu)
         .tooltip("Spox")
@@ -490,6 +504,76 @@ pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
     }
 }
 
+/// What the volume goes back to after muting without a page.
+static VOLUME_BEFORE_MUTE: AtomicU8 = AtomicU8::new(50);
+
+/// Sets the volume. The page knows how for every engine. Without a page the engines in Rust are left.
+pub async fn change_volume(app: &AppHandle, change: VolumeChange) {
+    if app.get_webview_window("main").is_some() {
+        let action = match change {
+            VolumeChange::To(volume) => format!("volume:{volume}"),
+            VolumeChange::By(by) => format!("volume_by:{by}"),
+        };
+        let _ = app.emit(MEDIA_KEY_EVENT, MediaKeyPayload { action });
+        return;
+    }
+    let state = app.state::<crate::commands::AppState>();
+    let result = if state.soloist.is_active() {
+        state.soloist.set_volume(change.from(state.soloist.volume())).await
+    } else {
+        let now = state.audio.status().await.volume_percent;
+        state.audio.set_volume(change.from(now)).await.map_err(|e| e.to_string())
+    };
+    if let Err(e) = result {
+        log::warn!("volume from a shortcut: {e}");
+    }
+}
+
+async fn volume_after_mute(state: &crate::commands::AppState) -> VolumeChange {
+    let now = if state.soloist.is_active() {
+        state.soloist.volume()
+    } else {
+        state.audio.status().await.volume_percent
+    };
+    if now == 0 {
+        return VolumeChange::To(VOLUME_BEFORE_MUTE.load(Ordering::Relaxed));
+    }
+    VOLUME_BEFORE_MUTE.store(now, Ordering::Relaxed);
+    VolumeChange::To(0)
+}
+
+/// Changes the volume or likes the song. The page knows how for every engine. Without a page only
+/// the engines in Rust are left.
+pub async fn change_from_anywhere(app: &AppHandle, action: &str) {
+    if app.get_webview_window("main").is_some() {
+        let _ = app.emit(MEDIA_KEY_EVENT, MediaKeyPayload { action: action.to_string() });
+        return;
+    }
+    let state = app.state::<crate::commands::AppState>();
+    match action {
+        "volume_up" => change_volume(app, VolumeChange::By(5)).await,
+        "volume_down" => change_volume(app, VolumeChange::By(-5)).await,
+        "mute" => {
+            let change = volume_after_mute(&state).await;
+            change_volume(app, change).await;
+        }
+        _ => {
+            let status = state.audio.status().await;
+            let Some(id) = status
+                .current_track_uri
+                .as_deref()
+                .and_then(|uri| uri.strip_prefix("spotify:track:"))
+                .map(str::to_owned)
+            else {
+                return;
+            };
+            if let Err(e) = crate::commands::set_tracks_liked(state, vec![id], true).await {
+                log::warn!("like from a shortcut: {e}");
+            }
+        }
+    }
+}
+
 async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
     let state = app.state::<crate::commands::AppState>();
     match action {
@@ -564,7 +648,10 @@ pub fn open_or_focus_main_window(app: &AppHandle) -> tauri::Result<()> {
 
     #[cfg(target_os = "windows")]
     {
-        builder = builder.additional_browser_args(WEBVIEW2_LEAN_ARGS);
+        // Without its own handler for dropped files the page can use drag and drop.
+        builder = builder
+            .additional_browser_args(WEBVIEW2_LEAN_ARGS)
+            .disable_drag_drop_handler();
     }
 
     // Same window as in `tauri.macos.conf.json`.
@@ -647,13 +734,13 @@ pub fn get_resource_usage() -> ResourceUsage {
     let ui_mb = (ui_bytes as f64) / (1024.0 * 1024.0);
     let total_mb = core_mb + ui_mb;
     let power_label = if on_battery {
-        "Pil Modu • Çok Düşük Güç".to_string()
+        crate::i18n::tr("Pil Modu • Çok Düşük Güç").to_string()
     } else if total_mb < 180.0 {
-        "Çok Düşük Tüketim".to_string()
+        crate::i18n::tr("Çok Düşük Tüketim").to_string()
     } else if total_mb < 280.0 {
-        "Düşük Tüketim".to_string()
+        crate::i18n::tr("Düşük Tüketim").to_string()
     } else {
-        "Orta Tüketim (Uzun Liste)".to_string()
+        crate::i18n::tr("Orta Tüketim (Uzun Liste)").to_string()
     };
 
     ResourceUsage {
@@ -1105,13 +1192,15 @@ pub fn set_autostart_enabled(_enabled: bool) -> Result<bool, String> {
     Ok(false)
 }
 
+/// Has to be the id the installer writes into the shortcuts. Only then does Windows put the window
+/// on the pinned taskbar icon and find the name "Spox" for its media controls.
 #[cfg(target_os = "windows")]
-fn set_windows_smtc_app_name(name: &str) {
+pub fn set_windows_app_id(id: &str) {
     #[link(name = "shell32")]
     unsafe extern "system" {
         fn SetCurrentProcessExplicitAppUserModelID(AppID: *const u16) -> i32;
     }
-    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
@@ -1121,6 +1210,33 @@ fn set_windows_smtc_app_name(name: &str) {
 mod tests {
     use super::NowPlaying;
     use serde_json::json;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_knows_the_app_by_the_id_of_its_shortcuts() {
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn GetCurrentProcessExplicitAppUserModelID(app_id: *mut *mut u16) -> i32;
+        }
+        #[link(name = "ole32")]
+        unsafe extern "system" {
+            fn CoTaskMemFree(memory: *mut std::ffi::c_void);
+        }
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        // The installer takes it from there as well.
+        let id = config["identifier"].as_str().unwrap();
+        super::set_windows_app_id(id);
+        let mut raw: *mut u16 = std::ptr::null_mut();
+        let known = unsafe {
+            assert_eq!(GetCurrentProcessExplicitAppUserModelID(&mut raw), 0);
+            let len = (0..).take_while(|&at| *raw.add(at) != 0).count();
+            let known = String::from_utf16_lossy(std::slice::from_raw_parts(raw, len));
+            CoTaskMemFree(raw.cast());
+            known
+        };
+        assert_eq!(known, id);
+    }
 
     #[test]
     fn reads_the_song_of_the_local_engine() {

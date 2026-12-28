@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import {
     cachedCoverUrl,
     setAlbumSaved,
@@ -23,13 +24,13 @@
   let { target, onDone }: Props = $props();
 
   const KIND_LABEL: Record<LinkTarget["kind"], string> = {
-    track: "Şarkı",
-    album: "Albüm",
-    artist: "Sanatçı",
-    playlist: "Çalma Listesi",
-    user: "Profil",
+    track: t("Şarkı"),
+    album: t("Albüm"),
+    artist: t("Sanatçı"),
+    playlist: t("Çalma Listesi"),
+    user: t("Profil"),
     show: "Podcast",
-    episode: "Podcast Bölümü",
+    episode: t("Podcast Bölümü"),
   };
 
   let busy = $state(false);
@@ -45,11 +46,11 @@
   );
   const saveLabel = $derived.by(() => {
     if (target.kind === "artist" || target.kind === "user") {
-      return isSelf ? null : inLibrary ? "Takip Ediliyor" : "Takip Et";
+      return isSelf ? null : inLibrary ? t("Takip Ediliyor") : t("Takip Et");
     }
-    if (target.kind === "track") return inLibrary ? "Beğenildi" : "Beğen";
+    if (target.kind === "track") return inLibrary ? t("Beğenildi") : t("Beğen");
     if (target.kind === "playlist" || target.kind === "album") {
-      return inLibrary ? "Kitaplığında" : "Kitaplığa Ekle";
+      return inLibrary ? t("Kitaplığında") : t("Kitaplığa Ekle");
     }
     return null;
   });
@@ -66,7 +67,7 @@
     else if (target.kind === "user") tabsStore.openUserProfileTab(target);
     else if (target.show) {
       appState.showToOpen = target.show;
-      tabsStore.openTab({ id: "podcasts", title: "Podcastler", kind: "podcasts" });
+      tabsStore.openTab({ id: "podcasts", title: t("Podcastler"), kind: "podcasts" });
     } else if (target.track?.albumUri) {
       tabsStore.openAlbumTab({ uri: target.track.albumUri, name: target.track.albumName });
     } else return;
@@ -99,11 +100,11 @@
       saved = true;
       spotifyStore.showToast(
         target.kind === "artist" || target.kind === "user"
-          ? `${target.name} takip ediliyor`
-          : `"${target.name}" kitaplığına eklendi`
+          ? t("{0} takip ediliyor", target.name)
+          : t("\"{0}\" kitaplığına eklendi", target.name)
       );
     } catch (err) {
-      spotifyStore.showToast(`Eklenemedi: ${errorMessage(err)}`);
+      spotifyStore.showToast(t("Eklenemedi: {0}", errorMessage(err)));
     } finally {
       busy = false;
     }
@@ -141,7 +142,7 @@
           class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3 text-xs font-medium text-[#111214] transition-opacity hover:opacity-90"
         >
           <Icon name="play" size={12} />
-          <span>Oynat</span>
+          <span>{t("Oynat")}</span>
         </button>
       {/if}
       {#if target.kind !== "episode"}
@@ -150,7 +151,7 @@
           onclick={open}
           class="inline-flex h-8 items-center rounded-xl bg-white/[0.08] px-3 text-xs font-medium text-[#eceef2] transition-colors hover:bg-white/[0.1]"
         >
-          {target.kind === "track" ? "Albümü Aç" : "Aç"}
+          {target.kind === "track" ? t("Albümü Aç") : t("Aç")}
         </button>
       {/if}
       {#if saveLabel}
@@ -167,7 +168,7 @@
         </button>
       {/if}
       {#if target.kind === "track" && target.track}
-        <AddToPlaylistMenu track={target.track} />
+        <AddToPlaylistMenu tracks={[target.track]} />
       {/if}
     </div>
   </div>

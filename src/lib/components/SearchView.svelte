@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n";
   import { onDestroy, untrack } from "svelte";
   import { cachedCoverUrl } from "../ipc/commands";
   import { isSearchForPerson } from "../peopleMatch";
@@ -48,12 +49,12 @@
   }
 
   const filters: { id: SearchFilter; label: string }[] = [
-    { id: "all", label: "Tümü" },
-    { id: "tracks", label: "Şarkılar" },
-    { id: "playlists", label: "Çalma Listeleri" },
-    { id: "artists", label: "Sanatçılar" },
-    { id: "albums", label: "Albümler" },
-    { id: "profiles", label: "Profiller" },
+    { id: "all", label: t("Tümü") },
+    { id: "tracks", label: t("Şarkılar") },
+    { id: "playlists", label: t("Çalma Listeleri") },
+    { id: "artists", label: t("Sanatçılar") },
+    { id: "albums", label: t("Albümler") },
+    { id: "profiles", label: t("Profiller") },
   ];
 
   function loadHistory(): string[] {
@@ -119,7 +120,7 @@
   /** Accounts have a readable name of their own or a long random one, which says nothing. */
   function personHandle(uri: string): string {
     const id = uri.split(":").pop() ?? "";
-    return id.length > 0 && id.length <= 22 ? id : "Profil";
+    return id.length > 0 && id.length <= 22 ? id : t("Profil");
   }
 
   const people = $derived(spotifyStore.people);
@@ -145,14 +146,14 @@
 {#snippet peopleSection()}
   <div>
     <div class="mb-2.5 flex items-center justify-between">
-      <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Profiller</h2>
+      <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Profiller")}</h2>
       {#if filter === "all" && people.length > PREVIEW_COUNT}
         <button
           type="button"
           onclick={() => (filter = "profiles")}
           class="text-[11px] text-[#7d828e] transition-colors hover:text-[#eceef2]"
         >
-          Tümünü gör ({people.length})
+          {t("Tümünü gör ({0})", people.length)}
         </button>
       {/if}
     </div>
@@ -190,7 +191,7 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-4 shrink-0">
-    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">Ara</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Ara")}</h1>
     <form onsubmit={handleSubmit} class="mt-3 flex gap-2">
       <div
         class="flex flex-1 items-center gap-2.5 rounded-xl bg-[#131418] px-3.5 py-2 ring-1 ring-white/[0.07] focus-within:ring-white/[0.18]"
@@ -201,7 +202,7 @@
           bind:this={inputEl}
           bind:value={query}
           oninput={handleInput}
-          placeholder={filter === "profiles" ? "Kişi adı, kullanıcı adı veya profil bağlantısı..." : "Şarkı, sanatçı, liste, kişi veya Spotify bağlantısı..."}
+          placeholder={filter === "profiles" ? t("Kişi adı, kullanıcı adı veya profil bağlantısı...") : t("Şarkı, sanatçı, liste, kişi veya Spotify bağlantısı...")}
           class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#656a75] outline-none"
         />
         {#if query}
@@ -213,7 +214,7 @@
               inputEl?.focus();
             }}
             class="flex h-5 w-5 items-center justify-center rounded-md text-[#787d89] hover:bg-white/[0.08] hover:text-white"
-            aria-label="Temizle"
+            aria-label={t("Temizle")}
           >
             <Icon name="close" size={12} />
           </button>
@@ -224,13 +225,13 @@
         disabled={spotifyStore.searching}
         class="rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white disabled:opacity-50"
       >
-        {spotifyStore.searching ? "Aranıyor..." : "Ara"}
+        {spotifyStore.searching ? t("Aranıyor...") : t("Ara")}
       </button>
     </form>
 
     {#if spotifyStore.errorMessage}
       <div class="mt-3 rounded-xl bg-red-500/10 px-3.5 py-2 text-xs text-red-300 ring-1 ring-red-500/20">
-        {isLink ? "" : "Arama sırasında bir hata oluştu: "}{spotifyStore.errorMessage}
+        {isLink ? "" : t("Arama sırasında bir hata oluştu: ")}{spotifyStore.errorMessage}
       </div>
     {/if}
 
@@ -263,22 +264,22 @@
   {:else if !query.trim() && filter === "profiles"}
     <div class="flex flex-col items-center px-6 py-12 text-center">
       <Icon name="users" size={26} class="text-[#7d828e]" />
-      <p class="mt-3 text-[13px] font-medium text-[#eceef2]">Arkadaşlarını bul</p>
+      <p class="mt-3 text-[13px] font-medium text-[#eceef2]">{t("Arkadaşlarını bul")}</p>
       <p class="mt-1 max-w-sm text-xs text-[#7d828e]">
-        Profil adını yaz. Bulamazsan kullanıcı adını tam olarak gir ya da profil bağlantısını yapıştır.
+        {t("Profil adını yaz. Bulamazsan kullanıcı adını tam olarak gir ya da profil bağlantısını yapıştır.")}
       </p>
     </div>
   {:else if !query.trim() && !hasResults}
     <div class="spox-page-scroll min-h-0 flex-1 overflow-y-auto">
       {#if history.length > 0}
         <div class="mb-2 flex items-center justify-between">
-          <span class="text-xs font-medium text-[#7d828e]">Son Aramalar</span>
+          <span class="text-xs font-medium text-[#7d828e]">{t("Son Aramalar")}</span>
           <button
             type="button"
             onclick={clearHistory}
             class="text-[11px] text-[#6d727e] hover:text-[#eceef2]"
           >
-            Temizle
+            {t("Temizle")}
           </button>
         </div>
         <div class="flex flex-wrap gap-1.5">
@@ -297,33 +298,33 @@
         </div>
       {:else}
         <div class="px-6 py-10 text-center text-xs text-[#727783]">
-          Aramak için yazmaya başla veya bir Spotify bağlantısı yapıştır.
+          {t("Aramak için yazmaya başla veya bir Spotify bağlantısı yapıştır.")}
         </div>
       {/if}
     </div>
   {:else if filter !== "profiles" && !hasResults && (spotifyStore.searching || (filter === "all" && spotifyStore.searchingPeople))}
     <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
-      Aranıyor...
+      {t("Aranıyor...")}
     </div>
   {:else if filter !== "profiles" && !hasResults}
     <div class="px-6 py-10 text-center text-xs text-[#727783]">
-      “{query.trim()}” için sonuç bulunamadı.
+      {t("“{0}” için sonuç bulunamadı.", query.trim())}
     </div>
   {:else if filter === "tracks"}
-    <TrackList tracks={results.tracks} emptyText="Parça bulunamadı." />
+    <TrackList tracks={results.tracks} emptyText={t("Parça bulunamadı.")} />
   {:else}
     <div class="spox-page-scroll min-h-0 flex-1 space-y-6 overflow-y-auto">
       {#if filter === "artists" && results.artists.length === 0}
         <div class="px-5 py-10 text-center text-xs text-[#787d89]">
-          Bu arama için eşleşen sanatçı bulunamadı.
+          {t("Bu arama için eşleşen sanatçı bulunamadı.")}
         </div>
       {:else if filter === "albums" && results.albums.length === 0}
         <div class="px-5 py-10 text-center text-xs text-[#787d89]">
-          Bu arama için eşleşen albüm bulunamadı.
+          {t("Bu arama için eşleşen albüm bulunamadı.")}
         </div>
       {:else if filter === "playlists" && results.playlists.length === 0}
         <div class="px-5 py-10 text-center text-xs text-[#787d89]">
-          Bu arama için eşleşen çalma listesi bulunamadı.
+          {t("Bu arama için eşleşen çalma listesi bulunamadı.")}
         </div>
       {/if}
 
@@ -334,21 +335,21 @@
       {#if filter === "all" && results.tracks.length > 0}
         <div>
           <div class="mb-2 flex items-center justify-between">
-            <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">Şarkılar</h2>
+            <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Şarkılar")}</h2>
             {#if results.tracks.length > TRACK_PREVIEW_COUNT}
               <button
                 type="button"
                 onclick={() => (filter = "tracks")}
                 class="text-[11px] text-[#7d828e] transition-colors hover:text-[#eceef2]"
               >
-                Tümünü gör ({results.tracks.length})
+                {t("Tümünü gör ({0})", results.tracks.length)}
               </button>
             {/if}
           </div>
           <div class="flex h-[312px] flex-col">
             <TrackList
               tracks={results.tracks.slice(0, TRACK_PREVIEW_COUNT)}
-              emptyText="Parça bulunamadı."
+              emptyText={t("Parça bulunamadı.")}
             />
           </div>
         </div>
@@ -356,7 +357,7 @@
 
       {#if show("playlists") && results.playlists.length > 0}
         <div>
-          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">Çalma Listeleri</h2>
+          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Çalma Listeleri")}</h2>
           <div class="-mx-2.5 grid gap-1 sm:grid-cols-3">
             {#each preview(results.playlists) as pl (pl.id)}
               <button
@@ -377,14 +378,14 @@
 
       {#if show("artists") && results.artists.length > 0}
         <div>
-          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">Sanatçılar</h2>
+          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Sanatçılar")}</h2>
           <div class="-mx-2.5 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
             {#each preview(results.artists) as artist (artist.id)}
               <button
                 type="button"
                 onclick={() => tabsStore.openArtistTab(artist)}
                 class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
-                title="Sanatçı sayfasını aç"
+                title={t("Sanatçı sayfasını aç")}
               >
                 {#if artist.imageUrl}
                   <img
@@ -401,7 +402,7 @@
                 {/if}
                 <div class="min-w-0">
                   <div class="truncate text-xs font-medium text-[#eceef2]">{artist.name}</div>
-                  <div class="text-[11px] text-[#7d828e]">Sanatçı</div>
+                  <div class="text-[11px] text-[#7d828e]">{t("Sanatçı")}</div>
                 </div>
               </button>
             {/each}
@@ -411,14 +412,14 @@
 
       {#if show("albums") && results.albums.length > 0}
         <div>
-          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">Albümler</h2>
+          <h2 class="mb-2.5 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Albümler")}</h2>
           <div class="-mx-2.5 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
             {#each preview(results.albums) as album (album.id)}
               <button
                 type="button"
                 onclick={() => tabsStore.openAlbumTab(album)}
                 class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
-                title="Albüm sayfasını aç"
+                title={t("Albüm sayfasını aç")}
               >
                 <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="h-10 w-10" />
                 <div class="min-w-0">
@@ -446,8 +447,7 @@
           </div>
         {:else}
           <div class="px-5 py-10 text-center text-xs text-[#787d89]">
-            “{query.trim()}” adında bir profil bulunamadı. Kullanıcı adını tam olarak yazmayı ya da
-            profil bağlantısını yapıştırmayı dene.
+            {t("“{0}” adında bir profil bulunamadı. Kullanıcı adını tam olarak yazmayı ya da profil bağlantısını yapıştırmayı dene.", query.trim())}
           </div>
         {/if}
       {:else if show("profiles") && people.length > 0 && !peopleFirst}

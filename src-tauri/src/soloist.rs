@@ -4,6 +4,8 @@
 //! So Spox gets it from Spotify when the user asks for it, or unpacks what the user downloaded,
 //! and hands the key over. Spox never keeps the key.
 
+pub mod settings;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -21,6 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::cache::history::PlayedBy;
 use crate::commands::AppState;
 use crate::spotify::TrackItem;
+use settings::SoloistSettings;
 
 /// The name in Spotify's device list.
 const DEVICE_NAME: &str = "Spox Soloist";
@@ -68,6 +71,7 @@ struct Session {
     logged_in: bool,
     active: bool,
     playing: bool,
+    volume: u8,
     device_id: Option<String>,
     error: Option<String>,
 }
@@ -100,7 +104,7 @@ impl Soloist {
         self.dir.join(EXE_NAME)
     }
 
-    fn data_dir(&self) -> PathBuf {
+    pub fn data_dir(&self) -> PathBuf {
         self.dir.join("data")
     }
 
@@ -112,6 +116,15 @@ impl Soloist {
     pub fn is_active(&self) -> bool {
         let session = self.session();
         session.running && session.active
+    }
+
+    pub fn volume(&self) -> u8 {
+        self.session().volume
+    }
+
+    pub async fn set_volume(&self, percent: u8) -> Result<(), String> {
+        let fields = serde_json::Map::from_iter([("volume".to_string(), percent.into())]);
+        self.send("set_volume", fields).await
     }
 
     pub async fn status(&self) -> SoloistStatus {
@@ -235,12 +248,19 @@ impl Soloist {
         }
     }
 
-    pub async fn start(self: &Arc<Self>, app: &AppHandle, volume: u8) -> Result<(), String> {
+    pub async fn start(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        volume: u8,
+        settings: &SoloistSettings,
+        output: Option<&str>,
+    ) -> Result<(), String> {
         let mut process = self.process.lock().await;
         if process.as_ref().is_some_and(|p| !p.task.inner().is_finished()) {
             return Ok(());
         }
         *self.session() = Session::default();
+        settings.write_quality(&self.data_dir());
         let port_file = self.data_dir().join("ws.port");
         let _ = std::fs::remove_file(&port_file);
         let errors = self.dir.join("errors.log");
@@ -254,6 +274,7 @@ impl Soloist {
             .arg(self.dir.join("cache"))
             .args(["-z", CACHE_MB, "-w", "127.0.0.1:0"])
             .args(["-i", &volume.min(100).to_string()])
+            .args(settings.arguments(output))
             .stderr(error_output)
             .kill_on_drop(true)
             .spawn()
@@ -420,6 +441,9 @@ impl Session {
         if let Some(logged_in) = message["logged_in"].as_bool() {
             self.logged_in = logged_in;
         }
+        if let Some(volume) = message["volume"].as_u64() {
+            self.volume = volume.min(100) as u8;
+        }
         if message["type"] == "playback_state" {
             self.playing = matches!(message["status"].as_str(), Some("playing" | "buffering"));
         }
@@ -453,6 +477,7 @@ fn song_of(item: &Value) -> Option<TrackItem> {
         explicit: ratings.is_some_and(|r| r.iter().any(|r| r == "explicit")),
         added_by: None,
         added_by_id: None,
+        added_at: None,
     })
 }
 
