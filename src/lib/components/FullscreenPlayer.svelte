@@ -9,7 +9,9 @@
   import { keyCaps, keysOf, shortcutFor, withKeys } from "../shortcuts";
   import FullscreenBackdrop from "./FullscreenBackdrop.svelte";
   import Icon from "./Icon.svelte";
+  import SongWaves from "./SongWaves.svelte";
   import SungLine from "./SungLine.svelte";
+  import { lyricShift } from "../lyricShift.svelte";
   import { followLines } from "../sungLine.svelte";
 
   interface Props {
@@ -55,7 +57,9 @@
     }
   }
 
-  const sung = followLines(() => ({ lines: lyrics?.synced, progressMs, playing: playing && !isSeeking }));
+  const shiftMs = $derived(lyricShift(track?.uri));
+  const sungMs = $derived(progressMs + shiftMs);
+  const sung = followLines(() => ({ lines: lyrics?.synced, progressMs: sungMs, playing: playing && !isSeeking }));
   const activeLineIndex = $derived(sung.index);
 
   // Immediately release lyric DOM & references when F11 closes so closed overlay holds 0 RAM.
@@ -236,6 +240,9 @@
       coverUrl={track?.albumImageUrl ?? null}
       moving={playing}
     />
+    {#if track && lyricsEnabled && lyricsMissing && appState.showsSongWaves}
+      <div class="spox-view-enter pointer-events-none absolute inset-0"><SongWaves onDark /></div>
+    {/if}
 
     <!-- Top bar (draggable window region so user can move Spox freely in F11 mode) -->
     <div
@@ -363,7 +370,7 @@
           <button
             bind:this={lineEls[i]}
             type="button"
-            onclick={() => void spotifyStore.seekTo(line.timeMs)}
+            onclick={() => void spotifyStore.seekTo(Math.max(0, line.timeMs - shiftMs))}
             class="spox-cv-lyric spox-f11-line block w-full cursor-pointer {centered
               ? 'text-center'
               : 'text-left'} {distance === 0
@@ -377,7 +384,7 @@
             <SungLine
               {line}
               active={distance === 0}
-              {progressMs}
+              progressMs={sungMs}
               {playing}
               nextMs={synced[i + 1]?.timeMs}
               pause="♪"
@@ -428,7 +435,7 @@
             {:else}
               <div
                 style="width: clamp(180px, min(56vh, 33vw), 640px);"
-                class="flex aspect-square max-w-full shrink-0 items-center justify-center rounded-3xl bg-white/[0.05] text-[#6d727e]"
+                class="flex aspect-square max-w-full shrink-0 items-center justify-center rounded-3xl bg-[#1c1e24] text-[#6d727e]"
               >
                 <Icon name="music" size={56} />
               </div>
@@ -447,7 +454,9 @@
               {track ? track.artists.join(", ") : t("Bir parça seçin")}
             </p>
             {#if track && lyricsEnabled && lyricsMissing}
-              <p class="mt-4 text-sm text-white/56">{t("Bu parçanın sözleri bulunamadı.")}</p>
+              <p class="mt-4 text-sm text-white/56">
+                {lyrics?.instrumental ? t("Enstrümantal parça") : t("Bu parçanın sözleri bulunamadı.")}
+              </p>
             {/if}
           </div>
         </div>

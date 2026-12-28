@@ -27,6 +27,7 @@
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
+  import PlayingBars from "./PlayingBars.svelte";
 
   interface Props {
     compact: boolean;
@@ -513,6 +514,9 @@
     {@render folderCover(row.folder, row.playlists, compact)}
     {#if !compact}
       <span class="min-w-0 flex-1 truncate font-semibold text-[#d5d8e0]">{row.folder.name}</span>
+      {#if !row.folder.open && row.playlists.some((playlist) => spotifyStore.isFrom(playlist.uri))}
+        <PlayingBars class="text-[#2ec26b]" />
+      {/if}
       <span class="shrink-0 text-[10.5px] text-[#656a75]">{row.playlists.length}</span>
       <span class="shrink-0 text-[#656a75] transition-transform duration-200 {row.folder.open ? 'rotate-90' : ''}">
         <Icon name="chevron-right" size={11} />
@@ -528,7 +532,11 @@
       iconSize={compact ? 16 : 11}
     />
     {#if !compact}
-      <span class="min-w-0 flex-1 truncate">{row.playlist.name}</span>
+      {@const playing = spotifyStore.isFrom(row.playlist.uri)}
+      <span class="min-w-0 flex-1 truncate {playing ? 'font-medium text-[#2ec26b]' : ''}">{row.playlist.name}</span>
+      {#if playing}
+        <PlayingBars class="text-[#2ec26b]" />
+      {/if}
       {#if appState.isPlaylistPinned(row.id)}
         <span class="shrink-0 text-[#878c98]" title={t("Sabitlenmiş liste")}><Icon name="pin" size={11} /></span>
       {/if}
@@ -673,6 +681,13 @@
             }`}"
       >
         {@render rowContent(row)}
+        {#if compact && row.kind === "playlist" && spotifyStore.isFrom(row.playlist.uri)}
+          <span
+            class="absolute -right-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-md bg-[#1e2026] text-[#2ec26b] ring-1 ring-white/[0.12]"
+          >
+            <PlayingBars class="scale-75" />
+          </span>
+        {/if}
         {#if compact && row.kind === "folder"}
           <!-- Tells a folder with a picture of its own from a playlist. -->
           <span

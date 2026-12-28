@@ -149,6 +149,24 @@ body {
   --wall-top: black;
 }
 
+/* The colour of a list's own cover. */
+.spox-list-tint {
+  position: absolute;
+  inset: calc(-1 * var(--page-y, 0px)) calc(-1 * var(--page-x, 0px)) -72px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(var(--tint), 0.42), rgba(var(--tint), 0.2) 55%, rgba(var(--tint), 0));
+}
+
+/* Behind the words that say that a song has no lyrics. */
+.spox-song-waves {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 18%, black 82%, transparent);
+}
+
 .spox-cover-wall-rows {
   position: absolute;
   top: -96px;
@@ -220,6 +238,15 @@ body {
   .spox-live-bars i {
     animation: none;
   }
+}
+
+/* The song or the list that plays. */
+.spox-live-bars.is-song i {
+  background: currentColor;
+}
+
+.spox-live-bars.is-still i {
+  animation: none;
 }
 
 /* Native GPU-accelerated layered diagonal theme sweep (Dark <-> Light) */

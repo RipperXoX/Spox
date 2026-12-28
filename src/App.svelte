@@ -32,7 +32,9 @@
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import FullscreenPlayer from "./lib/components/FullscreenPlayer.svelte";
   import GlassLight from "./lib/components/GlassLight.svelte";
+  import PlaylistBackdrop from "./lib/components/PlaylistBackdrop.svelte";
   import PlaylistCover from "./lib/components/PlaylistCover.svelte";
+  import PlayTimesItem from "./lib/components/PlayTimesItem.svelte";
   import SidebarPlaylists from "./lib/components/SidebarPlaylists.svelte";
   import { toCoverImage } from "./lib/coverImage";
   import { errorMessage } from "./lib/errorMessage";
@@ -151,7 +153,15 @@
 
   const mainAmbientStyle = $derived.by(() => {
     // The glass theme has the light behind its panels.
-    if (appState.calm || appState.isGlass || !appState.ambientTintEnabled || !appState.coverTint) {
+    // A list shows its own colour.
+    if (
+      appState.calm ||
+      appState.isGlass ||
+      !appState.ambientTintEnabled ||
+      !appState.coverTint ||
+      activeKind === "playlist" ||
+      activeKind === "liked"
+    ) {
       return "";
     }
     const { r, g, b } = appState.coverTint;
@@ -592,7 +602,7 @@
     const look = async () => {
       await notificationsStore.load();
       if (stopped) return;
-      timer = setTimeout(look, notificationsStore.error ? 2 * 60_000 : 31 * 60_000);
+      timer = setTimeout(look, notificationsStore.error ? 2 * 60_000 : 10 * 60_000);
     };
     timer = setTimeout(look, 3000);
     return () => {
@@ -1374,8 +1384,9 @@
           {#key tabsStore.activeTabId}
           <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
         {#if tabsStore.activeTab?.kind === "liked"}
-          <div class="mb-5 flex items-center justify-between">
-            <div>
+          <div class="relative mb-5 flex min-h-24 shrink-0 items-end justify-between">
+            <PlaylistBackdrop tracks={spotifyStore.likedTracks} />
+            <div class="relative">
               <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Beğenilen Şarkılar")}</h1>
               <p class="mt-0.5 text-xs text-[#7d828e]">
                 {spotifyStore.likedTotal > spotifyStore.likedTracks.length
@@ -1386,7 +1397,7 @@
             <button
               type="button"
               onclick={() => spotifyStore.loadLikedTracks(true)}
-              class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+              class="relative inline-flex items-center gap-1.5 rounded-xl bg-[#202228] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
             >
               <Icon name="refresh" size={13} />
               <span>{t("Yenile")}</span>
@@ -1432,13 +1443,15 @@
                     )
                   ).slice(0, 4)
                 : []}
-          <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
-            <div class="group relative h-32 w-32 shrink-0">
+          {@const plPlaying = spotifyStore.isFrom(tabsStore.activeTab.playlistUri) && Boolean(spotifyStore.playback?.isPlaying)}
+          <div class="relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
+            <PlaylistBackdrop coverUrl={plCoverUrl ?? plMosaicUrls[0]} tracks={plTracks} />
+            <div class="group relative h-32 w-32 shrink-0 max-lg:h-20 max-lg:w-20">
               <PlaylistCover
                 imageUrl={plCoverUrl}
                 mosaicUrls={plMosaicUrls}
                 alt={tabsStore.activeTab.title}
-                sizeClass="h-32 w-32 shadow-xl"
+                sizeClass="h-32 w-32 max-lg:h-20 max-lg:w-20 shadow-xl"
                 roundedClass="rounded-2xl"
                 iconSize={30}
               />
@@ -1458,8 +1471,8 @@
               {/if}
             </div>
 
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
+            <div class="relative min-w-0 flex-1">
+              <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-[#b7bcc6]">
                 <span>{t("Çalma Listesi")}</span>
                 {#if plSummary?.collaborative}
                   <span class="text-[#5eead4]">{t("• Ortak")}</span>
@@ -1486,16 +1499,16 @@
                 version={plTracks}
               />
 
-              <div class="mt-3 flex items-center gap-2">
+              <div class="mt-3 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onclick={() => void playContext(tabsStore.activeTab?.playlistUri, false)}
+                  onclick={() => void spotifyStore.playOrPauseContext(tabsStore.activeTab?.playlistUri)}
                   class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-semibold text-[#111214] transition-colors hover:bg-white active:scale-95"
-                  title={t("Oynat")}
-                  aria-label={t("Listeyi oynat")}
+                  title={plPlaying ? t("Duraklat") : t("Oynat")}
+                  aria-label={plPlaying ? t("Duraklat") : t("Listeyi oynat")}
                 >
-                  <Icon name="play" size={12} />
-                  <span>{t("Oynat")}</span>
+                  <Icon name={plPlaying ? "pause" : "play"} size={12} />
+                  <span>{plPlaying ? t("Duraklat") : t("Oynat")}</span>
                 </button>
 
                 <button
@@ -1808,7 +1821,7 @@
         {:else if tabsStore.activeTab?.kind === "library"}
           <LibraryView onCreatePlaylist={openCreatePlaylistModal} />
         {:else if tabsStore.activeTab?.kind === "lyrics"}
-          <LyricsView />
+          <LyricsView covered={fullscreenPlayerOpen} />
         {:else if tabsStore.activeTab?.kind === "search"}
           <SearchView />
         {:else if tabsStore.activeTab?.kind === "settings"}
@@ -2368,6 +2381,14 @@
           <Icon name="queue" size={13} />
           <span>{t("Sıraya Ekle")}</span>
         </button>
+
+        <PlayTimesItem
+          track={mTrack}
+          onDone={() => {
+            trackMenuOpen = false;
+            trackMenuShowPlaylists = false;
+          }}
+        />
 
         <button
           type="button"

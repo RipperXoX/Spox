@@ -19,6 +19,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
+  import PlayingBars from "./PlayingBars.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -211,6 +212,14 @@
     void loadLibraryExtras();
   });
 </script>
+
+{#snippet playlistName(playlist: { uri: string; name: string }, size: string)}
+  {@const playing = spotifyStore.isFrom(playlist.uri)}
+  <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-[#2ec26b]' : 'text-[#eceef2]'}">
+    {#if playing}<PlayingBars />{/if}
+    <span class="truncate">{playlist.name}</span>
+  </div>
+{/snippet}
 
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Header -->
@@ -421,6 +430,7 @@
       {:else}
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredPlaylists as pl (pl.id)}
+            {@const playing = spotifyStore.isFrom(pl.uri) && Boolean(spotifyStore.playback?.isPlaying)}
             <div
               role="button"
               tabindex="0"
@@ -446,16 +456,16 @@
                   type="button"
                   onclick={(e) => {
                     e.stopPropagation();
-                    void spotifyStore.playContext(pl.uri, false);
+                    void spotifyStore.playOrPauseContext(pl.uri);
                   }}
                   class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
-                  title={t("Listeyi çal")}
-                  aria-label={t("{0} listesini çal", pl.name)}
+                  title={playing ? t("Duraklat") : t("Listeyi çal")}
+                  aria-label={playing ? t("Duraklat") : t("{0} listesini çal", pl.name)}
                 >
-                  <Icon name="play" size={15} />
+                  <Icon name={playing ? "pause" : "play"} size={15} />
                 </button>
               </div>
-              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+              {@render playlistName(pl, "text-[12.5px]")}
               <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-[#7d828e]">
                 <span class="truncate">
                   {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.ownerName}
@@ -580,7 +590,7 @@
                   iconSize={22}
                 />
               </div>
-              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+              {@render playlistName(pl, "text-[12.5px]")}
               <div class="mt-0.5 truncate text-[11px] text-[#5eead4]">
                 {t("{0} parça", pl.complete ? pl.readyCount : `${pl.readyCount} / ${pl.total}`)}
               </div>

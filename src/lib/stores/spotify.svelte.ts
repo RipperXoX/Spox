@@ -2002,6 +2002,20 @@ class SpotifyStore {
     return true;
   }
 
+  /// Whether the song on screen was started from this list.
+  isFrom(contextUri: string | null | undefined): boolean {
+    if (!contextUri || !this.lastContextUri || !this.playback?.track) return false;
+    if (contextUri === this.lastContextUri) return true;
+    const id = playlistIdOf(contextUri);
+    return id !== null && id === playlistIdOf(this.lastContextUri);
+  }
+
+  /// The play button of a list: goes on with it, or stops it, when it is the one that plays.
+  async playOrPauseContext(contextUri: string | undefined) {
+    if (this.isFrom(contextUri)) await this.togglePlayPause();
+    else await this.playContext(contextUri, false);
+  }
+
   private raisePlayedPlaylist(contextUri: string | undefined) {
     const id = playlistIdOf(contextUri);
     if (id) appState.playlistPlayed(id, this.playlists);
@@ -2222,14 +2236,19 @@ class SpotifyStore {
     }
   }
 
+  private async applyRepeat(mode: RepeatMode) {
+    const player = this.controlledPlayer;
+    await (player?.setRepeat ? player.setRepeat(mode) : setRepeat(mode));
+    this.repeatMode = mode;
+  }
+
   async cycleRepeat() {
     const order: RepeatMode[] = ["off", "context", "track"];
     const next = order[(order.indexOf(this.repeatMode) + 1) % order.length];
     const prev = this.repeatMode;
     this.repeatMode = next;
     try {
-      const player = this.controlledPlayer;
-      await (player?.setRepeat ? player.setRepeat(next) : setRepeat(next));
+      await this.applyRepeat(next);
       const label =
         next === "track" ? t("Tek parça tekrarı") : next === "context" ? t("Liste tekrarı") : t("Tekrar kapalı");
       this.showToast(label);
@@ -2388,7 +2407,7 @@ class SpotifyStore {
 
   /// `first` puts them right after the song that plays.
   /// Resolves to whether they got in.
-  async enqueueTracks(tracks: TrackItem[], { first = false } = {}): Promise<boolean> {
+  async enqueueTracks(tracks: TrackItem[], { first = false, done = "" } = {}): Promise<boolean> {
     if (tracks.length === 0) return false;
     const what = tracks.length > 1 ? t("{0} şarkı", tracks.length) : tracks[0].name;
     try {
@@ -2400,12 +2419,33 @@ class SpotifyStore {
         await addToQueue(uris, first);
       }
       this.queueVersion += 1;
-      this.showToast(first ? t("Sıradaki: {0}", what) : t("Sıraya eklendi: {0}", what));
+      this.showToast(done || (first ? t("Sıradaki: {0}", what) : t("Sıraya eklendi: {0}", what)));
       return true;
     } catch (err) {
       this.showToast(t("Sıraya eklenemedi: {0}", errorMessage(err)));
       return false;
     }
+  }
+
+  /// The song that plays goes on until it was heard `times` times. Any other one waits in the queue
+  /// that often. The copies stand in the queue, where the user sees them and can take them out.
+  async playTimes(track: TrackItem, times: number) {
+    const playing = this.playback?.track?.uri === track.uri;
+    if (!playing) {
+      const done = t("{0} sıraya {1} kez eklendi", track.name, times);
+      return this.enqueueTracks(Array<TrackItem>(times).fill(track), { done });
+    }
+    // The queue would never get its turn.
+    if (this.repeatMode === "track") {
+      try {
+        await this.applyRepeat("off");
+      } catch (err) {
+        this.showToast(t("Sıraya eklenemedi: {0}", errorMessage(err)));
+        return false;
+      }
+    }
+    const done = t("{0} toplam {1} kez çalacak", track.name, times);
+    return this.enqueueTracks(Array<TrackItem>(times - 1).fill(track), { first: true, done });
   }
 
   /// Adds the songs in the order on screen, up to `QUEUE_LIST_MAX` of them.

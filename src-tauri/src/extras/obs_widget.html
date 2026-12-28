@@ -13,8 +13,11 @@
     --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
     --shadow: 0 3px 7px rgba(0, 0, 0, 0.36);
     --text-shadow: none;
+    --unsung: 0.4;
     --radius: 18px;
     --cover-radius: 12px;
+    --wide: 1;
+    --out: translateY(10px) scale(0.98);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -27,6 +30,8 @@
     color: var(--fg);
   }
   body { display: flex; align-items: flex-start; padding: 10px; }
+  body.at-middle { align-items: center; }
+  body.at-bottom { align-items: flex-end; }
   body.align-center { justify-content: center; }
   body.align-right { justify-content: flex-end; }
 
@@ -35,19 +40,19 @@
     display: flex;
     align-items: center;
     gap: 13px;
-    width: 360px;
+    width: calc(360px * var(--wide));
     flex-shrink: 0;
     padding: 11px 18px 11px 11px;
     border-radius: var(--radius);
     overflow: hidden;
     box-shadow: var(--shadow);
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: var(--out);
     transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .widget.visible { opacity: 1; transform: none; }
   .widget.visible.paused { opacity: 0.62; }
-  .widget.visible.away { opacity: 0; transform: translateY(8px) scale(0.97); }
+  .widget.visible.away { opacity: 0; transform: var(--out); }
   .bg {
     position: absolute;
     inset: 0;
@@ -58,10 +63,11 @@
   }
   .glow {
     position: absolute;
-    inset: -30px;
+    /* The blur fades at its rim, so the rim has to be well outside the card. */
+    inset: -90px;
     background-size: cover;
     background-position: center;
-    filter: blur(34px) saturate(1.4);
+    filter: blur(40px) saturate(1.4);
     opacity: 0.2;
   }
   .cover-wrap {
@@ -106,7 +112,9 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    text-shadow: var(--text-shadow);
+    /* As a filter, because the lines cut off a shadow of their own, and the shadow of one word
+       would lie on the next. */
+    filter: var(--text-shadow);
   }
   .line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* An empty line keeps its height, so the size Spox names for OBS holds for every song. */
@@ -127,8 +135,11 @@
   .fill { height: 100%; width: 0; border-radius: 99px; background: var(--accent); transition: width 320ms linear; }
   .time { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--sub); margin-left: auto; }
 
+  .label { font-size: 10.5px; line-height: 1.35; font-weight: 700; letter-spacing: 0.07em; color: var(--accent); white-space: nowrap; }
+  .compact .label { font-size: 9.5px; }
+
   /* Layouts */
-  .compact .widget { width: 310px; gap: 11px; padding: 8px 15px 8px 8px; }
+  .compact .widget { width: calc(310px * var(--wide)); gap: 11px; padding: 8px 15px 8px 8px; }
   .compact .cover-wrap { width: 50px; height: 50px; }
   .compact .eq { right: 3px; bottom: 3px; transform: scale(0.85); transform-origin: right bottom; }
   .compact .title { font-size: 14.5px; }
@@ -137,9 +148,9 @@
   .compact .meta { gap: 1px; }
   .compact .progress { margin-top: 4px; }
 
-  .vertical .widget { width: 220px; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 12px 14px; }
-  .vertical .cover-wrap { width: 196px; height: 196px; }
-  .vertical .meta { text-align: center; flex: none; }
+  .vertical .widget { width: calc(220px * var(--wide)); flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 12px 14px; }
+  .vertical .cover-wrap { width: 100%; height: auto; aspect-ratio: 1; }
+  .vertical .meta { flex: none; }
 
   .vinyl .cover-wrap {
     width: 84px;
@@ -164,11 +175,15 @@
 
   .sung { display: none; }
   /* Always as high as for a long line, because the box in OBS does not grow with the words. */
-  .lyrics .widget { width: 620px; height: 120px; padding: 0 22px; }
+  .lyrics .widget { width: calc(620px * var(--wide)); height: 120px; padding: 0 22px; }
   .lyrics .cover-wrap { width: 62px; height: 62px; }
   .lyrics.with-lines .meta > :not(.sung) { display: none; }
   .lyrics.with-lines .sung { display: block; }
-  /* The room around the words is for their shadow, which would be cut off otherwise. */
+  /* A song without lines shows its name and singer in the same way, so the card always looks the same. */
+  .lyrics .label, .lyrics .album, .lyrics .progress { display: none; }
+  .lyrics .title { font-size: 24px; line-height: 1.28; letter-spacing: -0.02em; }
+  .lyrics .artist { font-size: 15px; }
+  /* The room is for letters that reach out of their line. */
   .sung-now, .sung-next { padding: 10px; margin: -10px; overflow: hidden; }
   .sung-now { font-size: 24px; line-height: 1.28; font-weight: 700; letter-spacing: -0.02em; max-height: 82px; }
   .sung-next {
@@ -183,10 +198,13 @@
   }
   .sung-now.new, .sung-next.new { animation: rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(9px); } }
-  .sung-now span { transition: opacity 180ms linear; opacity: 0.4; }
+  .sung-now span { transition: opacity 180ms linear; opacity: var(--unsung); }
   .sung-now span.said { opacity: 1; }
-  .align-center.lyrics .sung { text-align: center; }
-  .align-right.lyrics .sung { text-align: right; }
+  .text-center .meta { text-align: center; }
+  .text-right .meta { text-align: right; }
+  .cover-right .widget { flex-direction: row-reverse; padding: 11px 11px 11px 18px; }
+  .cover-right.compact .widget { padding: 8px 8px 8px 15px; }
+  .cover-right.lyrics .widget { padding: 0 22px; }
 
   /* Themes */
   .theme-light {
@@ -202,18 +220,18 @@
     --edge: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
     --sub: rgba(255, 255, 255, 0.86);
     --line: rgba(255, 255, 255, 0.28);
-    --text-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+    --text-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
     --shadow: none;
   }
   .theme-glass .glow, .theme-light .glow, .theme-accent .glow, .theme-retro .glow { display: none; }
-  .theme-cover { --sub: rgba(255, 255, 255, 0.84); --line: rgba(255, 255, 255, 0.26); --text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+  .theme-cover { --sub: rgba(255, 255, 255, 0.84); --line: rgba(255, 255, 255, 0.26); --text-shadow: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45)); }
   .theme-cover .glow { opacity: 0.72; }
   .theme-neon {
     --bg: #08090d;
     --edge: inset 0 0 0 1.5px var(--accent), inset 0 0 18px -4px var(--accent);
     --shadow: 0 0 9px var(--accent);
   }
-  .theme-neon .title { text-shadow: 0 0 9px var(--accent); }
+  .theme-neon .title, .theme-neon .sung-now { filter: drop-shadow(0 0 5px var(--accent)); }
   .theme-neon .glow { display: none; }
   .theme-accent {
     --bg: var(--accent);
@@ -232,6 +250,7 @@
   }
   .theme-retro body { font-family: inherit; }
   .theme-retro .title { font-size: 16px; letter-spacing: 0; }
+  .theme-retro .lyrics .title { font-size: 21px; }
   .theme-retro .compact .title { font-size: 13.5px; }
   .theme-retro .artist { opacity: 0.8; }
   .theme-retro .cover { filter: contrast(1.1) saturate(0.7); }
@@ -240,13 +259,26 @@
     --sub: rgba(255, 255, 255, 0.9);
     --line: rgba(255, 255, 255, 0.28);
     --shadow: none;
-    --text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 2px 10px rgba(0, 0, 0, 0.8);
+    --text-shadow: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.85)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+    --unsung: 0.65;
   }
   .theme-none .bg { display: none; }
   .theme-none .widget { overflow: visible; }
 
+  .font-modern, .font-modern body { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; }
+  .font-serif, .font-serif body { font-family: Georgia, "Times New Roman", serif; }
+  .font-mono, .font-mono body { font-family: Consolas, "Cascadia Mono", Menlo, monospace; }
+  .font-hand, .font-hand body { font-family: "Segoe Print", "Bradley Hand", cursive; }
+  .font-poster, .font-poster body { font-family: Impact, "Arial Narrow", sans-serif; }
+  .font-poster .title, .font-poster .sung-now { font-weight: 400; letter-spacing: 0.01em; }
+
+  .no-label .label { display: none; }
+  .no-shadow .widget { box-shadow: none; }
+  .no-edge .bg { box-shadow: none; }
+  .anim-none .widget, .anim-none .changed .cover, .anim-none .changed .line { transition: none; animation: none; }
   .no-cover .cover-wrap, .no-eq .eq, .no-bar .bar, .no-time .time, .no-album .album { display: none; }
   .no-bar.no-time .progress { display: none; }
+  .theme-accent .label { color: var(--on-accent); }
   .no-cover .widget { padding-left: 18px; }
   .no-cover.vertical .widget { padding-left: 12px; }
 </style>
@@ -263,6 +295,7 @@
         <div id="sung-now" class="sung-now"></div>
         <div id="sung-next" class="sung-next"></div>
       </div>
+      <div id="label" class="label"></div>
       <div id="title" class="line title"><span></span></div>
       <div id="artist" class="line artist"><span></span></div>
       <div id="album" class="line album"><span></span></div>
@@ -285,14 +318,38 @@
   const CORNERS = { sharp: ["2px", "2px"], soft: ["18px", "12px"], round: ["32px", "22px"] };
   /** The first one with which the sung line fits into its room. */
   const SUNG_SIZES = [24, 21, 18, 16];
-  const PARTS = ["cover", "eq", "bar", "time", "album"];
-  /** The free space around the card, on both sides together (the padding of the body). */
-  const ROOM = 20;
+  const PARTS = ["cover", "eq", "bar", "time", "album", "label", "shadow", "edge"];
+  /** These are not there unless asked for, all the others are. */
+  const EXTRAS = ["album", "label"];
+  const FONTS = ["default", "modern", "serif", "mono", "hand", "poster"];
+  const LABELS = { tr: "ŞU AN ÇALIYOR", en: "NOW PLAYING" };
+  /** The least free space on each side of the card: its shadow needs that much, and grows with it. */
+  const ROOM = 10;
+  const roomAt = (zoom) => ROOM * Math.max(1, zoom);
+  const numberIn = (value, min, max, fallback) =>
+    Math.min(max, Math.max(min, value === null || value === "" || isNaN(value) ? fallback : Number(value)));
+  /** OBS puts its own words for a dropped link into it (`layer-name`) and may leave them there. */
+  const ownOptions = (() => {
+    const own = new URLSearchParams(location.search);
+    for (const key of [...own.keys()]) if (key.startsWith("layer-")) own.delete(key);
+    return own.toString();
+  })();
 
   let options = null;
   let hidePaused = false;
   let scrollLong = true;
   let wantedZoom = 1;
+  let margin = 10;
+  let accent = "38d9e8";
+  let accentFromCover = false;
+  let timeLeft = false;
+  /** Seconds the card stays after a song has begun, 0 for always. */
+  let showFor = 0;
+  let appearedAt = 0;
+  /** How much of the wanted size the box in OBS leaves, in percent. */
+  let fit = 100;
+  /** The preview shows the card alone, or in its place on the whole screen. */
+  let asScreen = false;
   let song = {};
   let songKey = null;
   let syncedAt = 0;
@@ -310,24 +367,57 @@
     layout = pick("style", LAYOUTS, "card");
     const root = document.documentElement;
     root.className = "theme-" + pick("theme", THEMES, minimal ? "none" : "dark");
-    const hidden = PARTS.filter((part) => params.get(part) === "0" || (part === "album" && params.get(part) !== "1"));
+    const hidden = PARTS.filter((part) =>
+      EXTRAS.includes(part) ? params.get(part) !== "1" : params.get(part) === "0"
+    );
+    const align = pick("align", ["left", "center", "right"], "left");
+    const anim = pick("anim", ["rise", "slide", "pop", "fade", "none"], "rise");
+    const coverRight = params.get("side") === "right" && layout !== "vertical" && !hidden.includes("cover");
+    // Words stand next to the cover. Lines without one follow the place of the card.
+    const usual =
+      layout === "vertical" ? "center" : coverRight ? "right" : layout === "lyrics" && hidden.includes("cover") ? align : "left";
+    const text = pick("text", ["left", "center", "right"], usual);
     document.body.className = [
       layout,
-      "align-" + pick("align", ["left", "center", "right"], "left"),
+      "align-" + align,
+      "at-" + pick("valign", ["top", "middle", "bottom"], "top"),
+      "text-" + text,
+      "anim-" + anim,
+      ...(coverRight ? ["cover-right"] : []),
       ...hidden.map((part) => "no-" + part),
     ].join(" ");
+    root.classList.add("font-" + pick("font", FONTS, "default"));
+    const outs = {
+      rise: "translateY(10px) scale(0.98)",
+      slide: "translateX(" + (align === "right" ? 80 : -80) + "px)",
+      pop: "scale(0.7)",
+    };
+    root.style.setProperty("--out", outs[anim] || "none");
+    root.style.setProperty("--wide", numberIn(params.get("wide"), 70, 180, 100) / 100);
+    el("label").textContent = LABELS[pick("lang", Object.keys(LABELS), "tr")];
 
-    const accent = /^[0-9a-f]{6}$/i.test(params.get("accent") || "") ? params.get("accent") : "38d9e8";
-    const [r, g, b] = [0, 2, 4].map((i) => parseInt(accent.slice(i, i + 2), 16));
-    const dark = r * 0.299 + g * 0.587 + b * 0.114 > 140;
-    root.style.setProperty("--accent", "#" + accent);
-    root.style.setProperty("--on-accent", dark ? "#111214" : "#ffffff");
-    root.style.setProperty("--on-accent-line", dark ? "rgba(17, 18, 20, 0.2)" : "rgba(255, 255, 255, 0.3)");
+    accent = isColour(params.get("accent")) ? params.get("accent") : "38d9e8";
+    accentFromCover = params.get("accentFrom") === "cover";
+    showAccent(accent);
+    if (accentFromCover) void takeCoverColour(song.coverUrl);
+    // The colour of the words belongs to the theme, unless there is one of its own.
+    const ink = params.get("ink");
+    if (isColour(ink)) {
+      root.style.setProperty("--fg", "#" + ink);
+      root.style.setProperty("--sub", "#" + ink + "c8");
+    } else {
+      root.style.removeProperty("--fg");
+      root.style.removeProperty("--sub");
+    }
     const [radius, coverRadius] = CORNERS[pick("corners", Object.keys(CORNERS), "soft")];
     root.style.setProperty("--radius", radius);
     root.style.setProperty("--cover-radius", coverRadius);
-    el("bg").style.opacity = Math.min(100, Math.max(20, Number(params.get("opacity")) || 100)) / 100;
-    wantedZoom = Math.min(200, Math.max(60, Number(params.get("size")) || 100)) / 100;
+    el("bg").style.opacity = numberIn(params.get("opacity"), 0, 100, 100) / 100;
+    wantedZoom = numberIn(params.get("size"), 50, 300, 100) / 100;
+    margin = numberIn(params.get("margin"), 10, 200, 10);
+    timeLeft = params.get("clock") === "left";
+    showFor = layout === "lyrics" ? 0 : numberIn(params.get("show"), 0, 120, 0);
+    appearedAt = performance.now();
     fitBox();
     hidePaused = params.get("hidePaused") === "1";
     scrollLong = params.get("scroll") !== "0";
@@ -336,20 +426,87 @@
     showLine();
     loadLines();
     showState();
+    showProgress();
   }
 
-  /** The box in OBS keeps its size when the layout changes, so a card too big for it gets smaller
-      instead of being cut off. The preview has a box as big as the card asks for. */
+  function isColour(hex) {
+    return /^[0-9a-f]{6}$/i.test(hex || "");
+  }
+
+  function showAccent(hex) {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const bright = r * 0.299 + g * 0.587 + b * 0.114 > 140;
+    const root = document.documentElement;
+    root.style.setProperty("--accent", "#" + hex);
+    root.style.setProperty("--on-accent", bright ? "#111214" : "#ffffff");
+    root.style.setProperty("--on-accent-line", bright ? "rgba(17, 18, 20, 0.2)" : "rgba(255, 255, 255, 0.3)");
+  }
+
+  /** The liveliest colour of the cover, made light enough for a bar on a dark card.
+      A cover without colour, or one that cannot be read, leaves the chosen one. */
+  async function takeCoverColour(url) {
+    let found = accent;
+    try {
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 24;
+      const brush = canvas.getContext("2d", { willReadFrequently: true });
+      brush.drawImage(image, 0, 0, 24, 24);
+      const { data } = brush.getImageData(0, 0, 24, 24);
+      // Twelve families of colours: an average over all of them would only be grey.
+      const families = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+        const max = Math.max(r, g, b);
+        const spread = max - Math.min(r, g, b);
+        if (max < 45 || spread < max * 0.25) continue;
+        const hue = max === r ? ((g - b) / spread + 6) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+        const family = families[Math.floor(hue * 2) % 12];
+        [r, g, b, 1].forEach((value, n) => (family[n] += value * spread));
+      }
+      const [r, g, b, weight] = families.sort((one, other) => other[3] - one[3])[0];
+      if (weight > 0) {
+        const lift = Math.max(1, (200 * weight) / Math.max(r, g, b));
+        found = [r, g, b]
+          .map((sum) => Math.min(255, Math.round((sum / weight) * lift)).toString(16).padStart(2, "0"))
+          .join("");
+      }
+    } catch (_) {
+      // The chosen colour stays.
+    }
+    if (accentFromCover && url === song.coverUrl) showAccent(found);
+  }
+
+  /** A card too big for the box in OBS gets smaller instead of being cut off. In a box as big as the
+      screen every size fits, and the card stands where the options say. */
   function fitBox() {
-    widget.style.zoom = wantedZoom;
+    widget.style.zoom = 1;
     const { offsetWidth: width, offsetHeight: height } = widget;
+    // A page that is not laid out yet has no sizes to go by.
+    if (!width || !innerWidth) return void setTimeout(fitBox, 50);
     if (isPreview) {
-      const size = { width: Math.ceil(width * wantedZoom) + ROOM, height: Math.ceil(height * wantedZoom) + ROOM };
+      const room = roomAt(wantedZoom) * 2;
+      const size = { width: Math.ceil(width * wantedZoom + room), height: Math.ceil(height * wantedZoom + room) };
       window.parent.postMessage({ obsWidget: size }, "*");
+    }
+    if (isPreview && !asScreen) {
+      widget.style.zoom = wantedZoom;
+      document.body.style.padding = roomAt(wantedZoom) + "px";
       return;
     }
-    const fits = Math.min((innerWidth - ROOM) / width, (innerHeight - ROOM) / height);
-    if (fits > 0 && fits < wantedZoom) widget.style.zoom = fits;
+    const most = Math.min(
+      ...[[innerWidth, width], [innerHeight, height]].map(([space, card]) =>
+        space > card + 2 * ROOM ? space / (card + 2 * ROOM) : (space - 2 * ROOM) / card
+      )
+    );
+    const zoom = most > 0 ? Math.min(wantedZoom, most) : wantedZoom;
+    fit = Math.round((zoom / wantedZoom) * 100);
+    widget.style.zoom = zoom;
+    const free = Math.min(innerWidth - width * zoom, innerHeight - height * zoom) / 2;
+    document.body.style.padding = Math.max(roomAt(zoom), Math.min(margin, free)) + "px";
   }
 
   function fitText() {
@@ -365,22 +522,26 @@
   }
 
   function showState() {
+    const over = !isPreview && showFor > 0 && performance.now() - appearedAt > showFor * 1000;
     widget.classList.toggle("visible", Boolean(song.title));
     widget.classList.toggle("paused", !song.isPlaying);
-    widget.classList.toggle("away", hidePaused && !song.isPlaying);
+    widget.classList.toggle("away", over || (hidePaused && !song.isPlaying));
   }
 
   function applySong(next) {
+    if (next.isPlaying && !song.isPlaying) appearedAt = performance.now();
     song = next;
     syncedAt = performance.now();
     const key = JSON.stringify([next.title, next.artist, next.album, next.coverUrl]);
     if (next.title && key !== songKey) {
       songKey = key;
+      appearedAt = performance.now();
       for (const id of ["title", "artist", "album"]) el(id).firstElementChild.textContent = next[id] || "";
       const cover = /^(https:|data:image\/)/.test(next.coverUrl || "") ? next.coverUrl : null;
       if (cover) el("cover").src = cover;
       else el("cover").removeAttribute("src");
       el("glow").style.backgroundImage = cover ? "url(" + JSON.stringify(cover) + ")" : "none";
+      if (accentFromCover) void takeCoverColour(next.coverUrl);
       widget.classList.remove("changed");
       void widget.offsetWidth;
       widget.classList.add("changed");
@@ -459,16 +620,25 @@
     if (!song.durationMs) return;
     const now = position();
     el("fill").style.width = ((now / song.durationMs) * 100).toFixed(2) + "%";
-    el("time").textContent = clock(now) + " / " + clock(song.durationMs);
+    el("time").textContent = timeLeft
+      ? "-" + clock(song.durationMs - now)
+      : clock(now) + " / " + clock(song.durationMs);
   }
+
+  /** The version of Spox this page came from. OBS keeps a page open for days. */
+  let version = null;
 
   async function poll() {
     try {
-      const answer = await fetch("/api/now-playing", { cache: "no-store" });
+      // Spox shows in its settings whether OBS has the card and whether its box is big enough.
+      const box = "?w=" + innerWidth + "&h=" + innerHeight + "&fit=" + fit + (window.obsstudio ? "&obs=1" : "");
+      const answer = await fetch("/api/now-playing" + box, { cache: "no-store" });
       if (!answer.ok) return;
       const next = await answer.json();
+      version ??= next.version;
+      if (next.version !== version) return location.reload();
       // A link from an older version carries its own options.
-      applyOptions(location.search.slice(1) || next.options || "");
+      applyOptions(ownOptions || next.options || "");
       applySong(next);
     } catch (_) {
       // Spox is closed or busy.
@@ -478,21 +648,29 @@
   if (isPreview) {
     window.addEventListener("message", (event) => {
       if (event.source !== window.parent || !event.data) return;
+      if (typeof event.data.screen === "boolean") {
+        asScreen = event.data.screen;
+        fitBox();
+      }
       if (event.data.lines) lines = event.data.lines;
       if (event.data.song) applySong(event.data.song);
       if (typeof event.data.options === "string") applyOptions(event.data.options);
     });
     window.parent.postMessage({ obsWidget: { ready: true } }, "*");
   } else {
-    applyOptions(location.search.slice(1));
-    window.addEventListener("resize", () => {
-      fitBox();
-      fitText();
-    });
+    applyOptions(ownOptions);
     poll();
     setInterval(poll, 1200);
   }
-  setInterval(showProgress, 250);
+  window.addEventListener("resize", () => {
+    if (isPreview && !asScreen) return;
+    fitBox();
+    fitText();
+  });
+  setInterval(() => {
+    showProgress();
+    if (showFor > 0) showState();
+  }, 250);
   setInterval(() => layout === "lyrics" && showLine(), 80);
 </script>
 </body>

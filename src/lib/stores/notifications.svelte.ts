@@ -10,6 +10,8 @@ import {
 const SEEN_KEY = "spox:seen-releases:v1";
 const MAX_SEEN = 400;
 const FRESH_MS = 30 * 60_000;
+/// Someone who opens the bell wants to see who has just followed them.
+const PEOPLE_FRESH_MS = 3 * 60_000;
 /// Older news of people is shown, but the bell does not count it.
 const PEOPLE_NEW_MS = 7 * 24 * 60 * 60_000;
 
@@ -53,14 +55,15 @@ class NotificationsStore {
   /** Only a list that arrived counts as loaded, so a failure is tried again. */
   async load(force = false) {
     if (this.loading) return;
-    const stale = (at: number) => force || at === 0 || Date.now() - at >= FRESH_MS;
-    const lists = stale(this.peopleLoadedAt) ? this.watchedLists() : [];
-    if (!stale(this.loadedAt) && lists.length === 0) return;
+    const stale = (at: number, fresh: number) => force || at === 0 || Date.now() - at >= fresh;
+    const releases = stale(this.loadedAt, FRESH_MS);
+    const people = stale(this.peopleLoadedAt, PEOPLE_FRESH_MS);
+    if (!releases && !people) return;
     const request = ++this.request;
     this.loading = true;
     await Promise.all([
-      stale(this.loadedAt) ? this.loadReleases(request, force) : null,
-      lists.length > 0 ? this.loadPeople(request, lists) : null,
+      releases ? this.loadReleases(request, force) : null,
+      people ? this.loadPeople(request, this.watchedLists()) : null,
     ]);
     if (request === this.request) this.loading = false;
   }
@@ -82,7 +85,8 @@ class NotificationsStore {
       const people = await getPeopleNews(lists);
       if (request !== this.request) return;
       this.people = people;
-      this.peopleLoadedAt = Date.now();
+      // Without lists only the followers were looked at. The lists may still be loading.
+      if (lists.length > 0) this.peopleLoadedAt = Date.now();
     } catch {
       // The releases are still there, and the next look tries again.
     }

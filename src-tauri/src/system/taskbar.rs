@@ -1,10 +1,11 @@
-//! The buttons below the window preview on the taskbar: previous, play or pause, next.
+//! The buttons below the window preview on the taskbar: previous, play or pause, next. The song
+//! stands above it, as the title of the window.
 //! Windows wants them from the thread of the window, so everything goes through its messages.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::OnceLock;
-use tauri::{AppHandle, WebviewWindow};
+use std::sync::{Mutex, OnceLock};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
@@ -29,6 +30,8 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static HAS_SONG: AtomicBool = AtomicBool::new(false);
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Empty until the first song.
+static TITLE: Mutex<String> = Mutex::new(String::new());
 
 thread_local! {
     static BUTTONS: RefCell<Option<Buttons>> = const { RefCell::new(None) };
@@ -275,6 +278,10 @@ unsafe extern "system" fn on_message(
 /// Has to be called again for each new main window.
 pub fn attach(app: &AppHandle, window: &WebviewWindow) {
     let _ = APP.set(app.clone());
+    let title = TITLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !title.is_empty() {
+        let _ = window.set_title(&title);
+    }
     let Ok(hwnd) = window.hwnd().map(|h| h.0 as isize) else {
         return;
     };
@@ -303,9 +310,39 @@ pub fn show_playback(has_song: bool, playing: bool) {
     };
 }
 
+fn title_of(song: Option<&str>, artist: Option<&str>) -> String {
+    match (song.filter(|s| !s.is_empty()), artist.filter(|a| !a.is_empty())) {
+        (Some(song), Some(artist)) => format!("{song} – {artist}"),
+        (Some(song), None) => song.to_string(),
+        _ => "Spox".to_string(),
+    }
+}
+
+/// Windows shows the title of the window above its preview.
+pub fn show_song(song: Option<&str>, artist: Option<&str>) {
+    let title = title_of(song, artist);
+    {
+        let mut shown = TITLE.lock().unwrap_or_else(|e| e.into_inner());
+        if *shown == title {
+            return;
+        }
+        shown.clone_from(&title);
+    }
+    if let Some(window) = APP.get().and_then(|app| app.get_webview_window("main")) {
+        let _ = window.set_title(&title);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_is_named_after_the_song() {
+        assert_eq!(title_of(Some("İltimas"), Some("Sıla")), "İltimas – Sıla");
+        assert_eq!(title_of(Some("İltimas"), Some("")), "İltimas");
+        assert_eq!(title_of(None, None), "Spox");
+    }
 
     #[test]
     fn the_shapes_look_like_their_buttons() {

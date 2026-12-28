@@ -10,6 +10,7 @@ use crate::auth::{AuthManager, AuthStatus};
 use crate::cache::history::{self, Play, PlayedBy};
 use crate::cache::{CacheStats, CacheStore, SETTING_SPOTIFY_CLIENT_ID};
 use crate::extras::discord::{DiscordRpcManager, SETTING_DISCORD_RPC};
+use crate::extras::obs_link::{self, LinkResult};
 use crate::extras::obs::{ObsNowPlaying, ObsOverlayManager, ObsOverlayStatus, SETTING_OBS_ENABLED, SETTING_OBS_OPTIONS};
 use crate::extras::lyrics::{LyricsFinder, LyricsResult, Song};
 use crate::extras::{self, CoverTint};
@@ -404,6 +405,13 @@ pub fn set_obs_overlay_enabled(
         .set_setting(SETTING_OBS_ENABLED, if enabled { "true" } else { "false" })
         .map_err(|e| e.to_string())?;
     Ok(status)
+}
+
+/// Adds the card to OBS, or puts one that is already there right.
+#[tauri::command]
+pub async fn put_card_into_obs(state: State<'_, AppState>) -> Result<LinkResult, String> {
+    let link = format!("{}/obs", state.obs.status().base_url);
+    Ok(obs_link::put_card_into_obs(&link).await)
 }
 
 #[tauri::command]

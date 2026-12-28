@@ -880,6 +880,16 @@ export async function setGlobalShortcuts(
   return invoke<GlobalShortcutsState>("set_global_shortcuts", { config });
 }
 
+/** The card as OBS shows it now. */
+export interface ObsBox {
+  width: number;
+  height: number;
+  /** How much of the wanted size the box leaves the card, in percent. */
+  fit: number;
+  /** A page from before the update, which tells nothing about its box. */
+  outdated: boolean;
+}
+
 export interface ObsOverlayStatus {
   enabled: boolean;
   running: boolean;
@@ -887,20 +897,34 @@ export interface ObsOverlayStatus {
   baseUrl: string;
   /** How the card looks, as a query string. */
   options: string;
+  shownIn: ObsBox | null;
 }
 
 export async function getObsOverlayStatus(): Promise<ObsOverlayStatus> {
   if (!isTauriRuntime()) {
-    return { enabled: false, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "" };
+    return { enabled: false, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "", shownIn: null };
   }
   return invoke<ObsOverlayStatus>("get_obs_overlay_status");
 }
 
 export async function setObsOverlayEnabled(enabled: boolean): Promise<ObsOverlayStatus> {
   if (!isTauriRuntime()) {
-    return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "" };
+    return { enabled, running: false, port: 17492, baseUrl: "http://127.0.0.1:17492", options: "", shownIn: null };
   }
   return invoke<ObsOverlayStatus>("set_obs_overlay_enabled", { enabled });
+}
+
+export interface ObsLinkResult {
+  /** "off" is an OBS that takes no connections, "password" one that refused the saved password. */
+  state: "added" | "adjusted" | "closed" | "off" | "password" | "failed";
+  scene: string;
+  /** Further cards of Spox in the scene that were hidden. */
+  hidden: number;
+  detail: string;
+}
+
+export async function putCardIntoObs(): Promise<ObsLinkResult> {
+  return invoke<ObsLinkResult>("put_card_into_obs");
 }
 
 export async function setObsWidgetOptions(options: string): Promise<void> {

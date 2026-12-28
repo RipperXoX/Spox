@@ -8,6 +8,8 @@
   import { TrackSelection } from "../trackSelection.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+  import PlayingBars from "./PlayingBars.svelte";
+  import PlayTimesItem from "./PlayTimesItem.svelte";
 
   interface Props {
     tracks: TrackItem[];
@@ -66,6 +68,25 @@
   let dragsSeveral = $state(false);
 
   const canDragReorder = $derived(Boolean(playlistId) && sortKey === "index" && !filterText.trim());
+  /** Why the songs of this playlist cannot be moved now. */
+  const fixedOrder = $derived.by(() => {
+    if (canDragReorder || !contextUri?.startsWith("spotify:playlist:")) return "";
+    if (!playlistId) return t("Bu liste sana ait değil, şarkıların yerini değiştiremezsin.");
+    return filterText.trim()
+      ? t("Şarkıları taşımak için önce liste içi aramayı temizle.")
+      : t("Şarkıları taşımak için önce listenin kendi sırasına dön.");
+  });
+  let refusal = $state("");
+  let refusalTimer: ReturnType<typeof setTimeout> | undefined;
+  let heldRow: number | null = null;
+
+  /// Shown while a song is held over other rows, and a moment longer.
+  function refuseMove() {
+    refusal = fixedOrder;
+    clearTimeout(refusalTimer);
+    refusalTimer = setTimeout(() => (refusal = ""), 2500);
+  }
+
   const slideRows = $derived(
     !appState.calm && !matchMedia("(prefers-reduced-motion: reduce)").matches
   );
@@ -76,6 +97,7 @@
   let menuIndex = $state(-1);
   let menuX = $state(0);
   let menuY = $state(0);
+  let menuHeight = $state(0);
   let showPlaylistSub = $state(false);
 
   const displayedTracks = $derived.by(() => {
@@ -229,6 +251,7 @@
       e.dataTransfer.setDragImage(label, -12, 0);
       setTimeout(() => label.remove());
     }
+    heldRow = row;
     if (canDragReorder) {
       dragFromIdx = row;
       dragsSeveral = songs.length > 1;
@@ -237,11 +260,14 @@
 
   function endDrag() {
     dragsSeveral = false;
+    heldRow = null;
     dragFromIdx = null;
     dragToIdx = null;
   }
 
   function onSongDragOver(e: DragEvent) {
+    // On its way to a playlist in the sidebar a song does not have to pass another row.
+    if (fixedOrder && heldRow !== null && placeUnder(e) !== heldRow) refuseMove();
     if (!canDragReorder || dragFromIdx === null) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -309,10 +335,9 @@
   function openMenu(track: TrackItem, row: number, x: number, y: number) {
     menuIndex = displayedTracks === tracks ? row : tracks.indexOf(track);
     const maxW = typeof window !== "undefined" ? window.innerWidth - 240 : x;
-    const maxH = typeof window !== "undefined" ? window.innerHeight - 360 : y;
     menuTrack = track;
     menuX = Math.max(12, Math.min(x, maxW));
-    menuY = Math.max(12, Math.min(y, maxH));
+    menuY = y;
     showPlaylistSub = false;
   }
 
@@ -332,6 +357,23 @@
     closeMenu();
   }
 
+  const ACTION =
+    "flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2 text-[#d8dce3] @md:px-2.5 transition-colors hover:bg-white/[0.08] hover:text-white";
+  let barHeight = $state(46);
+  /** What the bar with the actions covers at the bottom. The rows fade out there. */
+  const barRoom = $derived(barHeight + 42);
+
+  /// Chosen rows that touch are one block, so only its ends are round.
+  function blockShape(index: number): string {
+    const above = index > 0 && selection.has(displayedTracks[index - 1]);
+    const below = index + 1 < displayedTracks.length && selection.has(displayedTracks[index + 1]);
+    return above && below ? "" : above ? "rounded-b-xl" : below ? "rounded-t-xl" : "rounded-xl";
+  }
+
+  const pickedMinutes = $derived(
+    Math.round(selection.in(displayedTracks).reduce((sum, song) => sum + song.durationMs, 0) / 60_000)
+  );
+
   function formatDuration(ms: number): string {
     const totalSeconds = Math.floor(ms / 1000);
     const minutes = Math.floor(totalSeconds / 60);
@@ -339,6 +381,12 @@
     return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   }
 </script>
+
+{#snippet action(icon: "next" | "queue" | "heart" | "download", label: string, run: () => void)}
+  <button type="button" onclick={run} title={label} aria-label={label} class={ACTION}>
+    <Icon name={icon} size={14} /> <span class="hidden @2xl:inline">{label}</span>
+  </button>
+{/snippet}
 
 {#if tracks.length === 0}
   <div class="rounded-xl bg-white/[0.02] px-6 py-10 text-center text-xs text-[#727783]">
@@ -361,7 +409,7 @@
   <div
     bind:this={rootEl}
     role="presentation"
-    class="relative flex min-h-0 flex-1 flex-col"
+    class="@container relative flex min-h-0 flex-1 flex-col"
     onpointerenter={() => (pointerInside = true)}
     onpointerleave={() => (pointerInside = false)}
   >
@@ -401,7 +449,7 @@
     {/if}
 
     <div
-      class="grid shrink-0 grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
+      class="grid shrink-0 grid-cols-[2.25rem_minmax(0,1fr)_auto] @md:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_7.25rem] @xl:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] gap-3 border-b border-white/[0.06] px-3 pb-2 text-[11px] text-[#6d727e]"
     >
       <button type="button" onclick={() => toggleSort("index")} class="text-center hover:text-[#eceef2]">
         #
@@ -414,15 +462,15 @@
           {t("Sanatçı {0}", sortKey === "artist" ? (sortAsc ? "↑" : "↓") : "")}
         </button>
       </span>
-      <button type="button" onclick={() => toggleSort("album")} class="hidden text-left hover:text-[#eceef2] sm:block">
+      <button type="button" onclick={() => toggleSort("album")} class="hidden text-left hover:text-[#eceef2] @md:block">
         {t("Albüm {0}", sortKey === "album" ? (sortAsc ? "↑" : "↓") : "")}
       </button>
       {#if hasDates}
-        <button type="button" onclick={() => toggleSort("added")} class="hidden text-left hover:text-[#eceef2] lg:block">
+        <button type="button" onclick={() => toggleSort("added")} class="hidden text-left hover:text-[#eceef2] @xl:block">
           {t("Eklenme {0}", sortKey === "added" ? (sortAsc ? "↑" : "↓") : "")}
         </button>
       {:else}
-        <span class="hidden text-left lg:block">{t("Ekleyen")}</span>
+        <span class="hidden text-left @xl:block">{t("Ekleyen")}</span>
       {/if}
       <button type="button" onclick={() => toggleSort("duration")} class="text-right hover:text-[#eceef2]">
         {t("Süre {0}", sortKey === "duration" ? (sortAsc ? "↑" : "↓") : "")}
@@ -432,8 +480,10 @@
     <div
       bind:this={viewportEl}
       onscroll={handleScroll}
-      style="overflow-anchor: none;"
-      class="spox-track-scroll min-h-0 flex-1 overflow-y-auto pt-1 {selection.size > 0 ? 'pb-16' : ''}"
+      style="overflow-anchor: none; {selection.size > 0
+        ? `padding-bottom: ${barRoom}px; -webkit-mask-image: linear-gradient(to top, transparent 12px, black ${barRoom}px); mask-image: linear-gradient(to top, transparent 12px, black ${barRoom}px);`
+        : ''}"
+      class="spox-track-scroll min-h-0 flex-1 overflow-y-auto pt-1"
     >
       <div
         role="presentation"
@@ -485,11 +535,11 @@
                 : ''} {dragFromIdx !== null && slideRows
                 ? 'transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);'
                 : ''}"
-              class="group grid w-full cursor-pointer grid-cols-[2.25rem_1fr_1fr_7.25rem] lg:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 rounded-xl px-3 text-left text-[13px] transition-colors hover:bg-white/[0.045] {selected
-                ? 'bg-[#38d9e8]/15'
+              class="group grid w-full cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)_auto] @md:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_7.25rem] @xl:grid-cols-[2.25rem_minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.55fr)_7.25rem] items-center gap-3 px-3 text-left text-[13px] transition-colors {selected
+                ? `bg-[#38d9e8]/10 hover:bg-[#38d9e8]/15 ${blockShape(absoluteIndex)}`
                 : isCurrent
-                  ? 'bg-white/[0.06]'
-                  : ''} {dragsSeveral && dragToIdx === absoluteIndex && dragFromIdx !== null
+                  ? 'rounded-xl bg-white/[0.06] hover:bg-white/[0.045]'
+                  : 'rounded-xl hover:bg-white/[0.045]'} {dragsSeveral && dragToIdx === absoluteIndex && dragFromIdx !== null
                 ? dragToIdx > dragFromIdx
                   ? 'shadow-[0_2px_0_#38d9e8]'
                   : 'shadow-[0_-2px_0_#38d9e8]'
@@ -506,14 +556,18 @@
                       selection.toggle(track);
                     }}
                     aria-label={selected ? t("Seçimi kaldır") : t("Seç")}
-                    class="flex h-4.5 w-4.5 items-center justify-center rounded-md ring-1 {selected
-                      ? 'bg-[#38d9e8] text-[#111214] ring-[#38d9e8]'
-                      : 'ring-white/20 hover:ring-white/40'}"
+                    class="group/pick flex h-7 w-7 items-center justify-center"
                   >
-                    {#if selected}<Icon name="check" size={11} />{/if}
+                    <span
+                      class="flex h-4 w-4 items-center justify-center rounded-full transition-colors {selected
+                        ? 'bg-[#38d9e8] text-[#111214]'
+                        : 'ring-1 ring-white/20 group-hover/pick:ring-white/50'}"
+                    >
+                      {#if selected}<Icon name="check" size={10} />{/if}
+                    </span>
                   </button>
                 {:else if isCurrent}
-                  <Icon name="play" size={12} class="text-[#2ec26b]" />
+                  <PlayingBars class="text-[#2ec26b]" />
                 {:else}
                   <span class="group-hover:hidden">{absoluteIndex + 1}</span>
                   <span class="hidden text-[#d8dce3] group-hover:inline">
@@ -581,17 +635,17 @@
                       tabsStore.openAlbumTab({ uri: track.albumUri, name: track.albumName });
                     }
                   }}
-                  class="hidden truncate text-left text-[12px] text-[#7c818d] hover:text-[#eceef2] hover:underline sm:block"
+                  class="hidden truncate text-left text-[12px] text-[#7c818d] hover:text-[#eceef2] hover:underline @md:block"
                 >
                   {track.albumName}
                 </button>
               {:else}
-                <span class="hidden truncate text-[12px] text-[#7c818d] sm:block">
+                <span class="hidden truncate text-[12px] text-[#7c818d] @md:block">
                   {track.albumName}
                 </span>
               {/if}
 
-              <div class="hidden min-w-0 lg:block">
+              <div class="hidden min-w-0 @xl:block">
                 {#if track.addedAt}
                   <div class="truncate text-[12px] text-[#7c818d]" title={new Date(track.addedAt).toLocaleString(locale)}>
                     {addedLabel(track.addedAt)}
@@ -622,48 +676,51 @@
               </div>
 
               <div class="flex items-center justify-end gap-1">
-                <button
-                  type="button"
-                  disabled={downloading}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    void spotifyStore.downloadTrack(track);
-                  }}
-                  class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity disabled:opacity-60 {downloaded
-                    ? 'text-[#38d9e8] opacity-100'
-                    : downloading
-                      ? 'animate-pulse text-[#5eead4] opacity-100'
-                      : 'text-[#7c818d] opacity-0 hover:bg-white/[0.08] hover:text-white group-hover:opacity-100'}"
-                  title={downloaded
-                    ? t("Önbelleğe indirildi (düşük güç)")
-                    : downloading
-                      ? t("İndiriliyor...")
-                      : t("İndir (Önbelleğe Al)")}
-                  aria-label={t("İndir")}
-                >
-                  <Icon name={downloaded ? "check" : "download"} size={13} />
-                </button>
+                <!-- In a narrow list these are in the menu only. -->
+                <div class="hidden items-center gap-1 @md:flex">
+                  <button
+                    type="button"
+                    disabled={downloading}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void spotifyStore.downloadTrack(track);
+                    }}
+                    class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity disabled:opacity-60 {downloaded
+                      ? 'text-[#38d9e8] opacity-100'
+                      : downloading
+                        ? 'animate-pulse text-[#5eead4] opacity-100'
+                        : 'text-[#7c818d] opacity-0 hover:bg-white/[0.08] hover:text-white group-hover:opacity-100'}"
+                    title={downloaded
+                      ? t("Önbelleğe indirildi (düşük güç)")
+                      : downloading
+                        ? t("İndiriliyor...")
+                        : t("İndir (Önbelleğe Al)")}
+                    aria-label={t("İndir")}
+                  >
+                    <Icon name={downloaded ? "check" : "download"} size={13} />
+                  </button>
 
-                <button
-                  type="button"
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    void spotifyStore.toggleLikeTrack(track);
-                  }}
-                  class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity {liked
-                    ? 'text-[#2ec26b] opacity-100'
-                    : 'text-[#7c818d] opacity-0 hover:text-white group-hover:opacity-100'}"
-                  title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
-                  aria-label={t("Beğen")}
-                >
-                  <Icon name={liked ? "heart-filled" : "heart"} size={13} />
-                </button>
+                  <button
+                    type="button"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void spotifyStore.toggleLikeTrack(track);
+                    }}
+                    class="flex h-6 w-6 items-center justify-center rounded-md transition-opacity {liked
+                      ? 'text-[#2ec26b] opacity-100'
+                      : 'text-[#7c818d] opacity-0 hover:text-white group-hover:opacity-100'}"
+                    title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+                    aria-label={t("Beğen")}
+                  >
+                    <Icon name={liked ? "heart-filled" : "heart"} size={13} />
+                  </button>
 
-                <AddToPlaylistMenu
-                  tracks={[track]}
-                  position="down"
-                  triggerClass="flex h-6 w-6 items-center justify-center rounded-md text-[#7c818d] opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-white group-hover:opacity-100"
-                />
+                  <AddToPlaylistMenu
+                    tracks={[track]}
+                    position="down"
+                    triggerClass="flex h-6 w-6 items-center justify-center rounded-md text-[#7c818d] opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-white group-hover:opacity-100"
+                  />
+                </div>
 
                 <span class="w-9 text-right text-[11.5px] tabular-nums text-[#727783]">
                   {formatDuration(track.durationMs)}
@@ -702,50 +759,70 @@
       {/if}
     </div>
 
+    {#if refusal}
+      <div
+        role="status"
+        style="bottom: {selection.size > 0 ? barHeight + 24 : 16}px;"
+        class="pointer-events-none absolute inset-x-2 z-20 flex justify-center"
+      >
+        <div
+          class="spox-pop-enter flex items-center gap-2 rounded-2xl bg-[#202228] px-3.5 py-2.5 text-[12px] text-[#d8dce3] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+        >
+          <Icon name="info" size={14} class="shrink-0 text-amber-300" />
+          {refusal}
+        </div>
+      </div>
+    {/if}
+
     {#if selection.size > 0}
-      <div class="pointer-events-none absolute inset-x-2 bottom-3 z-20 flex justify-center">
+      <!-- In a narrow list only the signs are shown, under the number of songs. -->
+      <div class="@container pointer-events-none absolute inset-x-2 bottom-3 z-20">
         <div
           role="toolbar"
+          bind:clientHeight={barHeight}
           aria-label={t("Seçilen şarkılar")}
-          class="spox-pop-enter no-scrollbar pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-2xl bg-[#202228] p-1.5 text-[12px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+          class="spox-pop-enter pointer-events-auto mx-auto flex w-fit max-w-full flex-col items-center gap-1 @sm:flex-row rounded-2xl bg-[#202228] p-1.5 text-[12px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
         >
-          <span class="shrink-0 px-2.5 font-medium text-[#eceef2] tabular-nums">{t("{0} şarkı", selection.size)}</span>
-          <button type="button" onclick={() => void spotifyStore.enqueueTracks(picked(), { first: true })} class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[#d8dce3] transition-colors hover:bg-white/[0.08] hover:text-white">
-            <Icon name="next" size={13} /> {t("Sıradaki çal")}
-          </button>
-          <button type="button" onclick={() => void spotifyStore.enqueueTracks(picked())} class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[#d8dce3] transition-colors hover:bg-white/[0.08] hover:text-white">
-            <Icon name="queue" size={13} /> {t("Sıraya ekle")}
-          </button>
-          <AddToPlaylistMenu
-            tracks={selection.in(displayedTracks)}
-            position="up"
-            triggerLabel="Listeye ekle"
-            triggerClass="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[#d8dce3] transition-colors hover:bg-white/[0.08] hover:text-white"
-          />
-          <button type="button" onclick={() => void spotifyStore.likeTracks(picked())} class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[#d8dce3] transition-colors hover:bg-white/[0.08] hover:text-white">
-            <Icon name="heart" size={13} /> {t("Beğen")}
-          </button>
-          <button type="button" onclick={() => void spotifyStore.downloadTrackList(picked())} class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[#d8dce3] transition-colors hover:bg-white/[0.08] hover:text-white">
-            <Icon name="download" size={13} /> {t("İndir")}
-          </button>
-          {#if playlistId}
+          <div class="flex w-full items-center @sm:w-auto">
             <button
               type="button"
-              onclick={() => removeSongs(selection.in(displayedTracks))}
-              class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-red-300/90 transition-colors hover:bg-red-500/10"
+              onclick={() => selection.clear()}
+              title={t("Seçimi bırak (Esc)")}
+              aria-label={t("Seçimi bırak")}
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
             >
-              <Icon name="close" size={13} /> {t("Çıkar")}
+              <Icon name="close" size={13} />
             </button>
-          {/if}
-          <button
-            type="button"
-            onclick={() => selection.clear()}
-            title={t("Seçimi bırak (Esc)")}
-            aria-label={t("Seçimi bırak")}
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[#7c818d] hover:bg-white/[0.08] hover:text-white"
-          >
-            <Icon name="close" size={12} />
-          </button>
+            <div class="mr-1 shrink-0 pr-2 leading-tight tabular-nums">
+              <div class="font-semibold text-[#eceef2]">{t("{0} şarkı", selection.size)}</div>
+              <div class="text-[10.5px] text-[#8e939f]">{t("{0} dk", pickedMinutes)}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-0.5 @md:gap-1">
+            {@render action("next", t("Sıradaki çal"), () => void spotifyStore.enqueueTracks(picked(), { first: true }))}
+            {@render action("queue", t("Sıraya ekle"), () => void spotifyStore.enqueueTracks(picked()))}
+            <AddToPlaylistMenu
+              tracks={selection.in(displayedTracks)}
+              position="up"
+              triggerLabel={t("Listeye ekle")}
+              labelClass="hidden @2xl:inline"
+              triggerClass={ACTION}
+            />
+            {@render action("heart", t("Beğen"), () => void spotifyStore.likeTracks(picked()))}
+            {@render action("download", t("İndir"), () => void spotifyStore.downloadTrackList(picked()))}
+            {#if playlistId}
+              <span class="mx-0.5 h-5 w-px shrink-0 bg-white/[0.1]"></span>
+              <button
+                type="button"
+                onclick={() => removeSongs(selection.in(displayedTracks))}
+                title={t("Çıkar")}
+                aria-label={t("Çıkar")}
+                class="flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2 text-red-300/90 @md:px-2.5 transition-colors hover:bg-red-500/10"
+              >
+                <Icon name="close" size={13} /> <span class="hidden @2xl:inline">{t("Çıkar")}</span>
+              </button>
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
@@ -768,7 +845,8 @@
   >
     <div
       class="fixed max-h-[calc(100vh-24px)] w-56 overflow-y-auto rounded-2xl bg-[#202228] p-1.5 text-[12.5px] shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
-      style="left: {menuX}px; top: {menuY}px;"
+      bind:offsetHeight={menuHeight}
+      style="left: {menuX}px; top: {Math.max(12, Math.min(menuY, window.innerHeight - menuHeight - 12))}px;"
       role="menu"
       tabindex="-1"
       onclick={(e) => e.stopPropagation()}
@@ -815,6 +893,7 @@
       </button>
 
       {#if !several}
+        <PlayTimesItem track={activeMenuTrack} onDone={closeMenu} />
         <button
           type="button"
           onclick={() => {
@@ -842,12 +921,7 @@
 
       <button
         type="button"
-        onclick={() => {
-          showPlaylistSub = !showPlaylistSub;
-          if (showPlaylistSub && typeof window !== "undefined") {
-            menuY = Math.max(12, Math.min(menuY, window.innerHeight - 480));
-          }
-        }}
+        onclick={() => (showPlaylistSub = !showPlaylistSub)}
         class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] hover:bg-white/[0.07]"
       >
         <span class="flex items-center gap-2.5">

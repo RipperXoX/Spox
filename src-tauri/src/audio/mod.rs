@@ -766,7 +766,6 @@ impl LocalAudioEngine {
                     )),
                     eq_for_sink,
                     meter_for_sink,
-                    mixer_for_sink.get_soft_volume(),
                 ))
             },
         );

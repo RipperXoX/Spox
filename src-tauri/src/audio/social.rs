@@ -22,6 +22,7 @@ const MAX_NEWS: usize = 60;
 const MAX_LISTS: usize = 100;
 const MAX_PEOPLE: usize = 30;
 const AT_ONCE: usize = 4;
+const FOLLOWERS_BEHIND: u64 = 5;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,9 +171,16 @@ fn saver_news(list: &WatchedList, before: &Savers, now: &Savers, me: &str, now_m
         .collect()
 }
 
+impl Followers {
+    /// Spotify counts a new follower a while before it lists them, so a few may be missing.
+    fn is_whole(&self) -> bool {
+        self.usernames.len() as u64 + FOLLOWERS_BEHIND >= self.count
+    }
+}
+
 fn follower_news(before: &Followers, now: &Followers, now_ms: i64) -> Vec<PersonNews> {
     // A long list comes in part, and then another part of it is not news.
-    let whole = now.usernames.len() as u64 >= now.count && before.usernames.len() as u64 >= before.count;
+    let whole = now.is_whole() && before.is_whole();
     if !whole && now.count <= before.count {
         return Vec::new();
     }
@@ -464,6 +472,16 @@ mod tests {
         assert!(news(followers(500, &["a"]), followers(500, &["b"])).is_empty());
         assert_eq!(names(&news(followers(500, &["a"]), followers(501, &["b", "c"]))), [(Some("b"), 1)]);
         assert_eq!(names(&news(followers(1, &["a"]), followers(1, &["b"]))), [(Some("b"), 1)]);
+    }
+
+    #[test]
+    fn a_follower_who_is_counted_before_being_listed_is_news() {
+        let before = followers(2, &["a", "b"]);
+        let counted = followers(3, &["a", "b"]);
+        let listed = followers(3, &["a", "b", "c"]);
+        assert!(follower_news(&before, &counted, 1).is_empty());
+        assert_eq!(names(&follower_news(&counted, &listed, 1)), [(Some("c"), 1)]);
+        assert!(follower_news(&listed, &listed, 1).is_empty());
     }
 
     #[test]

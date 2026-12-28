@@ -26,6 +26,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
+  import PlayingBars from "./PlayingBars.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -199,6 +200,14 @@
   }
 </script>
 
+{#snippet playlistName(playlist: { uri: string; name: string }, size: string)}
+  {@const playing = spotifyStore.isFrom(playlist.uri)}
+  <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-[#2ec26b]' : 'text-[#eceef2]'}">
+    {#if playing}<PlayingBars />{/if}
+    <span class="truncate">{playlist.name}</span>
+  </div>
+{/snippet}
+
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Header -->
   <div class="mt-2 mb-8 flex flex-wrap items-end justify-between gap-3">
@@ -355,7 +364,7 @@
                 <Icon name="play" size={14} />
               </button>
             </div>
-            <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
+            {@render playlistName(pl, "text-[13px]")}
             <div class="mt-0.5 flex w-full min-w-0 items-center justify-between gap-1.5 text-[11.5px] text-[#7d828e]">
               <span class="truncate">
                 {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : (pl.ownerName || t("Çalma Listesi"))}
@@ -456,7 +465,7 @@
                 <Icon name="play" size={14} />
               </button>
             </div>
-            <div class="w-full min-w-0 truncate text-[13px] font-medium text-[#eceef2]">{mix.name}</div>
+            {@render playlistName(mix, "text-[13px]")}
             <div class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[#7d828e]">{mix.description}</div>
           </div>
         {:else}
@@ -683,7 +692,7 @@
               iconSize={16}
             />
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
+              {@render playlistName(pl, "text-[13px]")}
               <div class="truncate text-[11.5px] text-[#7d828e]">{t("{0} parça", pl.trackCount)}</div>
             </div>
           </button>

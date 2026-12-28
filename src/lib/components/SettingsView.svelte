@@ -1,5 +1,5 @@
 <script module lang="ts">
-  type Section = "general" | "look" | "sound" | "keys" | "saving" | "advanced";
+  type Section = "general" | "look" | "sound" | "stream" | "keys" | "saving" | "advanced";
 
   let memSection: Section = "general";
 </script>
@@ -91,6 +91,7 @@
     { id: "general", label: t("Genel") },
     { id: "look", label: t("Görünüm") },
     { id: "sound", label: t("Ses") },
+    { id: "stream", label: t("Yayın") },
     { id: "keys", label: t("Kısayollar") },
     { id: "saving", label: t("Tasarruf") },
     { id: "advanced", label: t("Gelişmiş") },
@@ -445,10 +446,6 @@
         </SettingRow>
 
         <LastfmPanel />
-
-        <ObsPanel />
-        <TwitchPanel />
-        <KickPanel />
         {#if !IS_MAC}<GameSetting />{/if}
 
         <SettingRow
@@ -563,6 +560,16 @@
             onToggle={() => appState.toggleLyricsVisualizer()}
           />
         </SettingRow>
+        <SettingRow
+          title={t("Sözü olmayan şarkılarda dalga animasyonu")}
+          hint={t("Sakin şarkılarda yavaş, hareketli şarkılarda daha canlı akar. Eco modunda kapalıdır.")}
+        >
+          <Toggle
+            checked={appState.songWavesEnabled}
+            label={t("Sözü olmayan şarkılarda dalga animasyonu")}
+            onToggle={() => appState.toggleSongWaves()}
+          />
+        </SettingRow>
         <SettingRow title={t("Tam ekran arka planı")} hint={t("{0}Eco modunda hep sadedir.", keysOf("fsBackground")[0] ? t("Tam ekrandayken {0} ile de değişir. ", keyCaps(keysOf("fsBackground")[0]).join("+")) : "")}>
           <Segmented
             label={t("Tam ekran arka planı")}
@@ -647,6 +654,10 @@
           </p>
         {/if}
         <EqualizerPanel />
+      {:else if section === "stream"}
+        <ObsPanel />
+        <TwitchPanel />
+        <KickPanel />
       {:else if section === "keys"}
         <ShortcutsPanel />
       {:else if section === "saving"}

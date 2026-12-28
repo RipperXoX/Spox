@@ -5,6 +5,7 @@ pub mod kick;
 pub mod lastfm;
 pub mod lyrics;
 pub mod obs;
+pub mod obs_link;
 pub mod requests;
 pub mod twitch;
 

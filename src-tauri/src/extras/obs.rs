@@ -9,6 +9,7 @@ use super::lyrics::{LyricsFinder, Song};
 use crate::audio::LocalAudioEngine;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
@@ -34,7 +35,26 @@ struct NowPlayingAnswer {
     #[serde(flatten)]
     song: ObsNowPlaying,
     options: String,
+    /// OBS keeps a page open for days. When this changes, the page loads itself again.
+    version: &'static str,
 }
+
+/// The card as OBS shows it now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObsBox {
+    pub width: u32,
+    pub height: u32,
+    /// How much of the wanted size the box leaves the card, in percent.
+    pub fit: u32,
+    /// A page from before the update, which tells nothing about its box.
+    pub outdated: bool,
+}
+
+/// The card asks about once a second, so after this time it is gone.
+const BOX_GONE_AFTER: Duration = Duration::from_secs(5);
+
+type SeenBox = Mutex<Option<(ObsBox, Instant)>>;
 
 /// The title tells the card whether the lines still are those of the song it shows.
 #[derive(Serialize)]
@@ -52,6 +72,7 @@ pub struct ObsOverlayStatus {
     pub base_url: String,
     /// How the card looks, as a query string.
     pub options: String,
+    pub shown_in: Option<ObsBox>,
 }
 
 struct ServerHandle {
@@ -64,6 +85,7 @@ pub struct ObsOverlayManager {
     server: Mutex<Option<ServerHandle>>,
     enabled: Mutex<bool>,
     options: Arc<Mutex<String>>,
+    seen: Arc<SeenBox>,
 }
 
 impl ObsOverlayManager {
@@ -74,6 +96,7 @@ impl ObsOverlayManager {
             server: Mutex::new(None),
             enabled: Mutex::new(initial_enabled),
             options: Arc::new(Mutex::new(options)),
+            seen: Arc::default(),
         }
     }
 
@@ -96,6 +119,10 @@ impl ObsOverlayManager {
             port: self.port,
             base_url: format!("http://127.0.0.1:{}", self.port),
             options: self.options.lock().map(|g| g.clone()).unwrap_or_default(),
+            shown_in: self.seen.lock().ok().and_then(|seen| match &*seen {
+                Some((shown, at)) if at.elapsed() < BOX_GONE_AFTER => Some(shown.clone()),
+                _ => None,
+            }),
         }
     }
 
@@ -130,6 +157,7 @@ impl ObsOverlayManager {
         let port = self.port;
         let now_playing = Arc::clone(&self.now_playing);
         let options = Arc::clone(&self.options);
+        let seen = Arc::clone(&self.seen);
 
         tauri::async_runtime::spawn(async move {
             let addr = format!("127.0.0.1:{port}");
@@ -151,8 +179,9 @@ impl ObsOverlayManager {
                         let np = Arc::clone(&now_playing);
                         let lyrics = lyrics.clone();
                         let options = Arc::clone(&options);
+                        let seen = Arc::clone(&seen);
                         tauri::async_runtime::spawn(async move {
-                            handle_connection(&mut socket, np, lyrics, options).await;
+                            handle_connection(&mut socket, np, lyrics, options, seen).await;
                         });
                     }
                 }
@@ -204,6 +233,7 @@ async fn handle_connection(
     now_playing: Arc<Mutex<ObsNowPlaying>>,
     lyrics: LyricsFinder,
     options: Arc<Mutex<String>>,
+    seen: Arc<SeenBox>,
 ) {
     let mut buf = [0u8; 2048];
     let Ok(Ok(n)) = tokio::time::timeout(
@@ -225,9 +255,12 @@ async fn handle_connection(
 
     match route {
         "/api/now-playing" => {
+            if let Some(shown) = box_of(&req) {
+                remember_box(&seen, shown, Instant::now());
+            }
             let snap = current_song(&now_playing, &lyrics.audio).await;
             let options = options.lock().map(|g| g.clone()).unwrap_or_default();
-            send_json(socket, &NowPlayingAnswer { song: snap, options }).await;
+            send_json(socket, &NowPlayingAnswer { song: snap, options, version: env!("CARGO_PKG_VERSION") }).await;
         }
         // Asked once for each song, and only by a card that shows lyrics.
         "/api/lyrics" => {
@@ -268,11 +301,43 @@ async fn handle_connection(
     }
 }
 
+/// OBS adds its name to the browser's, so a page from before the update is known too.
+fn box_of(request: &str) -> Option<ObsBox> {
+    let path = request.lines().next()?.split_whitespace().nth(1)?;
+    let query = path.split_once('?').map_or("", |(_, query)| query);
+    let value = |name: &str| {
+        query.split('&').filter_map(|pair| pair.split_once('=')).find(|(key, _)| *key == name).map(|(_, value)| value)
+    };
+    let number = |name: &str| value(name).and_then(|v| v.parse::<u32>().ok());
+    let from_obs = value("obs") == Some("1")
+        || request
+            .lines()
+            .any(|line| line.to_ascii_lowercase().starts_with("user-agent:") && line.contains(" OBS/"));
+    if !from_obs {
+        return None;
+    }
+    Some(match (number("w"), number("h"), number("fit")) {
+        (Some(width), Some(height), Some(fit)) => ObsBox { width, height, fit: fit.min(100), outdated: false },
+        _ => ObsBox { width: 0, height: 0, fit: 0, outdated: true },
+    })
+}
+
+/// With the card in several scenes, the one that needs attention counts.
+fn remember_box(seen: &SeenBox, shown: ObsBox, now: Instant) {
+    let Ok(mut seen) = seen.lock() else { return };
+    if let Some((last, at)) = &*seen {
+        if last.fit < shown.fit && now.duration_since(*at) < Duration::from_secs(3) {
+            return;
+        }
+    }
+    *seen = Some((shown, now));
+}
+
 const OBS_WIDGET_HTML: &str = include_str!("obs_widget.html");
 
 /// The options come back in every answer of the server, so only a short query string is taken.
 fn is_query(options: &str) -> bool {
-    options.len() <= 400
+    options.len() <= 800
         && options.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'=' | b'&' | b'-'))
 }
 
@@ -285,9 +350,38 @@ mod tests {
         let obs = ObsOverlayManager::new(false, String::new());
         assert!(obs.set_options("style=card&theme=none&hidePaused=1").is_ok());
         assert_eq!(obs.status().options, "style=card&theme=none&hidePaused=1");
-        for bad in ["a=<b>", "a=%3C", "a=\"b\"", &"a".repeat(401)] {
+        for bad in ["a=<b>", "a=%3C", "a=\"b\"", &"a".repeat(801)] {
             assert!(obs.set_options(bad).is_err(), "{bad}");
         }
         assert_eq!(obs.status().options, "style=card&theme=none&hidePaused=1");
+    }
+
+    #[test]
+    fn knows_the_card_in_obs() {
+        let asked = |path: &str, agent: &str| {
+            box_of(&format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUser-Agent: {agent}\r\n\r\n"))
+        };
+        let browser = "Mozilla/5.0 Chrome/127.0.0.0 Safari/537.36";
+        let obs = "Mozilla/5.0 Chrome/127.0.0.0 OBS/31.0.0 Safari/537.36";
+        let small = Some(ObsBox { width: 380, height: 128, fit: 60, outdated: false });
+        assert_eq!(asked("/api/now-playing?w=380&h=128&fit=60", obs), small);
+        assert_eq!(asked("/api/now-playing?w=380&h=128&fit=60&obs=1", browser), small);
+        assert!(asked("/api/now-playing", obs).unwrap().outdated);
+        assert_eq!(asked("/api/now-playing?w=380&h=128&fit=60", browser), None);
+    }
+
+    #[test]
+    fn the_box_that_is_too_small_counts() {
+        let seen = SeenBox::default();
+        let start = Instant::now();
+        let shown = |fit| ObsBox { width: 1, height: 1, fit, outdated: false };
+        let after = |seconds, fit| {
+            remember_box(&seen, shown(fit), start + Duration::from_secs(seconds));
+            seen.lock().unwrap().as_ref().unwrap().0.fit
+        };
+        assert_eq!(after(0, 60), 60);
+        assert_eq!(after(1, 100), 60);
+        assert_eq!(after(4, 100), 100);
+        assert_eq!(after(5, 60), 60);
     }
 }

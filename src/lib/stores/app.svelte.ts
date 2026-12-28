@@ -96,6 +96,7 @@ interface PersistedSettings {
   downloadIncludeCovers?: boolean;
   ambientTintEnabled: boolean;
   lyricsVisualizerEnabled: boolean;
+  songWavesEnabled?: boolean;
   fullscreenBackground?: FullscreenBackground;
   uiScale: number;
   sidebarWidth: number;
@@ -188,6 +189,8 @@ class AppSettingsStore {
   downloadIncludeCovers = $state(true);
   ambientTintEnabled = $state(true);
   lyricsVisualizerEnabled = $state(true);
+  /** Moving waves for a song without lyrics. */
+  songWavesEnabled = $state(true);
   fullscreenBackground = $state<FullscreenBackground>("cover");
   uiScale = $state(DEFAULT_UI_SCALE);
   sidebarWidth = $state(228);
@@ -294,6 +297,7 @@ class AppSettingsStore {
     if (typeof saved.lyricsVisualizerEnabled === "boolean") {
       this.lyricsVisualizerEnabled = saved.lyricsVisualizerEnabled;
     }
+    if (typeof saved.songWavesEnabled === "boolean") this.songWavesEnabled = saved.songWavesEnabled;
     if (FULLSCREEN_BACKGROUNDS.some((background) => background.value === saved.fullscreenBackground)) {
       this.fullscreenBackground = saved.fullscreenBackground!;
     }
@@ -352,6 +356,7 @@ class AppSettingsStore {
         downloadIncludeCovers: this.downloadIncludeCovers,
         ambientTintEnabled: this.ambientTintEnabled,
         lyricsVisualizerEnabled: this.lyricsVisualizerEnabled,
+        songWavesEnabled: this.songWavesEnabled,
         fullscreenBackground: this.fullscreenBackground,
         uiScale: this.uiScale,
         sidebarWidth: this.sidebarWidth,
@@ -399,6 +404,17 @@ class AppSettingsStore {
 
   setFullscreenBackground(kind: FullscreenBackground) {
     this.fullscreenBackground = kind;
+    this.persist();
+  }
+
+  get showsSongWaves(): boolean {
+    return (
+      this.songWavesEnabled && !this.calm && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  toggleSongWaves() {
+    this.songWavesEnabled = !this.songWavesEnabled;
     this.persist();
   }
 

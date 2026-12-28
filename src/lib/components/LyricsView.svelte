@@ -9,8 +9,13 @@
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+  import SongWaves from "./SongWaves.svelte";
   import SungLine from "./SungLine.svelte";
+  import { lyricShift, setLyricShift } from "../lyricShift.svelte";
   import { followLines } from "../sungLine.svelte";
+
+  /** Under the full screen player, which has waves of its own. */
+  let { covered = false }: { covered?: boolean } = $props();
 
   let loading = $state(false);
   let lyrics = $state<LyricsResult | null>(null);
@@ -22,7 +27,6 @@
   // Only two lines before and after the sung one are shown, except while the user looks through the text.
   let browsing = $state(false);
   let browsingTimer: ReturnType<typeof setTimeout> | null = null;
-  let syncOffsetMs = $state(0);
   let ecoOverride = $state(false);
 
   const ecoPaused = $derived(appState.ecoMode && appState.ecoMinimalPanels && !ecoOverride);
@@ -48,6 +52,11 @@
 
   const track = $derived(spotifyStore.playback?.track ?? null);
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
+  const syncOffsetMs = $derived(lyricShift(track?.uri));
+
+  function shiftLyrics(ms: number) {
+    if (track) setLyricShift(track.uri, ms);
+  }
 
   const sung = followLines(() => ({
     lines: lyrics?.synced,
@@ -55,6 +64,10 @@
     playing: Boolean(spotifyStore.playback?.isPlaying),
   }));
   const activeLineIndex = $derived(sung.index);
+  const wordless = $derived(
+    Boolean(track && lyrics && !ecoPaused && !loading && !errorText && lyrics.synced.length === 0 && !lyrics.plain)
+  );
+  const waves = $derived(wordless && appState.showsSongWaves);
 
   $effect(() => {
     const current = track;
@@ -131,13 +144,16 @@
   function handleSeekLine(timeMs: number) {
     userScrollPausedUntil = 0;
     browsing = false;
-    void spotifyStore.seekTo(timeMs);
+    void spotifyStore.seekTo(Math.max(0, timeMs - syncOffsetMs));
   }
 </script>
 
 <!-- Reaches the top of the page only when no banner is above it. -->
 <div class="relative -mx-7 -mb-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl [.spox-view-enter:first-child>&]:-mt-6">
   <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
+  {#if waves && !covered}
+    <div class="spox-view-enter absolute inset-0"><SongWaves /></div>
+  {/if}
 
   <!-- Top Track Header -->
   <div class="@container relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.06] px-7 py-4">
@@ -236,17 +252,17 @@
       {/if}
       {#if lyrics && (lyrics.synced.length > 0 || lyrics.plain)}
         {#if lyrics.synced.length > 0}
-          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title={t("Senkron zaman kaydırma")}>
+          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title={t("Sözler şarkıya uymuyorsa kaydır. Bu şarkı için hatırlanır.")}>
             <button
               type="button"
-              onclick={() => (syncOffsetMs -= 500)}
+              onclick={() => shiftLyrics(syncOffsetMs - 500)}
               class="rounded px-1.5 py-0.5 hover:bg-white/[0.08] hover:text-white"
             >
               -0.5s
             </button>
             <button
               type="button"
-              onclick={() => (syncOffsetMs = 0)}
+              onclick={() => shiftLyrics(0)}
               class="px-1 tabular-nums text-[10.5px] text-[#c5c9d2]"
               title={t("Sıfırla")}
             >
@@ -254,7 +270,7 @@
             </button>
             <button
               type="button"
-              onclick={() => (syncOffsetMs += 500)}
+              onclick={() => shiftLyrics(syncOffsetMs + 500)}
               class="rounded px-1.5 py-0.5 hover:bg-white/[0.08] hover:text-white"
             >
               +0.5s
@@ -269,6 +285,21 @@
         >
           <Icon name="link" size={13} />
           <span class="hidden @5xl:inline">{t("Kopyala")}</span>
+        </button>
+      {/if}
+      {#if wordless && !appState.calm}
+        <button
+          type="button"
+          aria-pressed={appState.songWavesEnabled}
+          onclick={() => appState.toggleSongWaves()}
+          class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.songWavesEnabled
+            ? 'bg-white/[0.12] text-[#eceef2]'
+            : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
+          title={t("Dalga animasyonunu aç/kapat")}
+          aria-label={t("Dalga animasyonunu aç/kapat")}
+        >
+          <Icon name="waves" size={14} />
+          <span class="hidden @5xl:inline">{t("Animasyon")}</span>
         </button>
       {/if}
       <button
@@ -351,6 +382,11 @@
       <div class="my-auto mx-auto max-w-md rounded-2xl bg-white/[0.04] p-5 text-center text-xs text-[#a2a7b2]">
         {t("Sözler alınamadı: {0}", errorText)}
       </div>
+    {:else if waves}
+      <!-- The name is in the header. The waves have the room. -->
+      <p class="mt-auto text-center text-sm text-[#a2a7b2]">
+        {lyrics?.instrumental ? t("Enstrümantal parça") : t("Bu parçanın sözleri bulunamadı.")}
+      </p>
     {:else if !lyrics || !lyrics.found}
       <div class="my-auto flex flex-col items-center justify-center gap-2 text-center">
         <div class="text-lg font-medium text-[#eceef2]">{track.name}</div>

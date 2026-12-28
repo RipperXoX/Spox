@@ -313,6 +313,7 @@ pub fn run() {
             commands::get_obs_overlay_status,
             commands::set_obs_overlay_enabled,
             commands::set_obs_widget_options,
+            commands::put_card_into_obs,
             i18n::set_language,
             extras::twitch::get_twitch,
             extras::lastfm::get_lastfm,

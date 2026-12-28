@@ -1,21 +1,20 @@
 <script lang="ts">
-  import { percent, t } from "../i18n";
+  import { language, percent, t } from "../i18n";
   import { onDestroy, onMount, untrack, type Snippet } from "svelte";
   import {
     getLyrics,
     getObsOverlayStatus,
-    openExternalUrl,
     setObsOverlayEnabled,
     setObsWidgetOptions,
     type LyricLine,
     type ObsOverlayStatus,
   } from "../ipc/commands";
-  import { BUTTON, PRIMARY } from "../buttonStyles";
   import { errorMessage } from "../errorMessage";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import ColorPicker from "./ColorPicker.svelte";
   import Icon from "./Icon.svelte";
+  import ObsSetup from "./ObsSetup.svelte";
   import Segmented from "./Segmented.svelte";
   import SettingRow from "./SettingRow.svelte";
   import Toggle from "./Toggle.svelte";
@@ -37,60 +36,145 @@
     { value: "retro", label: "Retro" },
     { value: "none", label: t("Arka plansız") },
   ];
-  const percents = (...values: string[]) => values.map((value) => ({ value, label: percent(value) }));
-  const SIZES = percents("75", "100", "125", "150");
-  const OPACITIES = percents("40", "60", "80", "100");
   const CORNERS = [
     { value: "sharp", label: t("Keskin") },
     { value: "soft", label: t("Yumuşak") },
     { value: "round", label: t("Yuvarlak") },
   ];
-  const ALIGNS = [
+  const FONTS = [
+    { value: "default", label: t("Sade") },
+    { value: "modern", label: t("Modern") },
+    { value: "serif", label: t("Klasik") },
+    { value: "mono", label: t("Daktilo") },
+    { value: "hand", label: t("El yazısı") },
+    { value: "poster", label: t("Afiş") },
+  ];
+  const COLOUR_SOURCES = [
+    { value: "own", label: t("Kendim seçeyim") },
+    { value: "cover", label: t("Kapaktan al") },
+  ];
+  const INKS = [
+    { value: "auto", label: t("Temaya uygun") },
+    { value: "own", label: t("Kendim seçeyim") },
+  ];
+  const TEXT_ALIGNS = [
+    { value: "auto", label: t("Otomatik") },
     { value: "left", label: t("Sol") },
     { value: "center", label: t("Orta") },
     { value: "right", label: t("Sağ") },
   ];
-  const SWITCHES = [
+  const SIDES = [
+    { value: "left", label: t("Solda") },
+    { value: "right", label: t("Sağda") },
+  ];
+  const CLOCKS = [
+    { value: "both", label: t("Geçen ve toplam") },
+    { value: "left", label: t("Kalan") },
+  ];
+  const ANIMATIONS = [
+    { value: "rise", label: t("Yüksel") },
+    { value: "slide", label: t("Yandan kay") },
+    { value: "pop", label: t("Büyü") },
+    { value: "fade", label: t("Belir") },
+    { value: "none", label: t("Yok") },
+  ];
+  const STAYS = [
+    { value: "0", label: t("Hep") },
+    ...["5", "10", "20", "30"].map((s) => ({ value: s, label: t("{0} sn", s) })),
+  ];
+  const PLACES = [
+    { valign: "top", align: "left", label: t("Sol üst") },
+    { valign: "top", align: "center", label: t("Orta üst") },
+    { valign: "top", align: "right", label: t("Sağ üst") },
+    { valign: "middle", align: "left", label: t("Sol orta") },
+    { valign: "middle", align: "center", label: t("Tam orta") },
+    { valign: "middle", align: "right", label: t("Sağ orta") },
+    { valign: "bottom", align: "left", label: t("Sol alt") },
+    { valign: "bottom", align: "center", label: t("Orta alt") },
+    { valign: "bottom", align: "right", label: t("Sağ alt") },
+  ];
+  const PARTS = [
     { key: "cover", label: t("Kapak") },
     { key: "bar", label: t("İlerleme çubuğu") },
     { key: "time", label: t("Süre") },
     { key: "album", label: t("Albüm adı") },
+    { key: "label", label: t("\"Şu an çalıyor\" yazısı") },
     { key: "eq", label: t("Hareketli çubuklar") },
-    { key: "scroll", label: t("Uzun adları kaydır") },
-    { key: "hidePaused", label: t("Duraklatınca gizle") },
   ] as const;
+  /** The lyrics layout has room for these only. */
+  const LYRICS_PARTS = ["cover", "eq"];
+  const TABS = [
+    { value: "setup", label: t("OBS'e ekle") },
+    { value: "look", label: t("Görünüm#kart") },
+    { value: "place", label: t("Boyut ve yer") },
+    { value: "content", label: t("İçerik") },
+    { value: "motion", label: t("Hareket") },
+  ];
 
   // The names are those the widget page reads (src-tauri/src/extras/obs_widget.html).
-  const DEFAULTS = {
-    style: "card",
+  const LOOK = {
     theme: "dark",
-    accent: appState.accentColor.slice(1),
-    size: "100",
-    opacity: "100",
+    accentFrom: "own",
+    ink: "auto",
+    font: "default",
     corners: "soft",
-    align: "left",
+    opacity: "100",
+    shadow: "1",
+    edge: "1",
+  };
+  const DEFAULTS = {
+    ...LOOK,
+    style: "card",
     cover: "1",
     bar: "1",
     time: "1",
     album: "0",
+    label: "0",
     eq: "1",
+    text: "auto",
+    side: "left",
+    clock: "both",
+    accent: appState.accentColor.slice(1),
+    size: "100",
+    wide: "100",
+    align: "left",
+    valign: "top",
+    margin: "24",
     scroll: "1",
+    anim: "rise",
+    show: "0",
     hidePaused: "0",
   };
   type Options = typeof DEFAULTS;
 
+  /** Only colours, letters and edges, so every one goes with every layout and every content. */
+  const PRESETS: { label: string; look: Partial<typeof LOOK> }[] = [
+    { label: t("Sade"), look: {} },
+    { label: t("Cam"), look: { theme: "glass", corners: "round" } },
+    { label: t("Kapağın rengi"), look: { theme: "cover", accentFrom: "cover" } },
+    { label: t("Yarı saydam"), look: { accentFrom: "cover", opacity: "55", edge: "0", shadow: "0" } },
+    { label: "Neon", look: { theme: "neon", font: "modern" } },
+    { label: "Retro", look: { theme: "retro", corners: "sharp" } },
+    { label: t("Afiş"), look: { theme: "cover", font: "poster", corners: "sharp", edge: "0" } },
+    { label: t("Not kâğıdı"), look: { theme: "light", font: "hand", corners: "sharp", edge: "0" } },
+    { label: t("Arka plansız"), look: { theme: "none" } },
+  ];
+
+  const SCREEN = { width: 1920, height: 1080 };
+
   let status = $state<ObsOverlayStatus | null>(null);
   let options = $state<Options>({ ...DEFAULTS });
   let busy = $state(false);
-  let copied = $state(false);
-  let details = $state(false);
+  let tab = $state("look");
+  let beforeReset = $state.raw<Options | null>(null);
+  let stageWidth = $state(0);
   let page = $state("");
   let frame = $state<HTMLIFrameElement | null>(null);
   let frameReady = $state(false);
   let size = $state({ width: 380, height: 116 });
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const query = $derived(new URLSearchParams(options).toString());
+  const query = $derived(new URLSearchParams({ ...options, lang: language }).toString());
   const link = $derived(`${status?.baseUrl ?? "http://127.0.0.1:17492"}/obs`);
   const SAMPLE_LINES: LyricLine[] = [
     { timeMs: 70_000, text: t("Şarkının sözleri burada görünür") },
@@ -99,11 +183,24 @@
   let lines = $state.raw<LyricLine[]>(SAMPLE_LINES);
   const track = $derived(spotifyStore.playback?.track ?? null);
 
+  const box = $derived(status?.shownIn ?? null);
+  // A box only as big as the card leaves no choice of size or place.
+  const boxReady = $derived(Boolean(box && !box.outdated && box.fit >= 99 && Math.min(box.width, box.height) >= 480));
+  const lyrics = $derived(options.style === "lyrics");
+  const onScreen = $derived(tab === "place");
+  const shown = $derived(onScreen ? (boxReady && box ? box : SCREEN) : size);
+  const scale = $derived(
+    onScreen
+      ? Math.min(stageWidth / shown.width, 380 / shown.height)
+      : Math.min(1, Math.max(0, stageWidth - 24) / shown.width, 300 / shown.height)
+  );
+
   onMount(() => {
     void getObsOverlayStatus().then((next) => {
       status = next;
       const saved = Object.fromEntries(new URLSearchParams(next.options));
       options = { ...DEFAULTS, ...saved };
+      if (!boxReady) tab = "setup";
     });
     void import("../../../src-tauri/src/extras/obs_widget.html?raw").then((file) => (page = file.default));
     const onMessage = (event: MessageEvent) => {
@@ -113,7 +210,17 @@
       else if (widget?.width) size = { width: widget.width, height: widget.height };
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    // Tells whether OBS has the card and how big its box is.
+    const timer = setInterval(() => {
+      if (document.hidden || !status?.enabled || busy) return;
+      void getObsOverlayStatus().then((next) => {
+        if (!busy) status = next;
+      });
+    }, 2000);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearInterval(timer);
+    };
   });
 
   onDestroy(() => {
@@ -128,8 +235,22 @@
     );
   }
 
-  function set(key: keyof Options, value: string) {
-    options[key] = value;
+  function change(next: Partial<Options>) {
+    Object.assign(options, next);
+    beforeReset = null;
+    saveSoon();
+  }
+
+  const set = (key: keyof Options, value: string) => change({ [key]: value });
+
+  function reset() {
+    const before = beforeReset;
+    beforeReset = before ? null : $state.snapshot(options);
+    Object.assign(options, before ?? DEFAULTS);
+    saveSoon();
+  }
+
+  function saveSoon() {
     // Dragging in the colour field changes it many times a second.
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 250);
@@ -142,6 +263,10 @@
 
   $effect(() => {
     if (frameReady) tellFrame({ options: query });
+  });
+
+  $effect(() => {
+    if (frameReady) tellFrame({ screen: onScreen });
   });
 
   $effect(() => {
@@ -196,36 +321,58 @@
       const next = !(status?.enabled ?? false);
       if (next) await setObsWidgetOptions(query);
       status = await setObsOverlayEnabled(next);
+      if (next) tab = boxReady ? "look" : "setup";
     } catch (err) {
       spotifyStore.showToast(t("Yayın kartı açılamadı: {0}", errorMessage(err)));
     } finally {
       busy = false;
     }
   }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-      setTimeout(() => (copied = false), 2000);
-    } catch {
-      spotifyStore.showToast(t("Bağlantı kopyalanamadı"));
-    }
-  }
 </script>
 
-{#snippet field(label: string, control: Snippet)}
+{#snippet field(label: string, control: Snippet, hint?: string)}
   <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
-    <span class="text-[12px] text-[#b7bcc6]">{label}</span>
+    <div class="min-w-0">
+      <div class="text-[12px] text-[#b7bcc6]">{label}</div>
+      {#if hint}<div class="text-[11px] leading-snug text-[#787d89]">{hint}</div>{/if}
+    </div>
     {@render control()}
   </div>
 {/snippet}
 
-{#snippet choice(key: keyof Options, label: string, choices: { value: string; label: string }[])}
+{#snippet choice(key: keyof Options, label: string, choices: { value: string; label: string }[], hint?: string)}
   {#snippet control()}
     <Segmented {label} value={options[key]} options={choices} onSelect={(value) => set(key, value)} />
   {/snippet}
-  {@render field(label, control)}
+  {@render field(label, control, hint)}
+{/snippet}
+
+{#snippet slider(key: keyof Options, label: string, min: number, max: number, step: number, text: (value: string) => string, hint?: string)}
+  {#snippet control()}
+    <div class="flex items-center gap-3">
+      <input
+        type="range"
+        {min}
+        {max}
+        {step}
+        value={Number(options[key])}
+        style="--progress: {((Number(options[key]) - min) / (max - min)) * 100}%;"
+        oninput={(e) => set(key, e.currentTarget.value)}
+        aria-label={label}
+        aria-valuetext={text(options[key])}
+        class="spox-slider w-52"
+      />
+      <span class="w-12 text-right text-[12px] font-medium text-[#eceef2] tabular-nums">{text(options[key])}</span>
+    </div>
+  {/snippet}
+  {@render field(label, control, hint)}
+{/snippet}
+
+{#snippet toggleRow(key: keyof Options, label: string, hint?: string)}
+  {#snippet control()}
+    <Toggle checked={options[key] === "1"} {label} onToggle={() => set(key, options[key] === "1" ? "0" : "1")} />
+  {/snippet}
+  {@render field(label, control, hint)}
 {/snippet}
 
 <SettingRow title={t("Yayında göster (OBS)")} hint={t("Yayınına eklenebilen, saydam arka planlı şarkı kartı.")}>
@@ -237,83 +384,211 @@
   />
   {#snippet more()}
     {#if status?.enabled}
-      <div class="spox-view-enter mt-3.5 space-y-3">
-        <div class="spox-obs-stage no-scrollbar flex min-h-36 items-center overflow-x-auto rounded-xl p-3">
-          {#if page}
-            <iframe
-              bind:this={frame}
-              title={t("Yayın kartının önizlemesi")}
-              srcdoc={page}
-              sandbox="allow-scripts"
-              class="mx-auto block shrink-0 border-0"
-              style="width: {size.width}px; height: {size.height}px; color-scheme: light;"
-            ></iframe>
+      <div class="spox-view-enter mt-3.5 space-y-4">
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-3.5 py-2.5 text-[12px] leading-snug {box &&
+          (box.outdated || box.fit < 99)
+            ? 'bg-amber-400/10 text-amber-200'
+            : 'bg-white/[0.04] text-[#b7bcc6]'}"
+          role="status"
+        >
+          <div class="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
+            <span
+              class="h-2 w-2 shrink-0 rounded-full {!box
+                ? 'bg-[#656a75]'
+                : box.outdated || box.fit < 99
+                  ? 'bg-amber-300'
+                  : 'bg-emerald-400'}"
+            ></span>
+            {#if !box}
+              {t("Kart şu an OBS'te açık değil.")}
+            {:else if box.outdated}
+              {t("OBS'teki kart eski sürümde kalmış, bir kez yenilenmesi gerekiyor.")}
+            {:else if box.fit < 99}
+              {t(
+                "OBS'teki kutu çok küçük ({0} × {1}). Kart sığmak için {2} yerine {3} boyutunda görünüyor.",
+                box.width,
+                box.height,
+                percent(options.size),
+                percent(Math.round((Number(options.size) * box.fit) / 100))
+              )}
+            {:else}
+              {t("Kart OBS'te görünüyor ({0} × {1}).", box.width, box.height)}
+            {/if}
+          </div>
+          {#if !boxReady && tab !== "setup"}
+            <button
+              type="button"
+              onclick={() => (tab = "setup")}
+              class="shrink-0 font-semibold text-[#eceef2] underline-offset-2 hover:underline"
+            >
+              {box ? t("Nasıl düzeltirim?") : t("Nasıl eklerim?")}
+            </button>
           {/if}
         </div>
 
-        {@render choice("style", t("Düzen"), LAYOUTS)}
-        {@render choice("theme", t("Tema"), THEMES)}
-        {#snippet colour()}
-          <ColorPicker value={`#${options.accent}`} onChange={(hex) => set("accent", hex.slice(1))} />
-        {/snippet}
-        {@render field(t("Renk"), colour)}
-        {@render choice("size", t("Boyut"), SIZES)}
-
-        <div class="flex flex-wrap gap-1.5 pt-0.5">
-          {#each SWITCHES as item (item.key)}
-            {@const on = options[item.key] === "1"}
-            <button
-              type="button"
-              aria-pressed={on}
-              onclick={() => set(item.key, on ? "0" : "1")}
-              class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors {on
-                ? 'bg-white/[0.1] text-[#eceef2]'
-                : 'bg-white/[0.04] text-[#7d828e] hover:text-[#eceef2]'}"
+        <div
+          bind:clientWidth={stageWidth}
+          class="spox-obs-stage flex items-center justify-center overflow-hidden rounded-xl {onScreen ? '' : 'min-h-36 py-3'}"
+        >
+          <!-- A frame that starts without a size may stay unpainted. -->
+          {#if page && stageWidth > 0}
+            <div
+              class="overflow-hidden"
+              style="width: {shown.width * scale}px; height: {shown.height * scale}px; transition: none;"
             >
-              <Icon name={on ? "check" : "plus"} size={11} />
-              {item.label}
-            </button>
-          {/each}
+              <iframe
+                bind:this={frame}
+                title={t("Yayın kartının önizlemesi")}
+                srcdoc={page}
+                sandbox="allow-scripts"
+                class="block border-0"
+                style="width: {shown.width}px; height: {shown.height}px; transform: scale({scale}); transform-origin: 0 0; transition: none; color-scheme: light;"
+              ></iframe>
+            </div>
+          {/if}
         </div>
 
-        <button
-          type="button"
-          aria-expanded={details}
-          onclick={() => (details = !details)}
-          class="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
-        >
-          {t("Köşe, hiza ve saydamlık")}
-          <Icon name="chevron-down" size={12} class="transition-transform {details ? 'rotate-180' : ''}" />
-        </button>
-        {#if details}
-          <div class="spox-view-enter space-y-3">
-            {@render choice("corners", t("Köşeler"), CORNERS)}
-            {@render choice("align", t("OBS kutusundaki yeri"), ALIGNS)}
-            {#if options.theme !== "none"}
-              {@render choice("opacity", t("Arka plan"), OPACITIES)}
+        <Segmented label={t("Kart ayarları")} value={tab} options={TABS} onSelect={(next) => (tab = next)} />
+
+        {#if tab === "setup"}
+          <ObsSetup {link} {box} ready={boxReady} />
+        {:else if tab === "look"}
+          <div class="space-y-3.5">
+            {@render choice("style", t("Düzen"), LAYOUTS)}
+            <div>
+              <div class="mb-1.5 text-[12px] text-[#b7bcc6]">{t("Hazır görünümler")}</div>
+              <div class="flex flex-wrap gap-1.5">
+                {#each PRESETS as preset (preset.label)}
+                  {@const look = { ...LOOK, ...preset.look }}
+                  {@const active = Object.entries(look).every(([key, value]) => options[key as keyof Options] === value)}
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onclick={() => change(look)}
+                    class="rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors {active
+                      ? 'bg-[#eceef2] text-[#111214]'
+                      : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
+                  >
+                    {preset.label}
+                  </button>
+                {/each}
+              </div>
+            </div>
+            {@render choice("theme", t("Tema"), THEMES)}
+            {@render choice("accentFrom", t("Vurgu rengi"), COLOUR_SOURCES, t("Çubuk, etiket ve renkli temalar bu renkte olur."))}
+            {#snippet colour()}
+              <ColorPicker value={`#${options.accent}`} onChange={(hex) => set("accent", hex.slice(1))} />
+            {/snippet}
+            {#if options.accentFrom === "own"}
+              {@render field(t("Renk"), colour)}
             {/if}
+            {#snippet inkChoice()}
+              <Segmented
+                label={t("Yazı rengi")}
+                value={options.ink === "auto" ? "auto" : "own"}
+                options={INKS}
+                onSelect={(value) => set("ink", value === "auto" ? "auto" : "ffffff")}
+              />
+            {/snippet}
+            {@render field(t("Yazı rengi"), inkChoice)}
+            {#if options.ink !== "auto"}
+              {#snippet ink()}
+                <ColorPicker value={`#${options.ink}`} onChange={(hex) => set("ink", hex.slice(1))} />
+              {/snippet}
+              {@render field(t("Renk"), ink)}
+            {/if}
+            {@render choice("font", t("Yazı tipi"), FONTS)}
+            {@render choice("corners", t("Köşeler"), CORNERS)}
+            {#if options.theme !== "none"}
+              {@render slider("opacity", t("Arka planın doluluğu"), 0, 100, 5, percent)}
+              {@render toggleRow("edge", t("Kenar çizgisi"))}
+              {@render toggleRow("shadow", t("Gölge"))}
+            {/if}
+          </div>
+        {:else if tab === "place"}
+          <div class="space-y-3.5">
+            {@render slider("size", t("Boyut"), 50, 300, 5, percent)}
+            {@render slider("wide", t("Kartın eni"), 70, 180, 5, percent, t("Uzun şarkı adları için genişlet."))}
+            {#snippet places()}
+              <div class="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1.5" role="group" aria-label={t("Ekrandaki yeri")}>
+                {#each PLACES as place (place.label)}
+                  {@const active = options.align === place.align && options.valign === place.valign}
+                  <button
+                    type="button"
+                    title={place.label}
+                    aria-label={place.label}
+                    aria-pressed={active}
+                    onclick={() => change({ align: place.align, valign: place.valign })}
+                    class="h-6 w-11 rounded-md transition-colors {active
+                      ? 'bg-[#38d9e8]'
+                      : 'bg-white/[0.08] hover:bg-white/[0.18]'}"
+                  ></button>
+                {/each}
+              </div>
+            {/snippet}
+            {@render field(t("Ekrandaki yeri"), places)}
+            {@render slider("margin", t("Kenardan uzaklık"), 10, 200, 2, (value) => `${value} px`)}
+            {#if box && !boxReady && !box.outdated}
+              <div class="text-[11.5px] leading-snug text-amber-200">
+                {t("Boyut ve yer, OBS'teki kaynak ekran boyutunda olunca tam çalışır.")}
+              </div>
+            {/if}
+          </div>
+        {:else if tab === "content"}
+          <div class="space-y-3.5">
+            <div>
+              <div class="mb-1.5 text-[12px] text-[#b7bcc6]">{t("Kartta neler görünsün?")}</div>
+              <div class="flex flex-wrap gap-1.5">
+                {#each PARTS.filter((part) => !lyrics || LYRICS_PARTS.includes(part.key)) as item (item.key)}
+                  {@const on = options[item.key] === "1"}
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onclick={() => set(item.key, on ? "0" : "1")}
+                    class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors {on
+                      ? 'bg-white/[0.1] text-[#eceef2]'
+                      : 'bg-white/[0.04] text-[#7d828e] hover:text-[#eceef2]'}"
+                  >
+                    <Icon name={on ? "check" : "plus"} size={11} />
+                    {item.label}
+                  </button>
+                {/each}
+              </div>
+              {#if lyrics}
+                <div class="mt-1.5 text-[11px] leading-snug text-[#787d89]">
+                  {t("Sözü olmayan şarkılarda sözlerin yerinde şarkının adı ve sanatçısı görünür.")}
+                </div>
+              {/if}
+            </div>
+            {#if options.cover === "1" && options.style !== "vertical"}
+              {@render choice("side", t("Kapağın yeri"), SIDES)}
+            {/if}
+            {@render choice("text", t("Yazıların hizası"), TEXT_ALIGNS)}
+            {#if options.time === "1" && !lyrics}
+              {@render choice("clock", t("Süre nasıl yazılsın?"), CLOCKS)}
+            {/if}
+          </div>
+        {:else}
+          <div class="space-y-3.5">
+            {@render choice("anim", t("Giriş hareketi"), ANIMATIONS)}
+            {#if !lyrics}
+              {@render choice("show", t("Şarkı başlayınca ne kadar görünsün?"), STAYS, t("Süre dolunca kart gizlenir, yeni şarkıda geri gelir."))}
+            {/if}
+            {@render toggleRow("hidePaused", t("Duraklatınca gizle"))}
+            {@render toggleRow("scroll", t("Uzun adları kaydır"))}
           </div>
         {/if}
 
-        <div class="flex items-center gap-1.5 pt-1">
-          <input
-            type="text"
-            readonly
-            value={link}
-            onclick={(e) => e.currentTarget.select()}
-            class="h-8 min-w-0 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-[11px] text-[#c5c9d2] outline-none"
-            aria-label={t("OBS bağlantısı")}
-          />
-          <button type="button" onclick={() => void copyLink()} class={PRIMARY}>
-            {copied ? t("Kopyalandı") : t("Kopyala")}
+        {#if tab !== "setup"}
+          <button
+            type="button"
+            onclick={reset}
+            class="text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
+          >
+            {beforeReset ? t("Geri al") : t("Kartı ilk hâline döndür")}
           </button>
-          <button type="button" onclick={() => void openExternalUrl(link)} class={BUTTON}>
-            {t("Tarayıcıda aç")}
-          </button>
-        </div>
-        <div class="text-[11px] leading-snug text-[#787d89]">
-          {t("OBS'te Kaynaklar (+) → Tarayıcı'yı seç, bağlantıyı yapıştır ve boyutu {0} × {1} yap. Düzeni değiştirince boyutu da yenile, yoksa kart kutuya sığmak için küçülür. Burada değiştirdiklerin yayına kendiliğinden yansır.", size.width, size.height)}
-        </div>
+        {/if}
       </div>
     {/if}
   {/snippet}

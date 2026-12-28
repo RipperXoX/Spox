@@ -12,6 +12,7 @@
     onCreatePlaylist?: () => void;
     triggerClass?: string;
     triggerLabel?: string;
+    labelClass?: string;
   }
 
   let {
@@ -20,6 +21,7 @@
     onCreatePlaylist,
     triggerClass = "",
     triggerLabel = "",
+    labelClass = "",
   }: Props = $props();
 
   let open = $state(false);
@@ -113,7 +115,7 @@
 >
   <Icon name="list-plus" size={14} />
   {#if triggerLabel}
-    <span>{triggerLabel}</span>
+    <span class={labelClass}>{triggerLabel}</span>
   {/if}
 </button>
 

@@ -169,7 +169,10 @@ impl SystemManager {
         is_playing: bool,
     ) {
         #[cfg(target_os = "windows")]
-        taskbar::show_playback(title.is_some(), is_playing);
+        {
+            taskbar::show_playback(title.is_some(), is_playing);
+            taskbar::show_song(title, artist);
+        }
 
         let Ok(mut guard) = self.media_controls.lock() else {
             return;
