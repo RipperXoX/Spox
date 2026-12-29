@@ -6,6 +6,7 @@
 ### Düzeltmeler
 - **Girişte Kapanma:** Premium olmayan bir Spotify hesabıyla giriş yapınca Spox hiçbir şey söylemeden kapanıyor, sonraki açılışlarda da aynı şey oluyordu. Artık açık kalır, giriş ekranında nedenini yazar ve başka bir hesapla girmene izin verir. Spox'ta müzik çalmak için Spotify Premium gerekir.
 - **Premium Bitince:** Aboneliğin Spox açıkken biterse program kapanmaz, giriş ekranında bunu söyler.
+- **Eşlik Ederken Başka Şarkı:** Bir arkadaşına eşlik ederken şarkı sende tam bittiği anda onun sıradaki şarkısı yerine benzer bir şarkı çalabiliyor, sonra eşlik kendiliğinden bitiyordu. Artık her zaman arkadaşının şarkısı çalar.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

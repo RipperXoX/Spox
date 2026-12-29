@@ -40,7 +40,7 @@ impl LocalAudioEngine {
     pub async fn go_on_after_radios(self: std::sync::Arc<Self>) {
         while let Some(last) = self.radio_over_due.lock().await.recv().await {
             // What follows in a Jam is not up to a guest.
-            if !self.stands_alone(&last) && !self.is_guest() {
+            if !self.next_is_chosen_elsewhere() && !self.is_guest() {
                 self.go_on_after(&last).await;
             }
         }
@@ -54,6 +54,7 @@ impl LocalAudioEngine {
         let songs = songs_after(last, &played, self.radio_songs(last, NEXT_LOOKUP_LIMIT).await);
         let changed_mind = !self.is_last_pick(pick)
             || self.pauses.load(Ordering::Acquire) != pauses
+            || self.next_is_chosen_elsewhere()
             || self.status.read().await.is_playing;
         if songs.is_empty() || changed_mind {
             return;
@@ -119,6 +120,12 @@ impl LocalAudioEngine {
         *self.alone.lock().unwrap_or_else(|e| e.into_inner()) = song;
     }
 
+    /// While listening along with someone, their next song follows. It may be asked for in the very
+    /// moment the last one ends, so it does not matter which song `alone` names.
+    fn next_is_chosen_elsewhere(&self) -> bool {
+        self.alone.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
     fn stands_alone(&self, song: &str) -> bool {
         self.alone.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(song)
     }
@@ -155,6 +162,19 @@ mod tests {
         // Without a connection the song still plays.
         let song = vec!["spotify:track:a".to_string()];
         assert_eq!(engine.followed_by_radio(song.clone()).await, song);
+    }
+
+    #[tokio::test]
+    async fn no_radio_replaces_the_next_song_of_someone_else() {
+        let engine = std::sync::Arc::new(LocalAudioEngine::default());
+        assert!(!engine.next_is_chosen_elsewhere());
+        engine.play_alone(Some("spotify:track:a".into()));
+        // The next one was asked for just before the end of the first was noticed.
+        engine.play_alone(Some("spotify:track:b".into()));
+        assert!(!engine.stands_alone("spotify:track:a"));
+        assert!(engine.next_is_chosen_elsewhere());
+        engine.play_alone(None);
+        assert!(!engine.next_is_chosen_elsewhere());
     }
 
     #[test]
