@@ -1,6 +1,7 @@
 //! What the user saved, and the pages of artists, albums, shows and people.
 
 use super::AppState;
+use crate::audio::tags::LikedTags;
 use crate::spotify::{
     AlbumDetail, ArtistDetail, ArtistSummary, PagedTracks, PlaylistSummary, PodcastEpisode,
     PodcastShow, TrackItem, UserProfileView,
@@ -210,6 +211,17 @@ pub async fn get_liked_track_ids(state: State<'_, AppState>) -> Result<Vec<Strin
         return state.audio.fetch_spclient_liked_track_ids().await;
     }
     Ok(Vec::new())
+}
+
+/// The genres and moods of the liked songs. A song keeps its own for weeks.
+#[tauri::command]
+pub async fn get_liked_tags(state: State<'_, AppState>) -> Result<LikedTags, String> {
+    const KEY: &str = "liked_tags_v1";
+    const KEPT_SECS: i64 = 30 * 24 * 3600;
+    let known = state.cache.get_cached_json(KEY).ok().flatten().unwrap_or_default();
+    let tags = state.audio.liked_tags(known).await?;
+    let _ = state.cache.set_cached_json(KEY, tags.songs(), KEPT_SECS);
+    Ok(tags)
 }
 
 #[tauri::command]

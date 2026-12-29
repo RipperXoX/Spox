@@ -409,6 +409,8 @@ impl LocalAudioEngine {
         offset_uri: Option<&str>,
         position_ms: Option<u32>,
     ) -> Result<(), String> {
+        let picked = offset_uri.or_else(|| track_uris?.first().map(String::as_str));
+        self.blocked.starts(context_uri, picked);
         let session = self.open_session().await?;
         let token = access_token(&session).await?;
         let from_id = session.device_id();

@@ -403,7 +403,17 @@ body {
     transparent 100%
   );
 }
-
+/* Two people's tastes, one light from each side. */
+.spox-blend {
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(var(--spox-accent-rgb, 56, 217, 232), 0.2), transparent 55%),
+    radial-gradient(120% 160% at 100% 100%, rgba(236, 72, 153, 0.16), transparent 55%),
+    rgba(127, 127, 140, 0.1);
+}
+.spox-lines-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 14px, black calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, black 14px, black calc(100% - 22px), transparent);
+}
 .spox-scroll-x-mask {
   -webkit-mask-image: linear-gradient(to right, black 0%, black 93%, transparent 100%);
   mask-image: linear-gradient(to right, black 0%, black 93%, transparent 100%);

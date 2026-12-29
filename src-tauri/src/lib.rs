@@ -195,6 +195,8 @@ pub fn run() {
             tauri::async_runtime::spawn(system::cli::play_first_link(handle.clone()));
             tauri::async_runtime::spawn(extras::discord::keep_connected(handle.clone()));
             tauri::async_runtime::spawn(audio::jam::follow_song_of_host(handle.clone()));
+            tauri::async_runtime::spawn(audio::blocked::keep_out(handle.clone()));
+            tauri::async_runtime::spawn(system::alarm::keep(handle.clone()));
             commands::integrations::apply_discord_shows(&state);
             tauri::async_runtime::spawn(lists::backup::keep_backups(handle.clone()));
             tauri::async_runtime::spawn(lists::smart::keep_written(handle.clone()));
@@ -282,6 +284,7 @@ pub fn run() {
             commands::listening::get_people_news,
             commands::playlists::get_playlist_people,
             commands::library::get_liked_track_ids,
+            commands::library::get_liked_tags,
             commands::library::get_liked_tracks,
             commands::playlists::get_playlist_tracks,
             commands::discover::search_spotify,
@@ -323,6 +326,13 @@ pub fn run() {
             commands::integrations::set_obs_widget_options,
             commands::integrations::put_card_into_obs,
             i18n::set_language,
+            system::alarm::get_alarm,
+            system::alarm::set_alarm,
+            system::alarm::snooze_alarm,
+            system::alarm::take_ringing_alarm,
+            system::alarm::alarm_answered,
+            audio::blocked::get_blocked,
+            audio::blocked::set_blocked,
             audio::jam::get_jam,
             audio::jam::join_jam,
             audio::jam::leave_jam,

@@ -22,7 +22,14 @@ export interface Blend {
   members: BlendMember[];
   inviteLink: string | null;
   /** How well the tastes fit, in the words of Spotify. */
-  taste: { title: string; detail: string } | null;
+  taste: {
+    title: string;
+    detail: string;
+    /** Short previews that Spotify plays with the story. */
+    introAudio: string | null;
+    songAudio: string | null;
+    songImage: string | null;
+  } | null;
 }
 
 /** Resolves to the link of a new invitation. */

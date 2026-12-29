@@ -5,6 +5,7 @@ mod artist;
 mod ask;
 mod avatar;
 pub mod blend;
+pub mod blocked;
 mod catalog;
 mod collection;
 mod controls;
@@ -39,7 +40,7 @@ mod releases;
 mod search;
 pub mod social;
 mod storage;
-mod wire;
+pub mod tags;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::audio::key_retry::{KeyStep, LoadFailure};
@@ -81,7 +82,6 @@ use storage::{audio_files_dir, build_audio_cache};
 use tauri::{AppHandle, Emitter};
 use thiserror::Error;
 use tokio::sync::{mpsc, Mutex, RwLock};
-use wire::{decode_collection_page, encode_proto_int32, encode_proto_string};
 pub use logs::{
     clear_diagnostic_logs, get_diagnostic_logs, init_librespot_error_logger, start_log_file,
 };
@@ -225,6 +225,7 @@ pub struct LocalAudioEngine {
     jam: jam::SharedJam,
     /// The song that no radio follows.
     alone: std::sync::Mutex<Option<String>>,
+    pub blocked: blocked::Blocked,
     recovery: Arc<Recovery>,
     key_retry: mpsc::UnboundedSender<Duration>,
     key_retry_due: Mutex<mpsc::UnboundedReceiver<Duration>>,
@@ -282,6 +283,7 @@ impl LocalAudioEngine {
             watched_friends: Mutex::default(),
             jam: Default::default(),
             alone: Default::default(),
+            blocked: Default::default(),
             recovery: Arc::new(Recovery::default()),
             key_retry,
             key_retry_due: Mutex::new(key_retry_due),

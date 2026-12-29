@@ -2,7 +2,7 @@
   import { errorMessage } from "../errorMessage";
   import { t } from "../i18n";
   import { untrack } from "svelte";
-  import { cachedCoverUrl, getLyrics, type LyricsResult } from "../ipc/commands";
+  import { cachedCoverUrl, getLyrics, type LyricsResult, type TrackItem } from "../ipc/commands";
   import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
@@ -10,6 +10,7 @@
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+  import LyricsCardModal from "./LyricsCardModal.svelte";
   import SongWaves from "./SongWaves.svelte";
   import SungLine from "./SungLine.svelte";
   import { lyricShift, setLyricShift } from "../lyricShift.svelte";
@@ -52,6 +53,18 @@
   }
 
   const track = $derived(spotifyStore.playback?.track ?? null);
+  /** What the card is made of. It stays when the next song starts. */
+  let card = $state.raw<{ track: TrackItem; lines: string[]; startAt: number } | null>(null);
+
+  function openCard() {
+    if (!track || !lyrics) return;
+    const all = lyrics.synced.length > 0 ? lyrics.synced.map((l) => l.text) : (lyrics.plain ?? "").split("\n");
+    const isText = (line: string) => /[\p{L}\p{N}]/u.test(line);
+    const lines = all.map((line) => line.trim()).filter(isText);
+    if (lines.length === 0) return;
+    const before = all.slice(0, Math.max(0, activeLineIndex)).filter(isText).length;
+    card = { track, lines, startAt: before };
+  }
   const progressMs = $derived(spotifyStore.playback?.progressMs ?? 0);
   const syncOffsetMs = $derived(lyricShift(track?.uri));
 
@@ -287,6 +300,16 @@
           <Icon name="link" size={13} />
           <span class="hidden @5xl:inline">{t("Kopyala")}</span>
         </button>
+        <button
+          type="button"
+          onclick={openCard}
+          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 text-xs text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
+          title={t("Seçtiğin satırlardan paylaşılacak bir görsel hazırla")}
+          aria-label={t("Söz Kartı")}
+        >
+          <Icon name="image" size={13} />
+          <span class="hidden @5xl:inline">{t("Söz Kartı")}</span>
+        </button>
       {/if}
       {#if wordless && !appState.calm}
         <button
@@ -434,3 +457,7 @@
     {/if}
   </div>
 </div>
+
+{#if card}
+  <LyricsCardModal {...card} onClose={() => (card = null)} />
+{/if}

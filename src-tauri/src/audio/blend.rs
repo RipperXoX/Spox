@@ -43,9 +43,14 @@ pub struct BlendInvitation {
 
 /// How well the tastes of the members fit, in the words of Spotify.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TasteMatch {
     title: String,
     detail: String,
+    /// Short previews that Spotify plays with the story.
+    intro_audio: Option<String>,
+    song_audio: Option<String>,
+    song_image: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,7 +106,14 @@ fn parse_invitation(root: &Value) -> Option<BlendInvitation> {
 fn parse_taste(root: &Value) -> Option<TasteMatch> {
     let title = text(root, "/intro_story/title1/text").or_else(|| text(root, "/stories/0/subtitle/text"))?;
     let detail = text(root, "/stories/0/body/text").or_else(|| text(root, "/intro_story/subtitle1/text"));
-    Some(TasteMatch { title, detail: detail.unwrap_or_default() })
+    let preview = |path| text(root, path).filter(|url| url.starts_with("https://p.scdn.co/"));
+    Some(TasteMatch {
+        title,
+        detail: detail.unwrap_or_default(),
+        intro_audio: preview("/intro_story/audio_uri"),
+        song_audio: preview("/stories/0/audio_uri"),
+        song_image: text(root, "/stories/0/image").as_deref().and_then(normalize_spotify_image_url),
+    })
 }
 
 /// The part of an answer that Spox needs was not there.
@@ -146,6 +158,8 @@ impl LocalAudioEngine {
         };
         let group = match get("blend members", "get-invitation").await {
             Ok(group) => group,
+            // These say nothing about the playlist: signed out, too slow and too many requests.
+            Err(refusal @ Refusal { status: 401 | 408 | 429 }) => return Err(refused(refusal)),
             Err(Refusal { status: 400..=499 }) => return Ok(None),
             Err(refusal) => return Err(refused(refusal)),
         };
@@ -232,12 +246,17 @@ mod tests {
     #[test]
     fn reads_how_well_the_tastes_fit() {
         let taste = parse_taste(&json!({
-            "intro_story": { "title1": { "text": "%87 uyum" }, "subtitle1": { "text": "Harika" } },
-            "stories": [{ "body": { "text": "Sizi buluşturan şarkı: Gitsem Diyorum" } }],
+            "intro_story": {
+                "title1": { "text": "%87 uyum" }, "subtitle1": { "text": "Harika" },
+                "audio_uri": "https://p.scdn.co/mp3-preview/a",
+            },
+            "stories": [{ "audio_uri": "https://example.com/a", "body": { "text": "Sizi buluşturan şarkı: Gitsem Diyorum" } }],
         }))
         .unwrap();
         assert_eq!(taste.title, "%87 uyum");
         assert_eq!(taste.detail, "Sizi buluşturan şarkı: Gitsem Diyorum");
+        assert_eq!(taste.intro_audio.as_deref(), Some("https://p.scdn.co/mp3-preview/a"));
+        assert_eq!(taste.song_audio, None);
         assert_eq!(parse_taste(&json!({ "stories": [] })), None);
     }
 }

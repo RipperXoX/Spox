@@ -163,7 +163,7 @@
             class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.08]"
           >
             <PlaylistCover
-              imageUrl={pl.imageUrl}
+              playlistId={pl.id} imageUrl={pl.imageUrl}
               mosaicUrls={pl.mosaicUrls}
               alt={pl.name}
               sizeClass="h-7 w-7 shrink-0"

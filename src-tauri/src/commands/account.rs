@@ -114,6 +114,7 @@ pub async fn logout_spotify(app: AppHandle, state: State<'_, AppState>) -> Resul
     state.along.stop(&app);
     state.audio.shutdown().await;
     crate::audio::jam::forget(&app);
+    crate::audio::blocked::forget(&app);
     state.soloist.stop().await;
     state.system.update_os_media(None, None, None, None, None, false);
     state.discord.show_song(None);

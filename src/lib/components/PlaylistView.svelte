@@ -27,12 +27,16 @@
 
   let { tab, pid, onEdit }: Props = $props();
 
+  /** Kept in Spox itself, so it is not larger than it has to be. */
+  const BLEND_COVER_PX = 360;
   const CARE_PAGES = ["copies", "clean"] as const;
 
   let menuOpen = $state(false);
   let askedToRemove = $state(false);
   let coverInput = $state<HTMLInputElement | null>(null);
   let coverBusy = $state(false);
+  let scroller = $state<HTMLElement | null>(null);
+  const whole = $derived(blends.of(pid) !== null);
 
   const summary = $derived(spotifyStore.playlists.find((p) => p.id === pid));
   const tracks = $derived(spotifyStore.playlistTracks[pid] ?? []);
@@ -43,7 +47,7 @@
   const downloadedCount = $derived(downloadsStore.getPlaylistDownloadedCount(pid));
   const allDownloaded = $derived(downloadsStore.isPlaylistFullyDownloaded(pid));
   const downloading = $derived(Boolean(downloadsStore.downloadingLists[pid]));
-  const coverUrl = $derived(summary?.imageUrl ?? tab.imageUrl ?? null);
+  const coverUrl = $derived(blends.coverOf(pid) ?? summary?.imageUrl ?? tab.imageUrl ?? null);
   const mosaicUrls = $derived.by(() => {
     if (summary?.mosaicUrls?.length) return summary.mosaicUrls;
     if (tab.mosaicUrls?.length) return tab.mosaicUrls;
@@ -85,7 +89,8 @@
     if (!file || coverBusy) return;
     coverBusy = true;
     try {
-      await playlistEdits.setCover(pid, await toCoverImage(file));
+      if (blends.of(pid)) blends.setCover(pid, await toCoverImage(file, BLEND_COVER_PX));
+      else await playlistEdits.setCover(pid, await toCoverImage(file));
     } catch (err) {
       spotifyStore.showToast(t("Kapak değişmedi: {0}", errorMessage(err)));
     } finally {
@@ -94,13 +99,11 @@
   }
 </script>
 
-<input
-  bind:this={coverInput}
-  type="file"
-  accept="image/*"
-  onchange={(e) => void setCover(e)}
-  class="hidden"
-/>
+<!-- With its card above the songs a Blend scrolls as a whole, or little of the list would be seen. -->
+<div
+  bind:this={scroller}
+  class={whole ? "spox-page-scroll no-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto" : "contents"}
+>
 <div class="relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
   <PlaylistBackdrop coverUrl={coverUrl ?? mosaicUrls[0]} {tracks} />
   <div class="group relative h-32 w-32 shrink-0 max-lg:h-20 max-lg:w-20">
@@ -112,7 +115,7 @@
       roundedClass="rounded-2xl"
       iconSize={30}
     />
-    {#if canEdit}
+    {#if canEdit || blends.of(pid)}
       <button
         type="button"
         disabled={coverBusy}
@@ -129,7 +132,7 @@
 
   <div class="relative min-w-0 flex-1">
     <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-dim">
-      <span>{t("Çalma Listesi")}</span>
+      <span>{blends.of(pid) ? "Blend" : t("Çalma Listesi")}</span>
       {#if summary?.collaborative}
         <span class="text-accent-soft">{t("• Ortak")}</span>
       {/if}
@@ -140,7 +143,7 @@
     <h1 class="mt-0.5 truncate text-3xl font-bold tracking-tight text-ink">
       {tab.title}
     </h1>
-    {#if summary?.description}
+    {#if summary?.description && !blends.of(pid)}
       <p class="mt-1 line-clamp-1 text-xs text-mid">{summary.description}</p>
     {/if}
     <PlaylistPeople
@@ -440,9 +443,13 @@
     playlistId={pid}
     name={tab.title}
     ownerName={summary?.ownerName ?? tab.subtitle}
+    {tracks}
+    {coverUrl}
+    onPickCover={() => coverInput?.click()}
   />
   <TrackList
     {tracks}
+    page={whole ? scroller : null}
     contextUri={tab.playlistUri}
     playlistId={canEdit || summary?.collaborative ? pid : undefined}
     showFilter={true}
@@ -456,3 +463,11 @@
     onRetry={() => void spotifyStore.loadPlaylistTracks(pid, true)}
   />
 {/key}
+</div>
+<input
+  bind:this={coverInput}
+  type="file"
+  accept="image/*"
+  onchange={(e) => void setCover(e)}
+  class="hidden"
+/>

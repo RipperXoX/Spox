@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { locale, t } from "../i18n";
+  import { alarmStore } from "../stores/alarm.svelte";
   import { appState } from "../stores/app.svelte";
   import { sleepTimer } from "../stores/sleepTimer.svelte";
 
@@ -44,6 +45,22 @@
       class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
     >
       {t("Bu şarkı bitince")}
+    </button>
+    <div class="my-1 h-px bg-white/[0.06]"></div>
+    <button
+      type="button"
+      onclick={() => {
+        appState.alarmModal = true;
+        onClose();
+      }}
+      class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
+    >
+      <span>{t("Müzikle Uyan")}</span>
+      {#if alarmStore.view.nextAt}
+        <span class="text-[11px] text-accent-soft tabular-nums">
+          {new Date(alarmStore.view.nextAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
+        </span>
+      {/if}
     </button>
     {#if sleepTimer.endsAt || sleepTimer.afterSong}
       <div class="my-1 h-px bg-white/[0.06]"></div>

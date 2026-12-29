@@ -317,7 +317,7 @@ pub fn forget(app: &AppHandle) {
 }
 
 impl LocalAudioEngine {
-    fn known_jam(&self) -> Option<Jam> {
+    pub(super) fn known_jam(&self) -> Option<Jam> {
         self.jam.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 

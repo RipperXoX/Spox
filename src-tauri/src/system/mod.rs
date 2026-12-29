@@ -7,6 +7,7 @@
 //! - Frameless always-on-top Mini Player window
 //! - Customizable global shortcuts
 
+pub mod alarm;
 pub mod cli;
 pub mod discord_link;
 pub mod game;

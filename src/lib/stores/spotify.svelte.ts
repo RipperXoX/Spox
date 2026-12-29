@@ -56,6 +56,7 @@ import {
 } from "../ipc/commands";
 import { notificationsStore } from "./notifications.svelte";
 import { appState } from "./app.svelte";
+import { likedFilter } from "./likedFilter.svelte";
 import { downloadsStore } from "./downloads.svelte";
 import { sleepTimer } from "./sleepTimer.svelte";
 import { inOrder, orderOf, songsAround } from "../trackOrder.svelte";
@@ -1047,6 +1048,7 @@ class SpotifyStore {
       this.likedLoaded = false;
       this.likedLoadedWithEngine = false;
       this.likedIds = {};
+      likedFilter.clear();
       this.playlistTracks = {};
       this.playlistMeta = {};
       this.playlistLoadedWithEngine = {};
@@ -1102,6 +1104,7 @@ class SpotifyStore {
       this.likedLoaded = false;
       this.likedLoadedWithEngine = false;
       this.likedIds = {};
+      likedFilter.clear();
       this.playlistTracks = {};
       this.playlistMeta = {};
       this.playlistLoadedWithEngine = {};

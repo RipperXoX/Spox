@@ -1,8 +1,11 @@
 <script lang="ts">
   import { cachedCoverUrl } from "../ipc/commands";
+  import { blends } from "../stores/blends.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
+    /** Shows the picture the user chose for this Blend. */
+    playlistId?: string;
     imageUrl?: string | null;
     mosaicUrls?: string[];
     alt: string;
@@ -12,6 +15,7 @@
   }
 
   let {
+    playlistId,
     imageUrl = null,
     mosaicUrls = [],
     alt,
@@ -39,7 +43,8 @@
   );
   const resolvedSingle = $derived(
     !singleFailed
-      ? (cachedCoverUrl(imageUrl, boxPx) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null))
+      ? (blends.coverOf(playlistId) ??
+        cachedCoverUrl(imageUrl, boxPx) ?? (resolvedMosaic.length === 1 ? resolvedMosaic[0] : null))
       : resolvedMosaic.length === 1
         ? resolvedMosaic[0]
         : null

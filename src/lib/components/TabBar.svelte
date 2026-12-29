@@ -486,7 +486,7 @@
 
   <!-- Center: Prominent Search Bar with Floating Quick-Results Dropdown -->
   {#if spotifyStore.isAuthenticated}
-    <div bind:this={searchBoxEl} class="relative mx-2 w-full max-w-[460px] min-w-[220px]">
+    <div bind:this={searchBoxEl} data-tour="search" class="relative mx-2 w-full max-w-[460px] min-w-[220px]">
       <div
         class="flex h-9 w-full items-center gap-2.5 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.07] transition-colors focus-within:bg-raised focus-within:ring-white/[0.18]"
       >
@@ -674,7 +674,7 @@
                       : 'hover:bg-white/[0.06]'}"
                   >
                     <PlaylistCover
-                      imageUrl={pl.imageUrl}
+                      playlistId={pl.id} imageUrl={pl.imageUrl}
                       mosaicUrls={pl.mosaicUrls}
                       alt={pl.name}
                       sizeClass="h-9 w-9"
@@ -768,6 +768,7 @@
         class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {friendsOpen
           ? 'bg-white/[0.1] text-ink'
           : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"
+        data-tour="friends"
         title={t("Arkadaş Etkinliği")}
         aria-label={t("Arkadaş Etkinliği")}
         aria-pressed={friendsOpen}
@@ -826,6 +827,7 @@
       class="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'settings'
         ? 'bg-white/[0.1] text-ink'
         : 'text-mid hover:bg-white/[0.045] hover:text-soft'}"
+      data-tour="settings"
       title={t("Ayarlar")}
       aria-label={t("Ayarlar")}
     >

@@ -200,6 +200,7 @@ impl LocalAudioEngine {
 
     /// Returns only once the song really is in the queue.
     pub async fn add_to_play_queue(&self, track_uri: &str) -> Result<(), String> {
+        self.blocked.asked_for(&[track_uri.to_string()]);
         let (device, player) = self.active_player().await?;
         let count = |player: &Value| {
             next_tracks(player).iter().filter(|t| is_queued(t) && uri(t) == track_uri).count()
@@ -237,6 +238,7 @@ impl LocalAudioEngine {
 
     /// One request for any number of songs. `first` puts them right after the song that plays.
     pub async fn add_all_to_play_queue(&self, uris: &[String], first: bool) -> Result<(), String> {
+        self.blocked.asked_for(uris);
         let host = self.host_name().await;
         self.rewrite_queue(|tracks| Ok(with_added(tracks, uris, first, host.as_deref()))).await?;
         // A device that does not know this way says nothing about it.
@@ -255,8 +257,27 @@ impl LocalAudioEngine {
         self.rewrite_queue(|tracks| without(tracks, index, track_uri)).await
     }
 
+    pub(super) async fn take_out_of_queue(
+        &self,
+        is_unwanted: impl Fn(&TrackItem) -> bool,
+    ) -> Result<(), String> {
+        let (device, player) = self.active_player().await?;
+        let tracks = next_tracks(&player);
+        let places = song_places(tracks);
+        let uris: Vec<&str> = places.iter().take(SHOWN).map(|&i| uri(&tracks[i])).collect();
+        let songs = self.songs_of_queue(&uris).await?;
+        let unwanted: Vec<&str> =
+            songs.iter().filter(|song| is_unwanted(song)).map(|song| song.uri.as_str()).collect();
+        if unwanted.is_empty() {
+            return Ok(());
+        }
+        let rest = tracks.iter().filter(|track| !unwanted.contains(&uri(track))).cloned().collect();
+        self.send_queue(&device, &player, rest).await
+    }
+
     /// Plays a song of the queue and goes on from there.
     pub async fn jump_in_queue(&self, index: usize, track_uri: &str) -> Result<(), String> {
+        self.blocked.asked_for(&[track_uri.to_string()]);
         let (device, player) = self.active_player().await?;
         let tracks = next_tracks(&player);
         if place_of(tracks, index, track_uri)?.1 > 0 {

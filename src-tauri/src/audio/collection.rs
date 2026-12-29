@@ -1,15 +1,78 @@
 //! What the user saved: liked songs, shows and albums, and whom they follow.
 
 use super::{
-    decode_collection_page, encode_proto_int32, encode_proto_string, fetch_album_summaries_batch,
-    fetch_shows_batch, LocalAudioEngine, resolve_tracks_batch,
+    fetch_album_summaries_batch, fetch_shows_batch, LocalAudioEngine, resolve_tracks_batch,
 };
 use super::ask::{access_token, SPCLIENT};
 use crate::spotify::{AlbumSummary, PagedTracks, PodcastShow};
 use librespot_core::SpotifyUri;
+use serde_json::{json, Value};
 use std::time::Instant;
 
+const PAGE: i32 = 100;
+const MAX_PAGES: usize = 40;
+
+fn collection_page(text: &str) -> Option<(Vec<String>, Option<String>)> {
+    let page: Value = serde_json::from_str(text).ok()?;
+    let either = |value: &Value, snake: &str, camel: &str| {
+        value.get(snake).or_else(|| value.get(camel)).cloned().unwrap_or_default()
+    };
+    let items = page["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let uris = items
+        .iter()
+        .filter(|item| either(item, "is_removed", "isRemoved").as_bool() != Some(true))
+        .filter_map(|item| item["uri"].as_str().map(str::to_string))
+        .collect();
+    let next = either(&page, "next_page_token", "nextPageToken");
+    Some((uris, next.as_str().filter(|token| !token.is_empty()).map(str::to_string)))
+}
+
+fn parsed(uris: Vec<String>, prefix: &str) -> Vec<SpotifyUri> {
+    let mut seen = std::collections::HashSet::new();
+    uris.into_iter()
+        .filter(|uri| uri.starts_with(prefix) && seen.insert(uri.clone()))
+        .filter_map(|uri| SpotifyUri::from_uri(&uri).ok())
+        .collect()
+}
+
 impl LocalAudioEngine {
+    /// Everything in one of the lists of the library. This service refuses the usual type for
+    /// protobuf, so it is asked in JSON.
+    pub(super) async fn collection_uris(&self, set: &str) -> Result<Vec<String>, String> {
+        let session = self.open_session().await?;
+        let mut found = Vec::new();
+        let mut page = String::new();
+        for _ in 0..MAX_PAGES {
+            let answer = self
+                .http
+                .post(format!("{SPCLIENT}/collection/v2/paging"))
+                .bearer_auth(access_token(&session).await?)
+                .header("Accept", "application/json")
+                .json(&json!({
+                    "username": session.username(),
+                    "set": set,
+                    "pagination_token": page,
+                    "limit": PAGE,
+                }))
+                .send()
+                .await
+                .map_err(|e| format!("{set}: {e}"))?;
+            let status = answer.status();
+            let text = answer.text().await.map_err(|e| format!("{set}: {e}"))?;
+            if !status.is_success() {
+                let reason: String = text.replace(&session.username(), "***").chars().take(200).collect();
+                return Err(format!("{set}: {status} {reason}"));
+            }
+            let (uris, next) = collection_page(&text).ok_or_else(|| format!("{set}: not JSON"))?;
+            found.extend(uris);
+            match next {
+                Some(next) if next != page => page = next,
+                _ => return Ok(found),
+            }
+        }
+        Ok(found)
+    }
+
     pub async fn invalidate_liked_cache(&self) {
         *self.liked_uris_cache.write().await = None;
     }
@@ -185,74 +248,12 @@ impl LocalAudioEngine {
         offset: usize,
     ) -> Result<Vec<PodcastShow>, String> {
         let session = self.open_session().await?;
-        let username = session.username();
         let lim = limit.clamp(1, 50);
-        let target_end = offset.saturating_add(lim);
 
-        let mut seen = std::collections::HashSet::new();
-        let mut collected: Vec<SpotifyUri> = Vec::with_capacity(target_end);
-
-        // 1. Try SpClient `/collection/v2/paging` with valid show set names.
-        for set_name in ["shows", "show"] {
-            let mut next_token = String::new();
-            let mut set_ok = true;
-            for _ in 0..4 {
-                let mut req_bytes = Vec::with_capacity(96);
-                encode_proto_string(&mut req_bytes, 1, &username);
-                encode_proto_string(&mut req_bytes, 2, set_name);
-                encode_proto_string(&mut req_bytes, 3, &next_token);
-                encode_proto_int32(&mut req_bytes, 4, 50);
-
-                let mut headers = http::HeaderMap::new();
-                headers.insert(
-                    http::header::CONTENT_TYPE,
-                    http::header::HeaderValue::from_static("application/x-protobuf"),
-                );
-                headers.insert(
-                    http::header::ACCEPT,
-                    http::header::HeaderValue::from_static("application/x-protobuf"),
-                );
-
-                let Ok(bytes) = session
-                    .spclient()
-                    .request(
-                        &http::Method::POST,
-                        "/collection/v2/paging",
-                        Some(headers),
-                        Some(&req_bytes),
-                    )
-                    .await
-                else {
-                    set_ok = false;
-                    break;
-                };
-
-                let (raw_uris, token_opt) = decode_collection_page(&bytes);
-                for uri_str in raw_uris {
-                    let full_uri = if uri_str.starts_with("spotify:show:") {
-                        uri_str
-                    } else if !uri_str.contains(':') {
-                        format!("spotify:show:{uri_str}")
-                    } else {
-                        continue;
-                    };
-                    if !seen.insert(full_uri.clone()) {
-                        continue;
-                    }
-                    if let Ok(parsed) = SpotifyUri::from_uri(&full_uri) {
-                        collected.push(parsed);
-                    }
-                }
-
-                if collected.len() >= target_end {
-                    break;
-                }
-                match token_opt {
-                    Some(t) if !t.is_empty() && t != next_token => next_token = t,
-                    _ => break,
-                }
-            }
-            if set_ok {
+        let mut collected = Vec::new();
+        for set in ["show", "shows"] {
+            if let Ok(uris) = self.collection_uris(set).await {
+                collected = parsed(uris, "spotify:show:");
                 break;
             }
         }
@@ -330,58 +331,7 @@ impl LocalAudioEngine {
         }
 
         // 3. Final fallback: scan `"collection"` set for `spotify:show:` URIs.
-        let mut next_token = String::new();
-        for _ in 0..4 {
-            let mut req_bytes = Vec::with_capacity(96);
-            encode_proto_string(&mut req_bytes, 1, &username);
-            encode_proto_string(&mut req_bytes, 2, "collection");
-            encode_proto_string(&mut req_bytes, 3, &next_token);
-            encode_proto_int32(&mut req_bytes, 4, 100);
-
-            let mut headers = http::HeaderMap::new();
-            headers.insert(
-                http::header::CONTENT_TYPE,
-                http::header::HeaderValue::from_static("application/x-protobuf"),
-            );
-            headers.insert(
-                http::header::ACCEPT,
-                http::header::HeaderValue::from_static("application/x-protobuf"),
-            );
-
-            let Ok(bytes) = session
-                .spclient()
-                .request(
-                    &http::Method::POST,
-                    "/collection/v2/paging",
-                    Some(headers),
-                    Some(&req_bytes),
-                )
-                .await
-            else {
-                break;
-            };
-
-            let (raw_uris, token_opt) = decode_collection_page(&bytes);
-            for uri_str in raw_uris {
-                if !uri_str.starts_with("spotify:show:") {
-                    continue;
-                }
-                if !seen.insert(uri_str.clone()) {
-                    continue;
-                }
-                if let Ok(parsed) = SpotifyUri::from_uri(&uri_str) {
-                    collected.push(parsed);
-                }
-            }
-            if collected.len() >= target_end {
-                break;
-            }
-            match token_opt {
-                Some(t) if !t.is_empty() && t != next_token => next_token = t,
-                _ => break,
-            }
-        }
-
+        collected = parsed(self.collection_uris("collection").await?, "spotify:show:");
         let show_uris: Vec<SpotifyUri> = collected.into_iter().skip(offset).take(lim).collect();
         if show_uris.is_empty() {
             return Ok(Vec::new());
@@ -398,12 +348,7 @@ impl LocalAudioEngine {
         offset: usize,
     ) -> Result<Vec<AlbumSummary>, String> {
         let session = self.open_session().await?;
-        let username = session.username();
         let lim = limit.clamp(1, 50);
-        let target_end = offset.saturating_add(lim);
-
-        let mut seen = std::collections::HashSet::new();
-        let mut collected: Vec<SpotifyUri> = Vec::with_capacity(target_end);
 
         // 1. Try Login5 `/v1/me/albums` first (fast, exact saved-album order, 1 call).
         if let Ok(token) = access_token(&session).await {
@@ -474,58 +419,7 @@ impl LocalAudioEngine {
         }
 
         // 2. Fallback: scan SpClient `"collection"` set for `spotify:album:` URIs (zero 429).
-        let mut next_token = String::new();
-        for _ in 0..8 {
-            let mut req_bytes = Vec::with_capacity(96);
-            encode_proto_string(&mut req_bytes, 1, &username);
-            encode_proto_string(&mut req_bytes, 2, "collection");
-            encode_proto_string(&mut req_bytes, 3, &next_token);
-            encode_proto_int32(&mut req_bytes, 4, 200);
-
-            let mut headers = http::HeaderMap::new();
-            headers.insert(
-                http::header::CONTENT_TYPE,
-                http::header::HeaderValue::from_static("application/x-protobuf"),
-            );
-            headers.insert(
-                http::header::ACCEPT,
-                http::header::HeaderValue::from_static("application/x-protobuf"),
-            );
-
-            let Ok(bytes) = session
-                .spclient()
-                .request(
-                    &http::Method::POST,
-                    "/collection/v2/paging",
-                    Some(headers),
-                    Some(&req_bytes),
-                )
-                .await
-            else {
-                break;
-            };
-
-            let (raw_uris, token_opt) = decode_collection_page(&bytes);
-            for uri_str in raw_uris {
-                if !uri_str.starts_with("spotify:album:") {
-                    continue;
-                }
-                if !seen.insert(uri_str.clone()) {
-                    continue;
-                }
-                if let Ok(parsed) = SpotifyUri::from_uri(&uri_str) {
-                    collected.push(parsed);
-                }
-            }
-            if collected.len() >= target_end {
-                break;
-            }
-            match token_opt {
-                Some(t) if !t.is_empty() && t != next_token => next_token = t,
-                _ => break,
-            }
-        }
-
+        let collected = parsed(self.collection_uris("collection").await?, "spotify:album:");
         let album_uris: Vec<SpotifyUri> = collected.into_iter().skip(offset).take(lim).collect();
         if album_uris.is_empty() {
             return Ok(Vec::new());
@@ -712,3 +606,16 @@ pub(super) struct LikedCacheEntry {
 }
 
 pub(super) const LIKED_MEMORY_TTL_SECS: u64 = 300;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_page_of_a_collection() {
+        let page = r#"{"items":[{"uri":"spotify:artist:a","added_at":1},{"uri":"spotify:artist:b","is_removed":true}],"next_page_token":"x"}"#;
+        assert_eq!(collection_page(page), Some((vec!["spotify:artist:a".to_string()], Some("x".to_string()))));
+        assert_eq!(collection_page(r#"{"nextPageToken":""}"#), Some((vec![], None)));
+        assert_eq!(collection_page("<html>"), None);
+    }
+}

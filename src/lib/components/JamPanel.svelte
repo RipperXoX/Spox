@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fly, slide } from "svelte/transition";
+  import { fly, scale, slide } from "svelte/transition";
   import { flip } from "svelte/animate";
   import { t } from "../i18n";
   import { cachedCoverUrl, type TrackItem } from "../ipc/commands";
-  import { BUTTON, DANGER, PRIMARY } from "../buttonStyles";
+  import { BUTTON, DANGER } from "../buttonStyles";
   import { getQrCode, type JamMember } from "../ipc/together";
   import type { JamAct } from "../jamActs";
   import { withKeys } from "../queueOrder";
@@ -12,6 +12,7 @@
   import { discordStore } from "../stores/discord.svelte";
   import { jamStore } from "../stores/jam.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { tabsStore } from "../stores/tabs.svelte";
   import Faces from "./Faces.svelte";
   import Icon from "./Icon.svelte";
   import JoinRequests from "./JoinRequests.svelte";
@@ -165,6 +166,41 @@
   {/if}
 {/snippet}
 
+<!-- Somebody's picture, which opens their profile. The one who started the Jam has a mark. -->
+{#snippet profile(who: JamMember, size: number)}
+  <button
+    type="button"
+    disabled={!who.username}
+    onclick={() => tabsStore.openUserProfileTab({ id: who.username, name: who.name })}
+    class="relative block shrink-0 rounded-full outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-accent enabled:hover:scale-105"
+    title={who.isMe ? t("Sen") : who.name}
+    aria-label={who.name}
+  >
+    <Faces people={[who]} {size} />
+    {#if who.isHost && size > 40}
+      <span
+        class="absolute -right-0.5 -bottom-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-accent text-inverse"
+        title={t("Jam'i başlattı")}
+      >
+        <Icon name="music" size={10} />
+      </span>
+    {/if}
+  </button>
+{/snippet}
+
+<!-- A song with the picture of who added it on its corner. -->
+{#snippet coverBy(song: TrackItem, size: number, by: JamMember | null)}
+  <div class="relative shrink-0">
+    {@render cover(song, size)}
+    {#if by}
+      <span class="absolute -right-2 -bottom-1.5 rounded-full" title={addedBy(by)}>
+        <Faces people={[by]} size={Math.round(size * 0.5)} />
+        <span class="sr-only">{addedBy(by)}</span>
+      </span>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet label(text: string)}
   <div class="px-2 pt-2 pb-1 text-[11px] font-medium text-mid">{text}</div>
 {/snippet}
@@ -179,20 +215,24 @@
     <div class="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2">
       <JoinRequests />
       <div class="shrink-0 rounded-2xl bg-accent/10 p-3.5">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5">
-          <Faces people={jam.members} size={34} most={3} />
-          <div class="min-w-20 flex-1">
-            <h3 class="truncate text-[14px] font-semibold text-ink">{jamStore.title}</h3>
-            <div class="truncate text-[11.5px] text-dim">{t("{0} kişi", jam.members.length)}</div>
-          </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          {#each jam.members as member (member.id)}
+            <div animate:flip={{ duration: motionMs }} in:scale={{ start: 0.6, duration: motionMs }}>
+              {@render profile(member, 50)}
+            </div>
+          {/each}
           {#if link}
             <button
               type="button"
               aria-expanded={inviting}
               onclick={() => (invites = !inviting)}
-              class="{inviting ? BUTTON : PRIMARY} shrink-0"
+              class="flex h-[50px] w-[50px] items-center justify-center rounded-full border-[1.5px] border-dashed transition-colors {inviting
+                ? 'border-ink bg-white/[0.12] text-ink'
+                : 'border-mid text-soft hover:border-ink hover:bg-white/[0.08] hover:text-ink'}"
+              title={inviting ? t("Daveti gizle") : t("Davet Et")}
+              aria-label={inviting ? t("Daveti gizle") : t("Davet Et")}
             >
-              {inviting ? t("Gizle") : t("Davet Et")}
+              <Icon name={inviting ? "close" : "plus"} size={inviting ? 15 : 19} />
             </button>
           {/if}
         </div>
@@ -237,8 +277,8 @@
       </div>
 
       {#if playing}
-        <div class="mt-3 flex shrink-0 items-center gap-3 px-1">
-          {@render cover(playing, 48)}
+        <div class="mt-3 mb-2 flex shrink-0 items-center gap-4 px-1">
+          {@render coverBy(playing, 56, adder)}
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-medium text-ink" title={playing.name}>{playing.name}</div>
             <div class="truncate text-[11.5px] text-dim">{playing.artists.join(", ")}</div>
@@ -261,12 +301,6 @@
               ? t("Sende de çalıyor. Duraklatırsan yalnızca sende durur.")
               : t("Müzik Jam'i başlatanın cihazından çalıyor.")}
           </p>
-        {/if}
-        {#if adder}
-          <div class="mt-2 flex shrink-0 items-center gap-1.5 px-1 text-[11.5px] text-dim">
-            <Faces people={[adder]} size={18} />
-            <span class="truncate">{addedBy(adder)}</span>
-          </div>
         {/if}
       {/if}
 
@@ -297,15 +331,12 @@
               {:else if i === queued}
                 {@render label(t("Listeden devam"))}
               {/if}
-              <div class="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
-                {@render cover(song, 36)}
+              <div class="flex items-center gap-3.5 rounded-xl px-2 py-1.5">
+                {@render coverBy(song, 40, by)}
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-[12.5px] text-ink" title={song.name}>{song.name}</div>
-                  <div class="truncate text-[11.5px] text-mid">
-                    {by ? addedBy(by) : song.artists.join(", ")}
-                  </div>
+                  <div class="truncate text-[11.5px] text-mid">{song.artists.join(", ")}</div>
                 </div>
-                {#if by}<Faces people={[by]} size={24} />{/if}
                 {#if jam.isHost || !jam.songsOnly}
                   <button
                     type="button"
@@ -327,45 +358,49 @@
             <div
               animate:flip={{ duration: motionMs }}
               in:fly={{ y: -8, duration: motionMs }}
-              class="flex items-start gap-2.5 px-2 py-2"
+              class="flex items-center gap-3 px-2 py-2"
             >
-              <Faces people={act.who ? [act.who] : []} size={28} />
+              {#if act.who}
+                {@render profile(act.who, 36)}
+              {:else}
+                <span title={t("Bir konuk")}><Faces people={[]} size={36} /></span>
+              {/if}
               <div class="min-w-0 flex-1">
-                <div class="text-[12.5px] leading-snug text-dim">
-                  <span class="font-semibold text-ink">{nameOf(act.who)}</span>
+                <span class="sr-only">{nameOf(act.who)}</span>
+                {#if act.song}
+                  <div class="truncate text-[12.5px] font-medium text-ink" title={act.song}>{act.song}</div>
+                {/if}
+                <div class="truncate first-letter:uppercase {act.song ? 'text-[11.5px] text-mid' : 'text-[12.5px] text-soft'}">
                   {said(act)}
                 </div>
-                {#if act.song}
-                  <div class="mt-0.5 truncate text-[11.5px] text-soft" title={act.song}>{act.song}</div>
-                {/if}
               </div>
-              <span class="shrink-0 pt-px text-[11px] text-mid">{ago(act.at)}</span>
+              <span class="shrink-0 text-[11px] text-mid">{ago(act.at)}</span>
             </div>
           {:else}
             {@render empty(t("Biri katılınca, şarkı ekleyince ya da geçince burada görünür."))}
           {/each}
         {:else}
-          <ul>
+          <ul class="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 pt-1">
             {#each jam.members as member (member.id)}
-              <li class="flex items-center gap-2.5 px-2 py-1.5">
-                <Faces people={[member]} size={32} />
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-[12.5px] text-ink">{member.name}</div>
-                  {#if member.isHost || member.isMe}
-                    <div class="truncate text-[11.5px] text-mid">
-                      {[member.isMe ? t("Sen") : "", member.isHost ? t("Jam'i başlattı") : ""].filter(Boolean).join(" · ")}
-                    </div>
-                  {/if}
+              <li
+                animate:flip={{ duration: motionMs }}
+                class="group relative flex flex-col items-center rounded-2xl bg-white/[0.04] px-2 pt-4 pb-3 text-center"
+              >
+                {@render profile(member, 64)}
+                <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink" title={member.name}>
+                  {member.isMe ? t("Sen") : member.name}
                 </div>
+                <div class="text-[11px] text-mid">{member.isHost ? t("Jam'i başlattı") : t("Katıldı")}</div>
                 {#if jam.isHost && !member.isMe}
                   <button
                     type="button"
                     disabled={jamStore.busy}
                     onclick={() => void jamStore.remove(member)}
-                    class="h-7 shrink-0 rounded-lg px-2 text-[11.5px] text-dim transition-colors hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
+                    class="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-lg text-mid opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-red-300 disabled:opacity-50"
+                    title={t("Çıkar")}
                     aria-label={t("{0} kişisini Jam'den çıkar", member.name)}
                   >
-                    {t("Çıkar")}
+                    <Icon name="close" size={11} />
                   </button>
                 {/if}
               </li>

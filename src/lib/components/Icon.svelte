@@ -51,7 +51,9 @@
     | "users"
     | "bell"
     | "download"
-    | "image";
+    | "image"
+    | "block"
+    | "alarm";
 
   interface Props {
     name: IconName;
@@ -231,5 +233,11 @@
     <rect x="3" y="4" width="18" height="16" rx="2.5" />
     <circle cx="8.5" cy="9.5" r="1.5" />
     <path d="m4 18 5.5-5.5 3.5 3.5 3-3 4.5 4.5" />
+  {:else if name === "block"}
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m6 6 12 12" />
+  {:else if name === "alarm"}
+    <circle cx="12" cy="13" r="7.5" />
+    <path d="M12 9v4l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6" />
   {/if}
 </svg>

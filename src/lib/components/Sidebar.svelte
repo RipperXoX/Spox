@@ -40,6 +40,7 @@
 </script>
 
 <aside
+  data-tour="sidebar"
   style={appState.layout === "compact" ? "" : `width: ${appState.sidebarWidth}px;`}
   class="flex shrink-0 flex-col rounded-2xl bg-panel p-2.5 {appState.layout === 'compact'
     ? 'w-[68px] items-center'

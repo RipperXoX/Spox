@@ -2,12 +2,12 @@
   import { t } from "../i18n";
   import { itemMenu } from "../itemMenu.svelte";
   import { cachedCoverUrl } from "../ipc/commands";
-  import { getRecap, saveRecapImage, type Recap, type RecapSpan } from "../ipc/recap";
-  import { showDownloadedFile } from "../ipc/lists";
+  import { getRecap, type Recap, type RecapSpan } from "../ipc/recap";
   import { BUTTON, PRIMARY } from "../buttonStyles";
   import { errorMessage } from "../errorMessage";
   import { busiestHour, hourText, listenedTime, recapRange } from "../recap";
-  import { drawRecap, pngOf } from "../recapCard";
+  import { shareCard } from "../cardCanvas";
+  import { drawRecap } from "../recapCard";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -53,23 +53,8 @@
     if (!recap) return;
     busy = true;
     try {
-      const png = await pngOf(await drawRecap(recap, shownSpan, appState.accentColor));
-      if (copy) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-        spotifyStore.showToast(t("Kart kopyalandı, istediğin yere yapıştır"));
-        return;
-      }
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",")[1]);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(png);
-      });
-      const path = await saveRecapImage(`Spox ${recapRange(shownSpan, recap)}`, data);
-      spotifyStore.showToast(t("Kart İndirilenler klasörüne kaydedildi"), {
-        label: t("Göster"),
-        run: () => void showDownloadedFile(path).catch((err) => spotifyStore.showToast(errorMessage(err))),
-      });
+      const card = await drawRecap(recap, shownSpan, appState.accentColor);
+      await shareCard(card, copy ? null : `Spox ${recapRange(shownSpan, recap)}`);
     } catch (err) {
       spotifyStore.showToast(errorMessage(err));
     } finally {

@@ -223,5 +223,7 @@
  "Çalınacak bir şey yok.": "There is nothing to play.",
  "Birine eşlik etmek için önce Jam'den ayrıl.": "Leave the Jam first to listen along with someone.",
  "Bu komut bilinmiyor.": "This command is unknown.",
- "Jam başlatmak için Spotify Premium gerekir.": "Starting a Jam needs Spotify Premium."
+ "Jam başlatmak için Spotify Premium gerekir.": "Starting a Jam needs Spotify Premium.",
+ "Yalnızca şarkılar ve sanatçılar engellenebilir.": "Only songs and artists can be blocked.",
+ "Alarmın saati ya da müziği eksik.": "The alarm is missing its time or its music."
 }

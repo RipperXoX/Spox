@@ -9,7 +9,9 @@
   import { appState } from "../stores/app.svelte";
   import { inOrder, orderOf, setOrder, type SortKey } from "../trackOrder.svelte";
   import { TrackSelection } from "../trackSelection.svelte";
+  import { blockedStore } from "../stores/blocked.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
+  import BlockItems from "./BlockItems.svelte";
   import Icon from "./Icon.svelte";
   import PlayingBars from "./PlayingBars.svelte";
   import PlayTimesItem from "./PlayTimesItem.svelte";
@@ -29,6 +31,8 @@
     /** Shown instead of an empty list when the songs could not be loaded. */
     errorText?: string | null;
     onRetry?: () => void;
+    /** Set when the page scrolls as a whole and the list does not on its own. */
+    page?: HTMLElement | null;
   }
 
   let {
@@ -44,6 +48,7 @@
     onLoadMore,
     errorText = null,
     onRetry,
+    page = null,
   }: Props = $props();
 
   const OVERSCAN = 8;
@@ -197,7 +202,7 @@
   const offsetY = $derived(startIndex * rowHeight);
 
   $effect(() => {
-    const el = viewportEl;
+    const el = page ?? viewportEl;
     if (!el) return;
     viewportHeight = el.clientHeight || 520;
     const ro = new ResizeObserver((entries) => {
@@ -208,9 +213,25 @@
     return () => ro.disconnect();
   });
 
+  $effect(() => {
+    const [el, list] = [page, viewportEl];
+    if (!el || !list) return;
+    const onScroll = () => {
+      scrollTop = Math.max(0, el.getBoundingClientRect().top - list.getBoundingClientRect().top);
+      loadAhead(el);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  });
+
   function handleScroll(e: Event) {
+    if (page) return;
     const el = e.currentTarget as HTMLDivElement;
     scrollTop = el.scrollTop;
+    loadAhead(el);
+  }
+
+  function loadAhead(el: HTMLElement) {
 
     // Infinite scroll: proactively prefetch next batch 1400px before reaching the bottom!
     if (
@@ -317,6 +338,8 @@
     prevFilterText = f;
     prevSortKey = s;
     prevSortAsc = a;
+    // A page that scrolls as a whole stays where the filter is.
+    if (page) return;
     scrollTop = 0;
     if (viewportEl) {
       viewportEl.scrollTop = 0;
@@ -406,7 +429,7 @@
   <div
     bind:this={rootEl}
     role="presentation"
-    class="@container relative flex min-h-0 flex-1 flex-col"
+    class="@container relative flex flex-col {page ? 'shrink-0' : 'min-h-0 flex-1'}"
     onpointerenter={() => (pointerInside = true)}
     onpointerleave={() => (pointerInside = false)}
   >
@@ -477,10 +500,10 @@
     <div
       bind:this={viewportEl}
       onscroll={handleScroll}
-      style="overflow-anchor: none; {selection.size > 0
+      style="overflow-anchor: none; {selection.size > 0 && !page
         ? `padding-bottom: ${barRoom}px; -webkit-mask-image: linear-gradient(to top, transparent 12px, black ${barRoom}px); mask-image: linear-gradient(to top, transparent 12px, black ${barRoom}px);`
         : ''}"
-      class="spox-track-scroll min-h-0 flex-1 overflow-y-auto pt-1"
+      class="pt-1 {page ? '' : 'spox-track-scroll min-h-0 flex-1 overflow-y-auto'}"
     >
       <div
         role="presentation"
@@ -590,9 +613,12 @@
                   {/if}
                 {/if}
 
-                <div class="min-w-0">
-                  <div class="truncate font-normal {isCurrent ? 'text-ok' : 'text-ink'}">
-                    {track.name}
+                <div class="min-w-0 {blockedStore.hides(track) ? 'opacity-45' : ''}">
+                  <div class="flex items-center gap-1.5 font-normal {isCurrent ? 'text-ok' : 'text-ink'}">
+                    <span class="truncate">{track.name}</span>
+                    {#if blockedStore.hides(track)}
+                      <span class="shrink-0" title={t("Engellendi, kendiliğinden çalmaz")}><Icon name="block" size={12} /></span>
+                    {/if}
                   </div>
                   <div class="truncate text-[11.5px] text-mid">
                     {#if track.artistUris && track.artistUris.length > 0}
@@ -760,7 +786,7 @@
       <div
         role="status"
         style="bottom: {selection.size > 0 ? barHeight + 24 : 16}px;"
-        class="pointer-events-none absolute inset-x-2 z-20 flex justify-center"
+        class="pointer-events-none {page ? 'sticky' : 'absolute'} inset-x-2 z-20 flex justify-center"
       >
         <div
           class="spox-pop-enter flex items-center gap-2 rounded-2xl bg-raised px-3.5 py-2.5 text-[12px] text-soft shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
@@ -773,7 +799,7 @@
 
     {#if selection.size > 0}
       <!-- In a narrow list only the signs are shown, under the number of songs. -->
-      <div class="@container pointer-events-none absolute inset-x-2 bottom-3 z-20">
+      <div class="@container pointer-events-none {page ? 'sticky mt-4' : 'absolute'} inset-x-2 bottom-3 z-20">
         <div
           role="toolbar"
           bind:clientHeight={barHeight}
@@ -1061,6 +1087,7 @@
           <Icon name="link" size={13} />
           <span>{t("Spotify Bağlantısını Kopyala")}</span>
         </button>
+        <BlockItems track={activeMenuTrack} onDone={closeMenu} />
       {/if}
     </div>
   </div>

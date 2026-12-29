@@ -5,6 +5,8 @@
   import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import { blockedStore } from "../stores/blocked.svelte";
+  import BlockItems from "./BlockItems.svelte";
   import Icon from "./Icon.svelte";
   import PlayTimesItem from "./PlayTimesItem.svelte";
 
@@ -138,6 +140,7 @@
         {/if}
         {@render row("link", t("Spotify Bağlantısını Kopyala"), () =>
           run(() => void spotifyStore.copyShareLink(linkOf(track.uri), t("Şarkı"))))}
+        <BlockItems {track} onDone={() => itemMenu.close()} />
       {:else}
         {#if target.kind === "user"}
           {@render row("user", t("Profili Aç"), () =>
@@ -161,6 +164,11 @@
         {/if}
         {@render row("link", t("Spotify Bağlantısını Kopyala"), () =>
           run(() => void spotifyStore.copyShareLink(linkOf(target.uri), target.name)))}
+        {#if target.kind === "artist"}
+          {@const artist = { uri: target.uri, name: target.name, imageUrl: null }}
+          {@render row("block", blockedStore.has(target.uri) ? t("Engeli Kaldır") : t("Bu Sanatçıyı Çalma"), () =>
+            run(() => void blockedStore.toggle(artist)))}
+        {/if}
       {/if}
 
       {#if menu.remove}

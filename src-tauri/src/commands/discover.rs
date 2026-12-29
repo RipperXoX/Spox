@@ -94,7 +94,7 @@ pub async fn search_spotify(
     }
 
     let lim = limit.unwrap_or(20).clamp(1, 30);
-    let cache_key = format!("search_v11:{trimmed}:{lim}");
+    let cache_key = format!("search_v12:{trimmed}:{lim}");
     if let Ok(Some(cached)) = state.cache.get_cached_json::<SearchResults>(&cache_key) {
         return Ok(cached);
     }
@@ -149,6 +149,10 @@ pub async fn search_spotify(
 
     // People come from `search_profiles`.
     final_res.profiles.clear();
+
+    if state.audio.is_running().await {
+        state.audio.add_artist_pictures(&mut final_res.artists).await;
+    }
 
     // 2.5 Last-resort playlist fallback: match against user's own cached library playlists
     //     so personal playlists matching the query still appear if remote search returned none.

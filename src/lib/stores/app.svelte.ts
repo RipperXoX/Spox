@@ -226,6 +226,10 @@ class AppSettingsStore {
     page?: "clean" | "copies";
   } | null>(null);
   releaseNotesOpen = $state(false);
+  /// The window that sets the alarm.
+  alarmModal = $state(false);
+  /// The first look around Spox.
+  tourOpen = $state(false);
   /// A show the podcast page opens next.
   showToOpen = $state<PodcastShow | null>(null);
   /// The search page starts with people.
@@ -709,6 +713,23 @@ class AppSettingsStore {
       (f) => used.has(f.id) || f.cover || f.name !== NEW_FOLDER_NAME
     );
     if (kept.length < this.playlistFolders.length) this.playlistFolders = kept;
+  }
+
+  /// Puts Blends that are in no folder into the one for Blends. Returns what takes that back if the
+  /// folder is new.
+  fileBlends(playlistIds: string[]): (() => void) | null {
+    const loose = playlistIds.filter((id) => !this.playlistFolderOf[id]);
+    if (loose.length === 0) return null;
+    const undo = this.rememberPlaylistFolders();
+    const known = this.playlistFolders.find((f) => f.blends);
+    const folder = known ?? { ...this.createPlaylistFolder(t("Blend'ler")), blends: true };
+    if (!known) this.playlistFolders = this.playlistFolders.map((f) => (f.id === folder.id ? folder : f));
+    this.playlistFolderOf = {
+      ...this.playlistFolderOf,
+      ...Object.fromEntries(loose.map((id) => [id, folder.id])),
+    };
+    this.persist();
+    return known ? null : undo;
   }
 
   /// Returns what brings the folders and the order back to how they are now.

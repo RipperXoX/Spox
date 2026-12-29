@@ -376,7 +376,7 @@
                 oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
                 class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
               >
-                <PlaylistCover imageUrl={pl.imageUrl} mosaicUrls={pl.mosaicUrls} alt={pl.name} sizeClass="h-10 w-10" />
+                <PlaylistCover playlistId={pl.id} imageUrl={pl.imageUrl} mosaicUrls={pl.mosaicUrls} alt={pl.name} sizeClass="h-10 w-10" />
                 <div class="min-w-0">
                   <div class="truncate text-xs font-medium text-ink">{pl.name}</div>
                   <div class="truncate text-[11px] text-muted">{pl.ownerName}</div>

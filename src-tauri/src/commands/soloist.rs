@@ -91,6 +91,9 @@ pub async fn soloist_command(
     if let Some(told) = state.audio.tell_jam_instead(&command, &fields).await {
         return told;
     }
+    if command == "skip_prev" {
+        state.audio.blocked.went_back();
+    }
     state.soloist.send(&command, fields).await
 }
 

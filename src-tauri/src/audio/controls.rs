@@ -28,6 +28,7 @@ impl LocalAudioEngine {
     ) -> Result<(), AudioError> {
         let seek_to = position_ms.unwrap_or(0);
         let pick = self.new_pick();
+        self.blocked.starts(context_uri, track_uri);
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
 
@@ -208,6 +209,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn prev(&self) -> Result<(), AudioError> {
+        self.blocked.went_back();
         let guard = self.runtime.read().await;
         let rt = guard.as_ref().ok_or(AudioError::NotRunning)?;
         rt.spirc

@@ -30,8 +30,10 @@
   import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import BlendCard from "./BlendCard.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import PlayingBars from "./PlayingBars.svelte";
+  import Faces from "./Faces.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -72,13 +74,19 @@
   let mixGroups = $state.raw<MixGroup[]>(memMixes);
   let mixKind = $state(memMixKind);
   let mixesLoading = false;
-  /// The page for friends is always there, since a first Blend is made on it.
-  const mixPages = $derived<MixGroup[]>(
-    mixGroups.length === 0 || mixGroups.some((group) => group.kind === "friends")
-      ? mixGroups
-      : [...mixGroups, { kind: "friends", mixes: [] }]
-  );
+  /// The page for friends is always there, since a first Blend is made on it. Spotify takes a while
+  /// to put a new Blend there, so those of the library come first.
+  const mixPages = $derived.by<MixGroup[]>(() => {
+    if (mixGroups.length === 0) return mixGroups;
+    const own = spotifyStore.playlists.filter((p) => blends.isBlend(p.id));
+    const isNew = (mix: PlaylistSummary) => !own.some((p) => p.id === mix.id);
+    const withOwn = (mixes: PlaylistSummary[]) => [...own, ...mixes.filter(isNew)];
+    return mixGroups.some((group) => group.kind === "friends")
+      ? mixGroups.map((group) => (group.kind === "friends" ? { ...group, mixes: withOwn(group.mixes) } : group))
+      : [...mixGroups, { kind: "friends", mixes: own }];
+  });
   const mixGroup = $derived(mixPages.find((group) => group.kind === mixKind) ?? mixPages[0]);
+  const withFriends = $derived(mixGroup?.kind === "friends");
 
   function loadMixes() {
     mixesLoading = true;
@@ -356,7 +364,7 @@
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
-                imageUrl={pl.imageUrl}
+                playlistId={pl.id} imageUrl={pl.imageUrl}
                 mosaicUrls={pl.mosaicUrls}
                 alt={pl.name}
                 sizeClass="h-full w-full"
@@ -400,7 +408,9 @@
         <div class="min-w-0">
           <h2 class="text-[17px] font-bold tracking-tight text-ink">{t("Senin İçin Mixler")}</h2>
           <p class="text-[11px] text-muted">
-            {mixGroup ? t("Spotify'ın dinlediklerine göre hazırladığı mixler") : t("En çok dinlediğin sanatçılardan radyolar")}
+            {withFriends
+              ? t("Arkadaşlarınla ortak listelerin, her gün yenilenir")
+              : mixGroup ? t("Spotify'ın dinlediklerine göre hazırladığı mixler") : t("En çok dinlediğin sanatçılardan radyolar")}
           </p>
         </div>
         <div class="flex items-center gap-0.5">
@@ -447,16 +457,26 @@
         onwheel={(e) => handleRowWheel(e, mixesRowEl)}
         class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
       >
-        {#if mixGroup?.kind === "friends"}
+        {#if withFriends}
           <button
             type="button"
             onclick={() => (appState.blendModal = true)}
             class="spox-cover-card group flex w-40 shrink-0 flex-col text-left sm:w-44"
           >
             <span
-              class="mb-2.5 flex aspect-square w-full items-center justify-center rounded-xl bg-accent/12 text-accent-soft transition-colors group-hover:bg-accent/20"
+              class="spox-blend mb-2.5 flex aspect-square w-full items-center justify-center rounded-2xl"
             >
-              <Icon name="plus" size={30} />
+              <span class="flex transition-transform duration-300 ease-out group-hover:scale-105">
+                <Faces
+                  people={[{ name: spotifyStore.user?.displayName ?? "", imageUrl: spotifyStore.user?.avatarUrl ?? null }]}
+                  size={82}
+                />
+                <span
+                  class="z-10 -ml-5 flex h-[82px] w-[82px] items-center justify-center rounded-full border-2 border-dashed border-mid bg-white/[0.08] text-ink backdrop-blur-sm"
+                >
+                  <Icon name="plus" size={26} />
+                </span>
+              </span>
             </span>
             <span class="w-full truncate text-[13px] font-medium text-ink">{t("Blend Oluştur")}</span>
             <span class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">
@@ -465,6 +485,9 @@
           </button>
         {/if}
         {#each mixGroup?.mixes ?? [] as mix (mix.id)}
+          {#if withFriends}
+            <BlendCard playlist={mix} />
+          {:else}
           <div
             role="button"
             tabindex="0"
@@ -476,7 +499,7 @@
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
-                imageUrl={mix.imageUrl}
+                playlistId={mix.id} imageUrl={mix.imageUrl}
                 alt={mix.name}
                 sizeClass="h-full w-full"
                 roundedClass="rounded-xl"
@@ -495,6 +518,7 @@
             {@render playlistName(mix, "text-[13px]")}
             <div class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">{mix.description}</div>
           </div>
+          {/if}
         {:else}
           {#each mixGroup ? [] : topArtists.slice(0, 8) as artist (artist.id)}
             <button
@@ -717,7 +741,7 @@
             class="flex w-56 shrink-0 items-center gap-3 overflow-hidden rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]"
           >
             <PlaylistCover
-              imageUrl={pl.imageUrl}
+              playlistId={pl.id} imageUrl={pl.imageUrl}
               mosaicUrls={pl.mosaicUrls}
               alt={pl.name}
               sizeClass="h-11 w-11"

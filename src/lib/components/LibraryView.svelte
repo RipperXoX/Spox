@@ -18,6 +18,7 @@
   } from "../ipc/commands";
   import { PLAYLIST_SORTS, sortPlaylists } from "../playlistOrder";
   import { appState } from "../stores/app.svelte";
+  import { blends } from "../stores/blends.svelte";
   import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -31,7 +32,7 @@
 
   let { onCreatePlaylist }: Props = $props();
 
-  type FilterTab = "all" | "playlists" | "albums" | "downloads" | "local" | "recent" | "artists";
+  type FilterTab = "all" | "playlists" | "blends" | "albums" | "downloads" | "local" | "recent" | "artists";
   let activeFilter = $state<FilterTab>("all");
   let searchQuery = $state("");
   let downloadsState = $state<DownloadsState | null>(null);
@@ -50,16 +51,20 @@
 
   const filteredPlaylists = $derived.by(() => {
     const q = normalizedQuery;
+    const from =
+      activeFilter === "blends" ? spotifyStore.playlists.filter((p) => blends.isBlend(p.id)) : spotifyStore.playlists;
     const list = q
-      ? spotifyStore.playlists.filter(
+      ? from.filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
             p.ownerName.toLowerCase().includes(q) ||
             p.description.toLowerCase().includes(q)
         )
-      : spotifyStore.playlists;
+      : from;
     return sortPlaylists(list, spotifyStore.playlists, appState.playlistLayout);
   });
+
+  const blendCount = $derived(spotifyStore.playlists.filter((p) => blends.isBlend(p.id)).length);
 
   const filteredAlbums = $derived.by(() => {
     const q = normalizedQuery;
@@ -365,6 +370,7 @@
     {#each [
       { id: "all", label: t("Tümü") },
       { id: "playlists", label: t("Çalma Listeleri ({0})", spotifyStore.playlists.length) },
+      ...(blendCount > 0 ? [{ id: "blends", label: t("Blend'ler ({0})", blendCount) }] : []),
       { id: "albums", label: t("Albümler ({0})", savedAlbums.length) },
       { id: "downloads", label: t("İndirilenler ({0})", downloadsState?.items.length ?? 0) },
       { id: "local", label: t("Yerel Dosyalar ({0})", localFiles.length) },
@@ -385,11 +391,13 @@
   </div>
 
   <!-- Playlists Section -->
-  {#if activeFilter === "all" || activeFilter === "playlists"}
+  {#if activeFilter === "all" || activeFilter === "playlists" || activeFilter === "blends"}
     <section class="mb-7">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-[17px] font-bold tracking-tight text-ink">
-          {t("Çalma Listeleri ({0})", filteredPlaylists.length)}
+          {activeFilter === "blends"
+            ? t("Blend'ler ({0})", filteredPlaylists.length)
+            : t("Çalma Listeleri ({0})", filteredPlaylists.length)}
         </h2>
         <div class="flex gap-1 rounded-xl bg-page p-0.5 text-[11px]">
           {#each PLAYLIST_SORTS as s (s.id)}
@@ -430,7 +438,7 @@
             >
               <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
-                  imageUrl={pl.imageUrl}
+                  playlistId={pl.id} imageUrl={pl.imageUrl}
                   mosaicUrls={pl.mosaicUrls}
                   alt={pl.name}
                   sizeClass="h-full w-full"
@@ -569,7 +577,7 @@
             >
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
-                  imageUrl={pl.imageUrl}
+                  playlistId={pl.id} imageUrl={pl.imageUrl}
                   mosaicUrls={pl.mosaicUrls}
                   alt={pl.name}
                   sizeClass="h-full w-full"

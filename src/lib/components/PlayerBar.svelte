@@ -31,7 +31,7 @@
   );
 </script>
 
-<footer class="grid h-[82px] shrink-0 grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] items-center gap-2 overflow-hidden border-t border-white/[0.045] bg-panel px-3.5 py-2 sm:gap-3 sm:px-4">
+<footer data-tour="player" class="grid h-[82px] shrink-0 grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] items-center gap-2 overflow-hidden border-t border-white/[0.045] bg-panel px-3.5 py-2 sm:gap-3 sm:px-4">
   <div class="flex min-w-0 items-center gap-3">
     {#if currentTrack?.albumImageUrl}
       <button

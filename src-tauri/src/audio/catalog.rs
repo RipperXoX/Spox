@@ -117,6 +117,33 @@ impl LocalAudioEngine {
         })
     }
 
+    pub(super) async fn fetch_artist_name(&self, uri: &str) -> Result<(String, Option<String>), String> {
+        let session = self.open_session().await?;
+        let uri = SpotifyUri::from_uri(uri).map_err(|e| e.to_string())?;
+        let artist = MetaArtist::get(&session, &uri).await.map_err(|e| e.to_string())?;
+        let image = artist
+            .portraits
+            .iter()
+            .chain(artist.portrait_group.iter())
+            .max_by_key(|image| image.width)
+            .map(|image| format!("https://i.scdn.co/image/{}", image.id));
+        Ok((artist.name, image))
+    }
+
+    /// Search often leaves the pictures out. What does not answer soon stays without one.
+    pub async fn add_artist_pictures(&self, artists: &mut [ArtistSummary]) {
+        const MOST: usize = 12;
+        const PATIENCE: std::time::Duration = std::time::Duration::from_millis(2500);
+        let missing = artists.iter_mut().filter(|artist| artist.image_url.is_none()).take(MOST);
+        futures_util::future::join_all(missing.map(|artist| async {
+            let found = tokio::time::timeout(PATIENCE, self.fetch_artist_name(&artist.uri)).await;
+            if let Ok(Ok((_, image))) = found {
+                artist.image_url = image;
+            }
+        }))
+        .await;
+    }
+
     /// Fetches a full Album page (cover, metadata, all disc tracks) with zero 429!
     pub async fn fetch_spclient_album(&self, album_id: &str) -> Result<AlbumDetail, String> {
         let session = self.open_session().await?;

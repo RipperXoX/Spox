@@ -40,6 +40,8 @@
   import ClientIdGuide from "./ClientIdGuide.svelte";
   import BackupSetting from "./BackupSetting.svelte";
   import ColorPicker from "./ColorPicker.svelte";
+  import AlarmSetting from "./AlarmSetting.svelte";
+  import BlockedSetting from "./BlockedSetting.svelte";
   import EqualizerPanel from "./EqualizerPanel.svelte";
   import GameSetting from "./GameSetting.svelte";
   import Icon from "./Icon.svelte";
@@ -465,6 +467,7 @@
           <button type="button" onclick={() => (appState.releaseNotesOpen = true)} class={BUTTON}>
             {t("Sürüm notları")}
           </button>
+          <button type="button" onclick={() => (appState.tourOpen = true)} class={BUTTON}>{t("Tanıtım turu")}</button>
           {#if availableUpdate}
             <button type="button" disabled={installingUpdate} onclick={onInstallUpdate} class={PRIMARY}>
               {installingUpdate ? t("Kuruluyor...") : t("Güncelle")}
@@ -489,6 +492,8 @@
           >
             <button type="button" onclick={() => void showSpotifySettings()} class={BUTTON}>{t("Spotify'da aç")}</button>
           </SettingRow>
+          <AlarmSetting />
+          <BlockedSetting />
           <BackupSetting />
         {/if}
       {:else if section === "look"}

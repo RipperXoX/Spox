@@ -450,6 +450,12 @@
     }
   }
 
+  function togglePinFolder(folderId: string, name: string) {
+    const pinned = appState.togglePinPlaylist(folderId);
+    spotifyStore.showToast(pinned ? t("\"{0}\" sabitlendi", name) : t("\"{0}\" sabitlemesi kaldırıldı", name));
+    menu = null;
+  }
+
   function togglePin(playlist: PlaylistSummary) {
     const pinned = appState.togglePinPlaylist(playlist.id);
     spotifyStore.showToast(
@@ -496,7 +502,7 @@
       <span class="grid grid-cols-2 gap-[3px]">
         {#each playlists.slice(0, 4) as playlist (playlist.id)}
           <PlaylistCover
-            imageUrl={playlist.imageUrl}
+            playlistId={playlist.id} imageUrl={playlist.imageUrl}
             mosaicUrls={playlist.mosaicUrls}
             alt=""
             sizeClass="h-4 w-4"
@@ -506,7 +512,7 @@
         {/each}
       </span>
     {:else}
-      <Icon name="folder" size={big ? 17 : 13} />
+      <Icon name={folder.blends ? "heart-filled" : "folder"} size={big ? 17 : folder.blends ? 11 : 13} />
     {/if}
   </span>
 {/snippet}
@@ -516,6 +522,9 @@
     {@render folderCover(row.folder, row.playlists, compact)}
     {#if !compact}
       <span class="min-w-0 flex-1 truncate font-semibold text-soft">{row.folder.name}</span>
+      {#if appState.isPlaylistPinned(row.id)}
+        <span class="shrink-0 text-mid" title={t("Sabitlenmiş klasör")}><Icon name="pin" size={11} /></span>
+      {/if}
       {#if !row.folder.open && row.playlists.some((playlist) => spotifyStore.isFrom(playlist.uri))}
         <PlayingBars class="text-ok" />
       {/if}
@@ -526,7 +535,7 @@
     {/if}
   {:else}
     <PlaylistCover
-      imageUrl={row.playlist.imageUrl}
+      playlistId={row.playlist.id} imageUrl={row.playlist.imageUrl}
       mosaicUrls={row.playlist.mosaicUrls}
       alt={row.playlist.name}
       sizeClass={compact ? "h-10 w-10" : "h-6 w-6"}
@@ -732,7 +741,7 @@
         <span class="truncate">{drag.row.folder.name}</span>
       {:else}
         <PlaylistCover
-          imageUrl={drag.row.playlist.imageUrl}
+          playlistId={drag.row.playlist.id} imageUrl={drag.row.playlist.imageUrl}
           mosaicUrls={drag.row.playlist.mosaicUrls}
           alt=""
           sizeClass="h-6 w-6"
@@ -858,11 +867,36 @@
       {:else if menu.kind === "folder"}
         {@const folderId = menu.folderId}
         {@const inSpotify = appState.playlistFolders.find((f) => f.id === folderId)?.spotifyName}
+        {@const forBlends = appState.playlistFolders.find((f) => f.id === folderId)?.blends}
         {@const hasCover = Boolean(appState.playlistFolders.find((f) => f.id === folderId)?.cover)}
+        {@const name = appState.playlistFolders.find((f) => f.id === folderId)?.name ?? ""}
         <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
-          {appState.playlistFolders.find((f) => f.id === folderId)?.name}
+          {name}
         </div>
-        <button type="button" role="menuitem" class="{MENU_ITEM} mt-1" onclick={() => askName({ folderId })}>
+        {#if forBlends}
+          <button
+            type="button"
+            role="menuitem"
+            class="{MENU_ITEM} mt-1"
+            onclick={() => {
+              menu = null;
+              appState.blendModal = true;
+            }}
+          >
+            <Icon name="heart-filled" size={13} />
+            <span>{t("Blend Oluştur")}</span>
+          </button>
+        {/if}
+        <button
+          type="button"
+          role="menuitem"
+          class="{MENU_ITEM} mt-1"
+          onclick={() => togglePinFolder(folderId, name)}
+        >
+          <Icon name="pin" size={13} />
+          <span>{appState.isPlaylistPinned(folderId) ? t("Sabitlemeyi kaldır") : t("Üste sabitle")}</span>
+        </button>
+        <button type="button" role="menuitem" class={MENU_ITEM} onclick={() => askName({ folderId })}>
           <Icon name="folder" size={13} />
           <span>{t("Yeniden adlandır")}</span>
         </button>

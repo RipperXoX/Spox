@@ -451,7 +451,7 @@ impl Session {
 }
 
 /// Reads the song in Soloist's description of what plays.
-fn song_of(item: &Value) -> Option<TrackItem> {
+pub fn song_of(item: &Value) -> Option<TrackItem> {
     let uri = item["uri"].as_str()?;
     let about = &item["decorations"];
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();

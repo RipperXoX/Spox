@@ -6,10 +6,13 @@
   import { followMemory } from "./lib/background/memory.svelte";
   import { followPlayback } from "./lib/background/playback.svelte";
   import ActivityView from "./lib/components/ActivityView.svelte";
+  import AlarmModal from "./lib/components/AlarmModal.svelte";
+  import AlarmRinging from "./lib/components/AlarmRinging.svelte";
   import AlbumView from "./lib/components/AlbumView.svelte";
   import AlongBar from "./lib/components/AlongBar.svelte";
   import ArtistView from "./lib/components/ArtistView.svelte";
   import BlendModal from "./lib/components/BlendModal.svelte";
+  import BlendStory from "./lib/components/BlendStory.svelte";
   import CommandPalette from "./lib/components/CommandPalette.svelte";
   import DevicesMenu from "./lib/components/DevicesMenu.svelte";
   import DownloadsView from "./lib/components/DownloadsView.svelte";
@@ -42,6 +45,7 @@
   import SongMenu from "./lib/components/SongMenu.svelte";
   import TabBar from "./lib/components/TabBar.svelte";
   import Toast from "./lib/components/Toast.svelte";
+  import Tour from "./lib/components/Tour.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import { errorMessage } from "./lib/errorMessage";
   import { followGames } from "./lib/gameMode";
@@ -66,8 +70,11 @@
   import { isOwnPlaylist } from "./lib/playlistOwner";
   import { shortcutFor, type ShortcutId } from "./lib/shortcuts";
   import { hasSpotifyLink } from "./lib/spotifyLink";
+  import { alarmStore } from "./lib/stores/alarm.svelte";
   import { alongStore } from "./lib/stores/along.svelte";
+  import { blockedStore } from "./lib/stores/blocked.svelte";
   import { appState } from "./lib/stores/app.svelte";
+  import { blends } from "./lib/stores/blends.svelte";
   import { discordStore } from "./lib/stores/discord.svelte";
   import { jamStore } from "./lib/stores/jam.svelte";
   import { notificationsStore } from "./lib/stores/notifications.svelte";
@@ -290,6 +297,11 @@
     tabsStore.openTab({ id, title: PAGE_TITLES[id], kind: id });
   }
 
+  $effect(() => {
+    void spotifyStore.playlists;
+    if (spotifyStore.localEngine?.connection === "connected") untrack(() => void blends.gather());
+  });
+
   onMount(() => {
     appState.applyUiScale();
     const unfollowRequests = songRequestsStore.follow();
@@ -326,7 +338,9 @@
 
     let disposed = false;
     let unlistenPower: (() => void) | null = null;
+    const unwatchAlarm = alarmStore.watch();
     const unwatchAlong = alongStore.watch();
+    const unwatchBlocked = blockedStore.watch();
     const unwatchJam = jamStore.watch();
     const unwatchDiscord = discordStore.watch();
 
@@ -379,7 +393,9 @@
         appState.commandPaletteOpen ||
         playlistModalOpen ||
         appState.releaseNotesOpen ||
-        Boolean(appState.linkModal || appState.blendModal || appState.soloistSetup || appState.playlistCare);
+        appState.alarmModal ||
+        appState.tourOpen ||
+        Boolean(blends.story || appState.linkModal || appState.blendModal || appState.soloistSetup || appState.playlistCare);
       const shortcut = shortcutFor(e, {
         fullscreen: fullscreenPlayerOpen,
         busy: Boolean(isTyping || modalOpen),
@@ -417,7 +433,9 @@
       document.removeEventListener("visibilitychange", onVisibilityChange);
       unlistenPower?.();
       unlistenMediaKeys();
+      unwatchAlarm();
       unwatchAlong();
+      unwatchBlocked();
       unwatchJam();
       unwatchDiscord();
     };
@@ -636,6 +654,17 @@
 {#if appState.blendModal}
   <BlendModal onClose={() => (appState.blendModal = false)} />
 {/if}
+{#if blends.story}
+  {@const { playlistId, name } = blends.story}
+  {@const blend = blends.of(playlistId)}
+  {#if blend}
+    <BlendStory {playlistId} {name} {blend} onClose={() => (blends.story = null)} />
+  {/if}
+{/if}
+{#if appState.alarmModal}
+  <AlarmModal onClose={() => (appState.alarmModal = false)} />
+{/if}
+<Tour />
 <ReleaseNotes version={health?.version ?? null} />
 {#if appState.playlistCare}
   {@const care = appState.playlistCare}
@@ -685,6 +714,8 @@
   open={fullscreenPlayerOpen}
   onClose={() => (fullscreenPlayerOpen = false)}
 />
+
+<AlarmRinging />
 
 {#if playerMenu === "sleep"}
   <SleepMenu onClose={() => (playerMenu = null)} />

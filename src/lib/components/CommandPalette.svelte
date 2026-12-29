@@ -38,6 +38,8 @@
       hint: t("Gezinme"),
       run: () => (appState.linkModal = { link: "" }),
     },
+    { id: "alarm", label: t("Müzikle Uyan"), hint: t("Oynatıcı"), run: () => (appState.alarmModal = true) },
+    { id: "tour", label: t("Tanıtım turu"), hint: t("Yardım"), run: () => (appState.tourOpen = true) },
     {
       id: "blend",
       label: t("Blend Oluştur"),

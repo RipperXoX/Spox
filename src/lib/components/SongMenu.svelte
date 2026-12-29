@@ -6,6 +6,7 @@
   import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import BlockItems from "./BlockItems.svelte";
   import Icon from "./Icon.svelte";
   import PlayTimesItem from "./PlayTimesItem.svelte";
 
@@ -167,6 +168,8 @@
         <Icon name="podcast" size={13} />
         <span>{t("Şarkı Radyosuna Git")}</span>
       </button>
+
+      <BlockItems {track} onDone={onClose} />
 
       <div class="my-1 h-px bg-white/[0.06]"></div>
 

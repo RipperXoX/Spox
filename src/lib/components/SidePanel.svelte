@@ -12,9 +12,21 @@
   import NowPlayingInfoPanel from "./NowPlayingInfoPanel.svelte";
   import QueuePanel from "./QueuePanel.svelte";
   import RecentPanel from "./RecentPanel.svelte";
+  import Segmented from "./Segmented.svelte";
   import TrackList from "./TrackList.svelte";
 
   let { split }: { split: SpoxTab } = $props();
+
+  /// The song itself is opened from the player bar, so its page needs no tab.
+  const tabs = $derived([
+    { id: "queue", label: t("Sıra"), title: t("Çalma Sırası") },
+    ...(jamStore.current ? [{ id: "jam", label: "Jam", title: jamStore.title }] : []),
+    { id: "friends", label: t("Arkadaşlar"), title: t("Arkadaş Etkinliği") },
+  ]);
+  const QUEUE_PAGES: { value: RightPaneMode; label: string }[] = [
+    { value: "queue", label: t("Sıradaki") },
+    { value: "recent", label: t("Geçmiş") },
+  ];
 
   function startResize(e: MouseEvent) {
     e.preventDefault();
@@ -42,23 +54,20 @@
   class="spox-page spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-panel p-5"
 >
   <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
-    {#if split.kind === "now-playing" || split.kind === "lyrics"}
-      <div class="flex min-w-0 items-center {jamStore.current ? 'gap-2.5' : 'gap-3'}">
-        {#each [
-          { id: "info", label: t("Bilgi"), title: t("Parça Bilgisi") },
-          { id: "queue", label: t("Sıra"), title: t("Çalma Sırası") },
-          { id: "recent", label: t("Geçmiş"), title: t("Son Çalınanlar") },
-          { id: "friends", label: t("Arkadaşlar"), title: t("Arkadaş Etkinliği") },
-          ...(jamStore.current ? [{ id: "jam", label: "Jam", title: jamStore.title }] : []),
-        ] as tab (tab.id)}
-          {@const active = appState.rightPaneMode === tab.id}
+    {#if (split.kind === "now-playing" || split.kind === "lyrics") && appState.rightPaneMode === "info"}
+      <h2 class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
+    {:else if split.kind === "now-playing" || split.kind === "lyrics"}
+      <div class="flex min-w-0 items-center gap-4">
+        {#each tabs as tab (tab.id)}
+          {@const active =
+            appState.rightPaneMode === tab.id || (tab.id === "queue" && appState.rightPaneMode === "recent")}
           <button
             type="button"
             onclick={() => (appState.rightPaneMode = tab.id as RightPaneMode)}
             title={tab.title}
             class="relative flex {tab.id === 'friends'
               ? 'min-w-0'
-              : 'shrink-0'} pb-1 text-[12px] transition-colors {active
+              : 'shrink-0'} pb-1 text-[13px] transition-colors {active
               ? 'font-semibold text-ink'
               : 'font-medium text-muted hover:text-dim'}"
           >
@@ -96,6 +105,16 @@
   {#if split.kind === "now-playing" || split.kind === "lyrics"}
     {#key appState.rightPaneMode}
       <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
+        {#if appState.rightPaneMode === "queue" || appState.rightPaneMode === "recent"}
+          <div class="mb-3 self-start">
+            <Segmented
+              label={t("Çalma Sırası")}
+              value={appState.rightPaneMode}
+              options={QUEUE_PAGES}
+              onSelect={(page) => (appState.rightPaneMode = page)}
+            />
+          </div>
+        {/if}
         {#if appState.rightPaneMode === "queue"}
           <QueuePanel />
         {:else if appState.rightPaneMode === "jam"}

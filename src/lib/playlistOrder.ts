@@ -20,6 +20,8 @@ export interface PlaylistFolder {
   spotifyName?: string;
   /** A small picture as a data URL. */
   cover?: string;
+  /** New Blends go in here. */
+  blends?: boolean;
 }
 
 export interface PlaylistLayout {
@@ -159,9 +161,7 @@ export function orderAfterPlaying(
   layout: PlaylistLayout
 ): string[] {
   const folderId = layout.folders.find((f) => f.id === layout.folderOf[id])?.id;
-  const front = [folderId, layout.pinned.includes(id) ? undefined : id].filter(
-    (x): x is string => x !== undefined
-  );
+  const front = [folderId, id].filter((x): x is string => x !== undefined && !layout.pinned.includes(x));
   const rest = fullOrder(playlists, layout).filter((other) => !front.includes(other));
   return [...front, ...rest];
 }

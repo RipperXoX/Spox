@@ -50,6 +50,7 @@ pub struct AppState {
     pub along: crate::extras::along::ListenAlong,
     pub soloist: Arc<Soloist>,
     sleep_timer: SleepTimer,
+    pub alarm: crate::system::alarm::AlarmClock,
     discord_paused: AtomicBool,
     /// One batch of downloads runs at a time; the next one waits here.
     download_queue: tokio::sync::Mutex<()>,
@@ -101,6 +102,7 @@ impl AppState {
             initial_bitrate,
             Some(Arc::clone(&cache)),
         ));
+        audio.blocked.load(&cache);
         let fade_seconds = cache.get_setting(SETTING_FADE_SECONDS).ok().flatten();
         audio.set_fade_seconds(fade_seconds.and_then(|raw| raw.parse().ok()).unwrap_or(0));
         let eco_tray_initial = cache
@@ -142,6 +144,7 @@ impl AppState {
             along: Default::default(),
             soloist: Arc::new(Soloist::new(soloist_dir)),
             sleep_timer: SleepTimer::default(),
+            alarm: Default::default(),
             discord_paused: AtomicBool::new(false),
             download_queue: tokio::sync::Mutex::new(()),
             download_stop: tokio::sync::watch::Sender::new(0),

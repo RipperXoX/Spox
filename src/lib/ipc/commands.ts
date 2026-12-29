@@ -407,6 +407,17 @@ export async function getLikedTrackIds(): Promise<string[]> {
   return invoke<string[]>("get_liked_track_ids");
 }
 
+export interface LikedTags {
+  filters: { title: string; tag: string }[];
+  /** The genres and moods of each song, by its id. */
+  songs: Record<string, string[]>;
+}
+
+export async function getLikedTags(): Promise<LikedTags> {
+  if (!isTauriRuntime()) return { filters: [], songs: {} };
+  return invoke<LikedTags>("get_liked_tags");
+}
+
 export async function getLikedTracks(
   limit = 100,
   offset = 0,

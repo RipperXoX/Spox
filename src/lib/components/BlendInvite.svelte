@@ -48,9 +48,9 @@
   }
 </script>
 
-<div class="rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/[0.07]">
-  <div class="flex items-center gap-3.5">
-    <Faces {people} size={48} />
+<div class="spox-blend rounded-2xl p-5">
+  <div class="flex items-center gap-4">
+    <Faces {people} size={60} />
     <div class="min-w-0 flex-1">
       <div class="text-[11px] font-medium text-muted">{t("Blend daveti")}</div>
       <div class="truncate text-[15px] font-semibold text-ink">{invitation.title}</div>
@@ -66,7 +66,7 @@
       type="button"
       disabled={busy}
       class="{BUTTON} mt-3"
-      onclick={() => attempt(() => blends.open(invitation.playlistUri!))}
+      onclick={() => attempt(async () => void (await blends.open(invitation.playlistUri!)))}
     >
       {t("Blend'i Aç")}
     </button>

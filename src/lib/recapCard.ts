@@ -1,33 +1,15 @@
 /** Draws the summary as a picture to share. */
 
+import { clipped, FONT, loadCover, shade } from "./cardCanvas";
 import { t } from "./i18n";
-import { cachedCoverUrl } from "./ipc/commands";
 import type { Recap, RecapSpan } from "./ipc/recap";
 import { busiestHour, hourText, listenedTime, recapRange } from "./recap";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
 const EDGE = 84;
-const FONT = '"Segoe UI Variable Display", "Segoe UI", -apple-system, "Helvetica Neue", sans-serif';
 const INK = "#f4f5f7";
 const SOFT = "rgba(244, 245, 247, 0.66)";
-
-function loadCover(url: string | null | undefined): Promise<HTMLImageElement | null> {
-  if (!url) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
-    image.src = cachedCoverUrl(url, 160) ?? url;
-  });
-}
-
-/** Mixes the accent with black, so that white text is readable on every colour. */
-function shade(hex: string, light: number): string {
-  const part = (at: number) => Math.round(parseInt(hex.slice(at, at + 2), 16) * light);
-  return `rgb(${part(1)}, ${part(3)}, ${part(5)})`;
-}
 
 export async function drawRecap(recap: Recap, span: RecapSpan, accent: string): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas");
@@ -49,11 +31,7 @@ export async function drawRecap(recap: Recap, span: RecapSpan, accent: string): 
   const write = (text: string, x: number, y: number, size: number, weight: number, colour: string, max: number) => {
     ctx.font = `${weight} ${size}px ${FONT}`;
     ctx.fillStyle = colour;
-    let shown = text;
-    while (shown.length > 1 && ctx.measureText(shown).width > max) {
-      shown = `${shown.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
-    }
-    ctx.fillText(shown, x, y);
+    ctx.fillText(clipped(ctx, text, max), x, y);
   };
   const right = (text: string, y: number, size: number, weight: number, colour: string) => {
     ctx.textAlign = "right";
@@ -117,10 +95,4 @@ export async function drawRecap(recap: Recap, span: RecapSpan, accent: string): 
 
   write(t("Spox ile dinlendi"), EDGE, HEIGHT - 52, 24, 500, SOFT, inner);
   return canvas;
-}
-
-export function pngOf(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("Görsel hazırlanamadı.")))), "image/png");
-  });
 }

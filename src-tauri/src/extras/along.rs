@@ -213,6 +213,10 @@ impl ListenAlong {
         self.with(|following| following.as_ref().map(Following::view))
     }
 
+    pub fn is_on(&self) -> bool {
+        self.with(|following| following.is_some())
+    }
+
     pub fn stop(&self, app: &AppHandle) {
         let was = self.with(Option::take);
         app.state::<AppState>().audio.play_alone(None);
