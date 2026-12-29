@@ -9,7 +9,7 @@
   import SettingRow from "./SettingRow.svelte";
 
   const FIELD =
-    "w-full rounded-xl bg-[#131418] px-3 py-2 font-mono text-[12px] text-[#eceef2] placeholder-[#656a75] ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
+    "w-full rounded-xl bg-panel px-3 py-2 font-mono text-[12px] text-ink placeholder-faint ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
 
   let view = $state.raw<LastfmView>({ name: null, waiting: 0, error: null });
   let open = $state(false);
@@ -71,7 +71,7 @@
   {#snippet more()}
     {#if open && !view.name}
       <form
-        class="spox-view-enter mt-3 space-y-3 rounded-xl bg-white/[0.04] p-3.5 text-[11.5px] leading-relaxed text-[#8e939f]"
+        class="spox-view-enter mt-3 space-y-3 rounded-xl bg-white/[0.04] p-3.5 text-[11.5px] leading-relaxed text-mid"
         onsubmit={(e) => {
           e.preventDefault();
           void connect();

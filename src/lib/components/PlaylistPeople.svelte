@@ -17,26 +17,29 @@
     /** Shown while the people are not known, and for a list of one person. */
     ownerText: string;
     details: string;
+    /** Known from elsewhere, so nothing is asked for. */
+    members?: ProfilePerson[];
     /** Another value asks for the people again. */
     version: unknown;
   }
 
-  let { playlistId, ownerText, details, version }: Props = $props();
+  let { playlistId, ownerText, details, members, version }: Props = $props();
 
   const FACES = 5;
   const NAMES = 3;
 
-  let people = $state<ProfilePerson[]>([]);
+  let found = $state<ProfilePerson[]>([]);
+  const people = $derived(members ?? found);
 
   $effect(() => {
     void version;
     const id = playlistId;
-    people = known.get(id) ?? [];
+    found = known.get(id) ?? [];
     let closed = false;
     getPlaylistPeople(id)
-      .then((found) => {
-        known.set(id, found);
-        if (!closed) people = found;
+      .then((all) => {
+        known.set(id, all);
+        if (!closed) found = all;
       })
       .catch(() => {});
     return () => (closed = true);
@@ -55,13 +58,13 @@
 </script>
 
 {#if shared}
-  <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#8a8f9b]">
+  <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mid">
     <div class="flex -space-x-1.5">
       {#each people.slice(0, FACES) as person (person.uri)}
         <button
           type="button"
           onclick={() => openPerson(person)}
-          class="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-[#22242a] text-[#8e939f] ring-2 ring-[#16171b] transition-transform hover:z-10 hover:scale-110"
+          class="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-raised text-mid ring-2 ring-panel transition-transform hover:z-10 hover:scale-110"
           title={person.name}
           aria-label={t("{0} profilini aç", person.name)}
         >
@@ -81,12 +84,12 @@
             : ", "}<button
           type="button"
           onclick={() => openPerson(person)}
-          class="font-medium text-[#d5d8e0] hover:text-white hover:underline">{person.name}</button
+          class="font-medium text-soft hover:text-white hover:underline">{person.name}</button
         >{/each}{people.length > NAMES ? t(" ve {0} kişi daha", people.length - NAMES) : ""}{details
         ? ` • ${details}`
         : ""}
     </span>
   </div>
 {:else}
-  <p class="mt-1 text-xs text-[#8a8f9b]">{[ownerText, details].filter(Boolean).join(" • ") || t("Çalma Listesi")}</p>
+  <p class="mt-1 text-xs text-mid">{[ownerText, details].filter(Boolean).join(" • ") || t("Çalma Listesi")}</p>
 {/if}

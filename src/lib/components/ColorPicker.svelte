@@ -149,7 +149,7 @@
         open = false;
       }}
       class="flex h-6 w-6 items-center justify-center rounded-full transition-transform hover:scale-110 {active
-        ? 'ring-2 ring-white ring-offset-2 ring-offset-[#15161a]'
+        ? 'ring-2 ring-white ring-offset-2 ring-offset-panel'
         : 'ring-1 ring-white/15'}"
       style="background-color: {preset.hex};"
       title={preset.label}
@@ -161,8 +161,8 @@
     type="button"
     onclick={() => (open = !open)}
     class="ml-1 inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px] font-medium transition-colors {open || isCustomActive
-      ? 'bg-white/[0.11] text-[#eceef2] ring-1 ring-white/[0.2]'
-      : 'bg-white/[0.05] text-[#c5c9d2] ring-1 ring-white/[0.08] hover:bg-white/[0.1]'}"
+      ? 'bg-white/[0.11] text-ink ring-1 ring-white/[0.2]'
+      : 'bg-white/[0.05] text-dim ring-1 ring-white/[0.08] hover:bg-white/[0.1]'}"
   >
     <span
       class="h-3.5 w-3.5 rounded-full ring-1 ring-white/25"
@@ -173,14 +173,14 @@
 
   {#if open}
     <div
-      class="spox-pop-enter absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-[#1a1c22] p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
+      class="spox-pop-enter absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-raised p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
     >
       <div class="mb-2.5 flex items-center justify-between">
-        <span class="text-[11.5px] font-medium text-[#eceef2]">{t("Özel Vurgu Rengi")}</span>
+        <span class="text-[11.5px] font-medium text-ink">{t("Özel Vurgu Rengi")}</span>
         <button
           type="button"
           onclick={() => (open = false)}
-          class="flex h-5 w-5 items-center justify-center rounded-md text-[#7c818d] hover:bg-white/[0.08] hover:text-white"
+          class="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-white/[0.08] hover:text-white"
           aria-label={t("Kapat")}
         >
           <Icon name="close" size={11} />
@@ -236,7 +236,7 @@
           oninput={(e) => handleHexInput((e.currentTarget as HTMLInputElement).value)}
           maxlength="7"
           spellcheck="false"
-          class="h-7 min-w-0 flex-1 rounded-lg bg-[#111214] px-2.5 font-mono text-xs text-[#eceef2] uppercase ring-1 ring-white/[0.08] outline-none focus:ring-white/[0.22]"
+          class="h-7 min-w-0 flex-1 rounded-lg bg-page px-2.5 font-mono text-xs text-ink uppercase ring-1 ring-white/[0.08] outline-none focus:ring-white/[0.22]"
           aria-label={t("HEX renk kodu")}
         />
         <button
@@ -245,7 +245,7 @@
             onChange("#38d9e8");
             syncFromProp("#38d9e8");
           }}
-          class="h-7 shrink-0 rounded-lg bg-white/[0.06] px-2 text-[11px] text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
+          class="h-7 shrink-0 rounded-lg bg-white/[0.06] px-2 text-[11px] text-dim transition-colors hover:bg-white/[0.12] hover:text-white"
           title={t("Varsayılan turkuaza dön")}
         >
           {t("Sıfırla")}

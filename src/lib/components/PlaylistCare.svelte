@@ -14,6 +14,7 @@
   } from "../ipc/lists";
   import { BUTTON, PRIMARY } from "../buttonStyles";
   import { errorMessage } from "../errorMessage";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
   import Segmented from "./Segmented.svelte";
@@ -97,13 +98,13 @@
   const remove = () =>
     attempt(async () => {
       const going = chosen.map(({ uri, at }) => ({ uri, at }));
-      await spotifyStore.takeOutOfPlaylist(playlistId, going);
+      await playlistEdits.takeOut(playlistId, going);
       onClose();
     });
 
   const restore = (snapshot: PlaylistSnapshot) =>
     attempt(async () => {
-      spotifyStore.playlistRestored(await restorePlaylistSnapshot(snapshot.id));
+      playlistEdits.restored(await restorePlaylistSnapshot(snapshot.id));
       onClose();
     });
 
@@ -140,13 +141,13 @@
 
 {#snippet found(song: FoundSong)}
   <label class="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.04]">
-    <input type="checkbox" class="h-3.5 w-3.5 accent-[#38d9e8]" bind:checked={picked[song.at]} />
+    <input type="checkbox" class="h-3.5 w-3.5 accent-accent" bind:checked={picked[song.at]} />
     <span class="min-w-0 flex-1 truncate">
-      <span class="text-[#eceef2]">{song.name || t("Adı bilinmeyen şarkı")}</span>
-      {#if song.artists.length}<span class="text-[#8e939f]"> · {song.artists.join(", ")}</span>{/if}
+      <span class="text-ink">{song.name || t("Adı bilinmeyen şarkı")}</span>
+      {#if song.artists.length}<span class="text-mid"> · {song.artists.join(", ")}</span>{/if}
     </span>
-    <span class="hidden max-w-40 shrink-0 truncate text-[11.5px] text-[#787d89] sm:block">{song.album}</span>
-    <span class="shrink-0 text-[11.5px] tabular-nums text-[#787d89]">
+    <span class="hidden max-w-40 shrink-0 truncate text-[11.5px] text-muted sm:block">{song.album}</span>
+    <span class="shrink-0 text-[11.5px] tabular-nums text-muted">
       {t("{0}. sıra{1}", song.at + 1, song.durationMs ? ` · ${length(song.durationMs)}` : "")}
     </span>
   </label>
@@ -155,8 +156,8 @@
 {#snippet groups(title: string, hint: string, list: FoundSong[][])}
   {#if list.length > 0}
     <section>
-      <h3 class="text-[13px] font-semibold text-[#eceef2]">{title}</h3>
-      <p class="mt-0.5 mb-2 text-[11.5px] text-[#787d89]">{hint}</p>
+      <h3 class="text-[13px] font-semibold text-ink">{title}</h3>
+      <p class="mt-0.5 mb-2 text-[11.5px] text-muted">{hint}</p>
       <div class="space-y-1.5">
         {#each list as group (group[0].at)}
           <div class="rounded-xl bg-white/[0.03] p-1">
@@ -172,12 +173,12 @@
   {#each list.slice(0, 100) as song, i (i)}
     <div class="truncate">
       <span class="inline-block w-4 font-semibold {colour}">{sign}</span>
-      <span class="text-[#d8dce3]">{song.name || song.uri}</span>
-      <span class="text-[#787d89]"> · {song.artists.join(", ")}</span>
+      <span class="text-soft">{song.name || song.uri}</span>
+      <span class="text-muted"> · {song.artists.join(", ")}</span>
     </div>
   {/each}
   {#if list.length > 100}
-    <div class="text-[#787d89]">{t("ve {0} şarkı daha", list.length - 100)}</div>
+    <div class="text-muted">{t("ve {0} şarkı daha", list.length - 100)}</div>
   {/if}
 {/snippet}
 
@@ -192,10 +193,10 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="playlist-care-title"
-    class="spox-pop-enter flex max-h-[min(44rem,88vh)] w-full max-w-2xl flex-col rounded-2xl bg-[#1d1f24] shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+    class="spox-pop-enter flex max-h-[min(44rem,88vh)] w-full max-w-2xl flex-col rounded-2xl bg-raised shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
   >
     <header class="flex items-center gap-4 px-5 pt-5 pb-4">
-      <h2 id="playlist-care-title" class="min-w-0 flex-1 truncate text-[15px] font-semibold text-[#eceef2]">
+      <h2 id="playlist-care-title" class="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
         {name}
       </h2>
       {#if canEdit && !gone}
@@ -213,7 +214,7 @@
         type="button"
         onclick={onClose}
         aria-label={t("Kapat")}
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
       >
         <Icon name="close" size={14} />
       </button>
@@ -226,9 +227,9 @@
 
       {#if page === "clean"}
         {#if findings === null}
-          {#if busy}<p class="py-10 text-center text-[#8e939f]">{t("Şarkılar karşılaştırılıyor...")}</p>{/if}
+          {#if busy}<p class="py-10 text-center text-mid">{t("Şarkılar karşılaştırılıyor...")}</p>{/if}
         {:else if clean}
-          <p class="py-10 text-center text-[#8e939f]">
+          <p class="py-10 text-center text-mid">
             {t("{0} şarkıya bakıldı. Tekrar eden veya çalınamayan şarkı yok.", findings.checked)}
           </p>
         {:else}
@@ -245,10 +246,10 @@
           )}
         {/if}
       {:else if snapshots === null}
-        {#if busy}<p class="py-10 text-center text-[#8e939f]">{t("Liste okunuyor...")}</p>{/if}
+        {#if busy}<p class="py-10 text-center text-mid">{t("Liste okunuyor...")}</p>{/if}
       {:else}
         {#if snapshots.length === 0}
-          <p class="py-10 text-center text-[#8e939f]">{t("Bu listenin henüz yedeği yok.")}</p>
+          <p class="py-10 text-center text-mid">{t("Bu listenin henüz yedeği yok.")}</p>
         {/if}
         <ol class="space-y-1">
           {#each snapshots as snapshot, i (snapshot.id)}
@@ -266,15 +267,15 @@
                   <Icon
                     name="chevron-right"
                     size={12}
-                    class="shrink-0 text-[#787d89] transition-transform {open ? 'rotate-90' : ''} {details
+                    class="shrink-0 text-muted transition-transform {open ? 'rotate-90' : ''} {details
                       ? ''
                       : 'invisible'}"
                   />
                   <span class="min-w-0">
-                    <span class="block truncate text-[#eceef2]">
+                    <span class="block truncate text-ink">
                       {when(snapshot.takenAt)}{i === 0 && !gone ? t(" (şimdiki hali)") : ""}
                     </span>
-                    <span class="block text-[11.5px] text-[#8e939f]">
+                    <span class="block text-[11.5px] text-mid">
                       {t("{0} şarkı · {1}", snapshot.count, changes(snapshot))}
                     </span>
                   </span>
@@ -299,7 +300,7 @@
 
     <footer class="flex items-center gap-2 border-t border-white/[0.06] px-5 py-3.5">
       {#if page === "clean"}
-        <span class="flex-1 text-[11.5px] text-[#787d89]">{t("Çıkardıklarını hemen ardından geri alabilirsin.")}</span>
+        <span class="flex-1 text-[11.5px] text-muted">{t("Çıkardıklarını hemen ardından geri alabilirsin.")}</span>
         <button
           type="button"
           disabled={busy || chosen.length === 0}
@@ -309,7 +310,7 @@
           {chosen.length > 0 ? t("{0} şarkıyı çıkar", chosen.length) : t("Çıkar")}
         </button>
       {:else}
-        <span class="flex-1 text-[11.5px] text-[#787d89]">
+        <span class="flex-1 text-[11.5px] text-muted">
           {t("Eski bir hal yeni bir liste olarak gelir, şimdiki listen değişmez.")}
         </span>
         {#if !gone}

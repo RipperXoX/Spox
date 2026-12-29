@@ -142,7 +142,7 @@ impl LocalAudioEngine {
     }
 
     async fn newest_of_known_artists(&self) -> Result<Vec<NotificationItem>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let heard = self.cache.as_ref().map_or_else(Vec::new, |cache| {
             most_heard(cache.recent_plays(300).into_iter().map(|play| play.track))
         });

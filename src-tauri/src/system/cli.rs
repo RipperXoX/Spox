@@ -257,7 +257,7 @@ async fn play_link(app: &AppHandle, link: String) -> Result<(), String> {
     }
     let state = app.state::<AppState>();
     let uri = state.audio.playable_uri(&link).await?;
-    crate::commands::play_link_here(app, &state, uri).await
+    crate::commands::playback::play_link_here(app, &state, uri).await
 }
 
 /// Plays the link that Spox was opened with.

@@ -14,6 +14,7 @@
   import { BUTTON, DANGER, PRIMARY } from "../buttonStyles";
   import { errorMessage } from "../errorMessage";
   import { periodsOf, SMART_RULES, smartListName } from "../smartLists";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
   import Segmented from "./Segmented.svelte";
@@ -129,7 +130,7 @@
       if (!saved) return;
       const made = await linkSmartList(saved.id, smartListName(saved));
       lists = made.lists;
-      spotifyStore.addPlaylistToList(made.playlist);
+      playlistEdits.show(made.playlist);
       spotifyStore.showToast(t("\"{0}\" Spotify listelerine eklendi", made.playlist.name));
     });
 
@@ -146,8 +147,8 @@
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Akıllı Listeler")}</h1>
-      <p class="mt-0.5 text-xs text-[#7d828e]">
+      <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Akıllı Listeler")}</h1>
+      <p class="mt-0.5 text-xs text-muted">
         {t("Bu bilgisayardaki dinleme geçmişine göre kendiliğinden güncellenir.")}
       </p>
     </div>
@@ -166,8 +167,8 @@
           aria-pressed={active}
           onclick={() => open(list.id)}
           class="rounded-xl px-3 py-1.5 text-xs font-medium transition-colors {active
-            ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/40'
-            : 'bg-white/[0.04] text-[#989da8] hover:bg-white/[0.08] hover:text-white'}"
+            ? 'bg-accent/18 text-accent-soft ring-1 ring-accent/40'
+            : 'bg-white/[0.04] text-mid hover:bg-white/[0.08] hover:text-white'}"
         >
           {smartListName(list)}
         </button>
@@ -184,7 +185,7 @@
           bind:value={draft.name}
           aria-label={t("Listenin adı")}
           placeholder={smartListName({ ...draft, name: "" })}
-          class="w-full rounded-xl bg-[#131418] px-3 py-2 text-[13px] text-[#eceef2] placeholder-[#656a75] ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]"
+          class="w-full rounded-xl bg-panel px-3 py-2 text-[13px] text-ink placeholder-faint ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]"
         />
         <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Segmented label={t("Kural")} value={draft.rule} options={SMART_RULES} onSelect={setRule} />
@@ -201,7 +202,7 @@
             onSelect={(limit) => draft && (draft = { ...draft, limit })}
           />
           {#if draft.rule !== "forgotten"}
-            <div class="flex items-center gap-2.5 text-[#b7bcc6]">
+            <div class="flex items-center gap-2.5 text-dim">
               <Toggle
                 checked={draft.likedOnly}
                 label={t("Yalnızca beğendiklerim")}
@@ -240,7 +241,7 @@
           {confirmDelete ? t("Silmeyi onayla") : t("Sil")}
         </button>
         {#if saved.playlistId}
-          <p class="basis-full text-[11.5px] text-[#787d89]">
+          <p class="basis-full text-[11.5px] text-muted">
             {#if playlist || spotifyStore.playlists.length === 0}
               {t("Spotify'daki \"{0}\" listesine saatte bir yazılır. O listeye elle eklediğin şarkılar çıkar.", playlist?.name ?? smartListName(saved))}
             {:else}
@@ -250,7 +251,7 @@
               type="button"
               disabled={busy}
               onclick={() => void unlink()}
-              class="font-medium text-[#8e939f] underline-offset-2 hover:text-[#eceef2] hover:underline"
+              class="font-medium text-mid underline-offset-2 hover:text-ink hover:underline"
             >
               {t("Yazmayı bırak")}
             </button>
@@ -269,7 +270,7 @@
       onRetry={() => shown && void load($state.snapshot(shown))}
     />
   {:else if !loading}
-    <p class="py-10 text-center text-[12.5px] text-[#8e939f]">
+    <p class="py-10 text-center text-[12.5px] text-mid">
       {t("Bir kural ekle, listeyi dinleme geçmişin doldursun.")}
     </p>
   {/if}

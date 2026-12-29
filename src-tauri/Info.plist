@@ -7,6 +7,18 @@
   <string>Spox, indirdiğin Soloist dosyasını buradan kurar.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Resmi Spotify uygulaması, Spox'u aynı ağdaki bir cihaz olarak bulur.</string>
+  <!-- Discord opens Spox with it when somebody presses join there. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>dev.ripperxox.spox.discord</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>discord-1583620956705001607</string>
+      </array>
+    </dict>
+  </array>
   <key>NSBonjourServices</key>
   <array>
     <string>_spotify-connect._tcp</string>

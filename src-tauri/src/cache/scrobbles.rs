@@ -132,6 +132,9 @@ mod tests {
         store.song_plays(PlayedBy::Engine, true);
         assert_eq!(store.playing_now().unwrap().name, "now");
         assert_eq!(store.scrobbles_since(100, 50).unwrap().len(), 1);
+        // From here on the clock adds nothing that would replace the time set below.
+        store.song_plays(PlayedBy::Engine, false);
+        store.save_listening();
         store.conn.lock().unwrap().execute(
             "UPDATE listening_history SET listened_ms = 150000 WHERE track_uri = 'spotify:track:now'", [],
         ).unwrap();

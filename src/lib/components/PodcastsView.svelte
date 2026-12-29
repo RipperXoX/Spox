@@ -202,15 +202,15 @@
         <button
           type="button"
           onclick={() => (selectedShow = null)}
-          class="mb-1 text-xs text-[#878c98] hover:text-[#eceef2]"
+          class="mb-1 text-xs text-mid hover:text-ink"
         >
           {t("← Tüm Podcastler")}
         </button>
-        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{selectedShow.name}</h1>
-        <p class="mt-0.5 text-xs text-[#7d828e]">{selectedShow.publisher}</p>
+        <h1 class="text-2xl font-bold tracking-tight text-ink">{selectedShow.name}</h1>
+        <p class="mt-0.5 text-xs text-muted">{selectedShow.publisher}</p>
       {:else}
-        <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Podcastler")}</h1>
-        <p class="mt-0.5 text-xs text-[#7d828e]">{t("Takip ettiğin programlar ve bölümler")}</p>
+        <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Podcastler")}</h1>
+        <p class="mt-0.5 text-xs text-muted">{t("Takip ettiğin programlar ve bölümler")}</p>
       {/if}
     </div>
 
@@ -222,8 +222,8 @@
         onclick={() => void toggleFollow()}
         aria-pressed={following}
         class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors disabled:opacity-50 {following
-          ? 'bg-white/[0.05] text-[#b7bcc6] hover:bg-white/[0.09]'
-          : 'bg-white/[0.1] text-[#eceef2] hover:bg-white/[0.08]'}"
+          ? 'bg-white/[0.05] text-dim hover:bg-white/[0.09]'
+          : 'bg-white/[0.1] text-ink hover:bg-white/[0.08]'}"
       >
         <Icon name={following ? "check" : "plus"} size={13} />
         <span>{following ? t("Takip Ediliyor") : t("Takip Et")}</span>
@@ -232,7 +232,7 @@
     <button
       type="button"
       onclick={() => (selectedShow ? openShow(selectedShow, true) : loadShows(true))}
-      class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+      class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] hover:text-white"
     >
       <Icon name="refresh" size={13} />
       <span>{t("Yenile")}</span>
@@ -248,11 +248,11 @@
 
   {#if selectedShow}
     {#if loadingEpisodes}
-      <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+      <div class="flex flex-1 items-center justify-center text-xs text-muted">
         {t("Bölümler yükleniyor...")}
       </div>
     {:else if episodes.length === 0}
-      <div class="p-8 text-center text-xs text-[#727783]">
+      <div class="p-8 text-center text-xs text-muted">
         {errorText ? t("Bölümler yüklenemedi. Yenile ile tekrar dene.") : t("Bölüm bulunamadı.")}
       </div>
     {:else}
@@ -274,17 +274,17 @@
                 class="h-12 w-12 shrink-0 rounded-lg object-cover"
               />
             {:else}
-              <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+              <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                 <Icon name="podcast" size={18} />
               </div>
             {/if}
 
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[13px] font-medium text-[#eceef2]">{ep.name}</div>
-              <p class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[#878c98]">
+              <div class="truncate text-[13px] font-medium text-ink">{ep.name}</div>
+              <p class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-mid">
                 {ep.description}
               </p>
-              <div class="mt-1.5 text-[11px] text-[#6d727e]">
+              <div class="mt-1.5 text-[11px] text-faint">
                 {ep.releaseDate} •
                 {#if left?.done}
                   {t("{0} • Dinlendi", formatMinutes(ep.durationMs))}
@@ -297,7 +297,7 @@
               {#if left && !left.done}
                 <div class="mt-1.5 h-1 max-w-56 overflow-hidden rounded-full bg-white/[0.08]">
                   <div
-                    class="h-full rounded-full bg-[#38d9e8]"
+                    class="h-full rounded-full bg-accent"
                     style="width: {Math.min(100, (left.positionMs / ep.durationMs) * 100)}%"
                   ></div>
                 </div>
@@ -312,7 +312,7 @@
               type="button"
               disabled={loadingMore}
               onclick={() => void loadMoreEpisodes()}
-              class="rounded-xl bg-white/[0.05] px-4 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] disabled:opacity-50"
+              class="rounded-xl bg-white/[0.05] px-4 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] disabled:opacity-50"
             >
               {loadingMore ? t("Yükleniyor...") : t("Daha Eski Bölümler")}
             </button>
@@ -321,11 +321,11 @@
       </div>
     {/if}
   {:else if loadingShows}
-    <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+    <div class="flex flex-1 items-center justify-center text-xs text-muted">
       {t("Podcastler yükleniyor...")}
     </div>
   {:else if shows.length === 0}
-    <div class="p-10 text-center text-xs text-[#727783]">
+    <div class="p-10 text-center text-xs text-muted">
       {errorText
         ? t("Podcastlerin yüklenemedi. Yenile ile tekrar dene.")
         : t("Takip ettiğin bir podcast görünmüyor.")}
@@ -348,13 +348,13 @@
                 class="h-12 w-12 shrink-0 rounded-lg object-cover"
               />
             {:else}
-              <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+              <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                 <Icon name="podcast" size={18} />
               </div>
             {/if}
             <div class="min-w-0">
-              <div class="truncate text-[13px] font-medium text-[#eceef2]">{show.name}</div>
-              <div class="truncate text-[11.5px] text-[#7d828e]">
+              <div class="truncate text-[13px] font-medium text-ink">{show.name}</div>
+              <div class="truncate text-[11.5px] text-muted">
                 {t("{0} • {1} bölüm", show.publisher, show.totalEpisodes)}
               </div>
             </div>

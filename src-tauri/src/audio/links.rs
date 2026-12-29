@@ -1,5 +1,7 @@
 //! Opens anything shared from Spotify: web links, `spotify:` URIs, embed codes and short links.
 
+use super::blend::BlendInvitation;
+use super::jam::Jam;
 use super::{
     fetch_episodes_batch, fetch_shows_batch, meta_playlist_to_summary, meta_track_to_item,
     LocalAudioEngine,
@@ -23,6 +25,10 @@ pub enum LinkKind {
     User,
     Show,
     Episode,
+    /// An invitation to a Blend.
+    Blend,
+    /// An invitation to a Jam.
+    Jam,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +50,8 @@ pub struct LinkTarget {
     playlist: Option<PlaylistSummary>,
     track: Option<TrackItem>,
     show: Option<PodcastShow>,
+    blend: Option<BlendInvitation>,
+    jam: Option<Jam>,
 }
 
 impl LinkKind {
@@ -56,6 +64,8 @@ impl LinkKind {
             "user" => Self::User,
             "show" => Self::Show,
             "episode" => Self::Episode,
+            "blend" => Self::Blend,
+            "socialsession" => Self::Jam,
             _ => return None,
         })
     }
@@ -69,6 +79,8 @@ impl LinkKind {
             Self::User => "user",
             Self::Show => "show",
             Self::Episode => "episode",
+            Self::Blend => "blend",
+            Self::Jam => "socialsession",
         }
     }
 }
@@ -89,6 +101,12 @@ impl SpotifyLink {
                 return Self::from_segments(["playlist", segments.next()?].into_iter());
             }
             return Some(Self { kind, id: id.to_string() });
+        }
+        if matches!(kind, LinkKind::Blend | LinkKind::Jam) {
+            // socialsession/{id}, blend/taste-match/{id}, or blend/invitation/{id} in older ones.
+            let id = if kind == LinkKind::Blend { segments.next()? } else { id };
+            let valid = id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+            return valid.then(|| Self { kind, id: id.to_string() });
         }
         let valid = id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric());
         valid.then(|| Self { kind, id: id.to_string() })
@@ -137,6 +155,12 @@ impl LocalAudioEngine {
         if link.kind == LinkKind::User {
             return Err("Bir profil çalınamaz.".to_string());
         }
+        if link.kind == LinkKind::Blend {
+            return Err("Bir Blend daveti çalınamaz.".to_string());
+        }
+        if link.kind == LinkKind::Jam {
+            return Err("Bir Jam daveti çalınamaz.".to_string());
+        }
         Ok(link.uri())
     }
 
@@ -183,6 +207,8 @@ impl LocalAudioEngine {
             playlist: None,
             track: None,
             show: None,
+            blend: None,
+            jam: None,
         };
         if link.kind == LinkKind::User {
             let profile = self
@@ -192,6 +218,19 @@ impl LocalAudioEngine {
             target.name = profile.name;
             target.subtitle = crate::i18n::tr_with("{0} takipçi", &[&profile.followers_count]);
             target.image_url = profile.image_url;
+            return Ok(target);
+        }
+        if link.kind == LinkKind::Blend {
+            let invitation = self.blend_invitation(&link.id).await?;
+            target.name = invitation.title.clone();
+            target.subtitle = invitation.subtitle.clone();
+            target.image_url = invitation.inviter.as_ref().and_then(|p| p.image_url.clone());
+            target.blend = Some(invitation);
+            return Ok(target);
+        }
+        if link.kind == LinkKind::Jam {
+            target.name = "Jam".to_string();
+            target.jam = Some(self.jam_invitation(&link.id).await?);
             return Ok(target);
         }
 
@@ -248,7 +287,7 @@ impl LocalAudioEngine {
                 target.image_url = episode.image_url.clone();
                 target.track = Some(episode.into());
             }
-            LinkKind::User => unreachable!("handled above"),
+            LinkKind::User | LinkKind::Blend | LinkKind::Jam => unreachable!("handled above"),
         }
         Ok(target)
     }
@@ -297,6 +336,28 @@ mod tests {
             parse_link("https://open.spotify.com/user/melih.42?si=x"),
             link(LinkKind::User, "melih.42")
         );
+    }
+
+    #[test]
+    fn reads_an_invitation_to_a_blend() {
+        for text in [
+            "https://open.spotify.com/blend/taste-match/4f0a9be2c1?si=x",
+            "https://open.spotify.com/intl-tr/blend/invitation/4f0a9be2c1",
+        ] {
+            assert_eq!(parse_link(text), link(LinkKind::Blend, "4f0a9be2c1"), "{text}");
+        }
+        assert_eq!(parse_link("https://open.spotify.com/blend/taste-match/"), None);
+    }
+
+    #[test]
+    fn reads_an_invitation_to_a_jam() {
+        for text in [
+            "https://open.spotify.com/socialsession/6aUOeCRYpNipAG6Lf3wNiF?si=x",
+            "https://open.spotify.com/intl-tr/socialsession/6aUOeCRYpNipAG6Lf3wNiF",
+            "spotify:socialsession:6aUOeCRYpNipAG6Lf3wNiF",
+        ] {
+            assert_eq!(parse_link(text), link(LinkKind::Jam, "6aUOeCRYpNipAG6Lf3wNiF"), "{text}");
+        }
     }
 
     #[test]

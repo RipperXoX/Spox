@@ -39,7 +39,10 @@ impl LocalAudioEngine {
     /// the user notice.
     pub async fn go_on_after_radios(self: std::sync::Arc<Self>) {
         while let Some(last) = self.radio_over_due.lock().await.recv().await {
-            self.go_on_after(&last).await;
+            // What follows in a Jam is not up to a guest.
+            if !self.stands_alone(&last) && !self.is_guest() {
+                self.go_on_after(&last).await;
+            }
         }
     }
 
@@ -111,13 +114,22 @@ impl LocalAudioEngine {
         others
     }
 
+    /// Nothing follows this song when it is played on its own.
+    pub fn play_alone(&self, song: Option<String>) {
+        *self.alone.lock().unwrap_or_else(|e| e.into_inner()) = song;
+    }
+
+    fn stands_alone(&self, song: &str) -> bool {
+        self.alone.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(song)
+    }
+
     /// Puts the radio of a song behind it. A list of several songs, a podcast episode and a song
     /// without a radio stay as they are.
     pub async fn followed_by_radio(&self, uris: Vec<String>) -> Vec<String> {
         let [song] = uris.as_slice() else {
             return uris;
         };
-        if !is_song(song) {
+        if !is_song(song) || self.stands_alone(song) {
             return uris;
         }
         song_first(song, self.radio_songs(song, LOOKUP_LIMIT).await)

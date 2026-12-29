@@ -43,8 +43,8 @@
     {#if enabled}
       <dl class="spox-view-enter mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 rounded-xl bg-white/[0.04] p-3 text-[11.5px]">
         {#each COMMANDS as [command, what] (command)}
-          <dt class="font-mono text-[#d8dce3]">{command}</dt>
-          <dd class="text-[#8e939f]">{what}</dd>
+          <dt class="font-mono text-soft">{command}</dt>
+          <dd class="text-mid">{what}</dd>
         {/each}
       </dl>
     {/if}

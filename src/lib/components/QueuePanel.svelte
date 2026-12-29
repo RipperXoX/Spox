@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { itemMenu } from "../itemMenu.svelte";
   import { tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { scale } from "svelte/transition";
@@ -9,7 +10,7 @@
     getQueue,
     moveQueueTrack,
     removeQueueTrack,
-    type TrackItem,
+    type TrackItem as Song,
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
   import { followDrag } from "../followDrag";
@@ -17,9 +18,14 @@
   import { moveInQueue, withKeys } from "../queueOrder";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
+  import { jamStore } from "../stores/jam.svelte";
+  import Faces from "./Faces.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
   import SongRequests from "./SongRequests.svelte";
+
+  /// In a Jam it goes with the song who added it, also when the song is moved.
+  type TrackItem = Song & { addedBy?: string | null };
 
   let loading = $state(false);
   let remoteQueue = $state.raw<TrackItem[]>([]);
@@ -65,7 +71,7 @@
     try {
       const res = await getQueue(spotifyStore.playback?.track?.uri ?? null);
       if (seq === queueReqSeq) {
-        remoteQueue = res.queue;
+        remoteQueue = res.queue.map((song, i) => ({ ...song, addedBy: res.addedBy?.[i] }));
         queued = res.queued;
       }
     } catch {
@@ -137,7 +143,7 @@
     const list: Row[] = shown.songs.map(({ key, song }, index) => ({ key, song, index }));
     if (shown.queued > 0) {
       if (shown.queued < list.length) list.splice(shown.queued, 0, { key: "rest", label: t("Listeden devam") });
-      list.unshift({ key: "added", label: t("Senin eklediklerin") });
+      list.unshift({ key: "added", label: jamStore.current ? t("Eklenenler") : t("Senin eklediklerin") });
     }
     return list;
   });
@@ -258,7 +264,15 @@
 </script>
 
 {#snippet songRow(track: TrackItem, idx: number, held: boolean)}
+  {@const adder = jamStore.personOf(track.addedBy)}
   <div
+    role="presentation"
+    oncontextmenu={(e) =>
+      itemMenu.show(e, { kind: "track", track }, {
+        play: () => void play(track, idx),
+        remove:
+          remoteQueue.length > 0 ? { label: t("Sıradan Kaldır"), run: () => void handleRemove(idx) } : undefined,
+      })}
     class="group flex h-full w-full items-center gap-2 rounded-xl px-2 transition {drag
       ? ''
       : 'hover:bg-white/[0.05]'} {held ? 'bg-white/[0.05] opacity-35' : ''}"
@@ -283,20 +297,29 @@
             class="h-8 w-8 shrink-0 rounded-lg object-cover"
           />
         {:else}
-          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
             <Icon name="music" size={12} />
           </div>
         {/if}
       {:else}
-        <span class="w-4 shrink-0 text-center text-[10.5px] tabular-nums text-[#6d727e]">
+        <span class="w-4 shrink-0 text-center text-[10.5px] tabular-nums text-faint">
           {idx + 1}
         </span>
       {/if}
       <div class="min-w-0">
-        <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
-        <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
+        <div class="truncate text-xs text-ink">{track.name}</div>
+        <div class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
       </div>
     </button>
+
+    {#if adder}
+      <span
+        class="shrink-0 {drag ? '' : 'group-focus-within:hidden group-hover:hidden'}"
+        title={adder.isMe ? t("Sen ekledin") : t("{0} ekledi", adder.name)}
+      >
+        <Faces people={[adder]} size={22} />
+      </span>
+    {/if}
 
     <div
       class="shrink-0 items-center gap-0.5 {drag ? 'hidden' : 'hidden group-hover:flex group-focus-within:flex'}"
@@ -306,8 +329,8 @@
         type="button"
         onclick={() => void spotifyStore.toggleLikeTrack(track)}
         class="flex h-6 w-6 items-center justify-center rounded transition-colors {spotifyStore.isTrackLiked(track.id)
-          ? 'text-[#38d9e8]'
-          : 'text-[#8e939f] hover:text-white'}"
+          ? 'text-accent'
+          : 'text-mid hover:text-white'}"
         title={t("Beğen")}
         aria-label={t("Beğen")}
       >
@@ -317,7 +340,7 @@
         <button
           type="button"
           onclick={() => handleRemove(idx)}
-          class="flex h-5 w-5 items-center justify-center rounded text-[#8e939f] hover:bg-white/[0.09] hover:text-red-300"
+          class="flex h-5 w-5 items-center justify-center rounded text-mid hover:bg-white/[0.09] hover:text-red-300"
           title={t("Sıradan kaldır")}
           aria-label={t("Sıradan kaldır")}
         >
@@ -332,18 +355,18 @@
   {#if spotifyStore.playback?.track}
     {@const cur = spotifyStore.playback.track}
     <div class="mb-3">
-      <div class="mb-1.5 text-[11px] font-medium text-[#727783]">{t("Şimdi Çalıyor")}</div>
+      <div class="mb-1.5 text-[11px] font-medium text-muted">{t("Şimdi Çalıyor")}</div>
       <div class="flex items-center gap-2.5 rounded-xl bg-white/[0.05] p-2">
         {#if cur.albumImageUrl}
           <img src={cachedCoverUrl(cur.albumImageUrl, 36)} alt={cur.albumName} class="h-9 w-9 rounded-lg object-cover" />
         {:else}
-          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.06] text-[#727783]">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.06] text-muted">
             <Icon name="music" size={14} />
           </div>
         {/if}
         <div class="min-w-0">
-          <div class="truncate text-xs font-medium text-[#2ec26b]">{cur.name}</div>
-          <div class="truncate text-[11px] text-[#8b909c]">{cur.artists.join(", ")}</div>
+          <div class="truncate text-xs font-medium text-ok">{cur.name}</div>
+          <div class="truncate text-[11px] text-mid">{cur.artists.join(", ")}</div>
         </div>
       </div>
     </div>
@@ -351,11 +374,11 @@
 
   <div class="mb-1.5 flex items-center justify-between">
     <div class="flex items-center gap-1.5">
-      <span class="text-[11px] font-medium text-[#727783]">
+      <span class="text-[11px] font-medium text-muted">
         {t("Sıradakiler ({0})", displayQueue.length)}
       </span>
       {#if ecoQueueLimited}
-        <span class="rounded bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#38d9e8]">
+        <span class="rounded bg-accent/12 px-1.5 py-0.5 text-[9.5px] font-medium text-accent">
           Eco • 5
         </span>
       {/if}
@@ -365,7 +388,7 @@
         <button
           type="button"
           onclick={handleClear}
-          class="text-[11px] text-[#7c818d] hover:text-red-300"
+          class="text-[11px] text-muted hover:text-red-300"
           title={t("Sıraya eklediğin şarkıları çıkar")}
         >
           {t("Temizle")}
@@ -375,7 +398,7 @@
         type="button"
         onclick={() => void refresh(true)}
         disabled={loading}
-        class="text-[11px] text-[#7c818d] hover:text-[#eceef2] disabled:opacity-50"
+        class="text-[11px] text-muted hover:text-ink disabled:opacity-50"
       >
         {loading ? "..." : t("Yenile")}
       </button>
@@ -385,7 +408,7 @@
   <SongRequests />
 
   {#if displayQueue.length === 0}
-    <div class="flex flex-1 items-center justify-center text-center text-xs text-[#727783]">
+    <div class="flex flex-1 items-center justify-center text-center text-xs text-muted">
       {t("Sırada parça görünmüyor.")}
     </div>
   {:else}
@@ -406,7 +429,7 @@
           class="shrink-0"
         >
           {#if row.label !== undefined}
-            <div class="px-2 pt-1.5 text-[10.5px] font-medium text-[#727783]">{row.label}</div>
+            <div class="px-2 pt-1.5 text-[10.5px] font-medium text-muted">{row.label}</div>
           {:else}
             {@render songRow(row.song, row.index, dragKey === row.key)}
           {/if}
@@ -426,14 +449,14 @@
   >
     <div
       in:scale={{ start: 0.92, duration: motionMs / 2 }}
-      class="flex max-w-64 items-center gap-2.5 rounded-xl bg-[#1e2026] p-1.5 pr-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
+      class="flex max-w-64 items-center gap-2.5 rounded-xl bg-raised p-1.5 pr-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
     >
       {#if track.albumImageUrl && !ecoHideCovers}
         <img src={cachedCoverUrl(track.albumImageUrl, 32)} alt="" class="h-8 w-8 shrink-0 rounded-lg object-cover" />
       {/if}
       <div class="min-w-0">
-        <div class="truncate text-xs text-[#eceef2]">{track.name}</div>
-        <div class="truncate text-[11px] text-[#7c818d]">{track.artists.join(", ")}</div>
+        <div class="truncate text-xs text-ink">{track.name}</div>
+        <div class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
       </div>
     </div>
   </div>

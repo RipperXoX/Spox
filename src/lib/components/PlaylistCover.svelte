@@ -70,7 +70,7 @@
   </div>
 {:else}
   <div
-    class="{sizeClass} {roundedClass} flex shrink-0 items-center justify-center bg-white/[0.05] text-[#6d727e]"
+    class="{sizeClass} {roundedClass} flex shrink-0 items-center justify-center bg-white/[0.05] text-faint"
   >
     <Icon name="music" size={iconSize} />
   </div>

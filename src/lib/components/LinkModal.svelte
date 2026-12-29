@@ -6,6 +6,8 @@
   import { hasSpotifyLink } from "../spotifyLink";
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
+  import BlendInvite from "./BlendInvite.svelte";
+  import JamInvite from "./JamInvite.svelte";
   import LinkCard from "./LinkCard.svelte";
 
   let text = $state("");
@@ -76,27 +78,27 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="link-modal-title"
-      class="spox-pop-enter w-full max-w-lg rounded-2xl bg-[#1d1f24] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+      class="spox-pop-enter w-full max-w-lg rounded-2xl bg-raised p-5 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       <div class="flex items-center justify-between">
-        <h2 id="link-modal-title" class="text-base font-medium text-[#eceef2]">{t("Bağlantıyla Ekle")}</h2>
+        <h2 id="link-modal-title" class="text-base font-medium text-ink">{t("Bağlantıyla Ekle")}</h2>
         <button
           type="button"
           onclick={close}
-          class="flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] hover:bg-white/[0.08] hover:text-white"
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-mid hover:bg-white/[0.08] hover:text-white"
           aria-label={t("Kapat")}
         >
           <Icon name="close" size={13} />
         </button>
       </div>
-      <p class="mt-1 text-xs text-[#8e939f]">
-        {t("Çalma listesi, şarkı, albüm, sanatçı, podcast veya profil bağlantısını yapıştır.")}
+      <p class="mt-1 text-xs text-mid">
+        {t("Çalma listesi, şarkı, albüm, sanatçı, podcast, profil, Blend veya Jam daveti bağlantısını yapıştır.")}
       </p>
 
       <div
-        class="mt-3.5 flex items-center gap-2.5 rounded-xl bg-[#131418] px-3.5 py-2.5 ring-1 ring-white/[0.08] focus-within:ring-white/20"
+        class="mt-3.5 flex items-center gap-2.5 rounded-xl bg-panel px-3.5 py-2.5 ring-1 ring-white/[0.08] focus-within:ring-white/20"
       >
-        <Icon name="link" size={14} class="text-[#727783]" />
+        <Icon name="link" size={14} class="text-muted" />
         <input
           bind:this={inputEl}
           bind:value={text}
@@ -105,7 +107,7 @@
           spellcheck="false"
           placeholder="https://open.spotify.com/playlist/..."
           aria-label={t("Spotify bağlantısı")}
-          class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#656a75] outline-none"
+          class="w-full bg-transparent text-[13px] text-ink placeholder-faint outline-none"
         />
       </div>
 
@@ -117,7 +119,13 @@
             {errorText}
           </div>
         {:else if target}
-          <LinkCard {target} onDone={close} />
+          {#if target.blend}
+            <BlendInvite id={target.id} invitation={target.blend} onDone={close} />
+          {:else if target.jam}
+            <JamInvite token={target.id} jam={target.jam} onDone={close} />
+          {:else}
+            <LinkCard {target} onDone={close} />
+          {/if}
         {/if}
       </div>
     </div>

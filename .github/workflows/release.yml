@@ -41,6 +41,8 @@ jobs:
         with:
           targets: ${{ matrix.rust-targets }}
 
+      - name: Prepare librespot
+        run: node scripts/librespot.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"

@@ -8,6 +8,7 @@
 //! - Customizable global shortcuts
 
 pub mod cli;
+pub mod discord_link;
 pub mod game;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -416,10 +417,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 "tray_quit" => {
                     state.system.mark_quitting();
                     let audio = Arc::clone(&state.audio);
-                    let discord = Arc::clone(&state.discord);
                     let app_handle = app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let _ = tokio::task::spawn_blocking(move || discord.disconnect()).await;
                         audio.shutdown().await;
                         app_handle.exit(0);
                     });
@@ -454,6 +453,14 @@ static WINDOW_OP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Executes a playback action cleanly in ONE place (local engine when active, remote Web API otherwise).
 pub async fn dispatch_playback_action(app: &AppHandle, action: &str) {
     let state = app.state::<crate::commands::AppState>();
+    let skips = match action {
+        "next" => "skip_next",
+        "previous" => "skip_prev",
+        _ => "",
+    };
+    if state.audio.tell_jam_instead(skips, &serde_json::Map::new()).await.is_some() {
+        return;
+    }
     if state.soloist.is_active() {
         state.soloist.media_key(action).await;
         return;
@@ -570,7 +577,7 @@ pub async fn change_from_anywhere(app: &AppHandle, action: &str) {
             else {
                 return;
             };
-            if let Err(e) = crate::commands::set_tracks_liked(state, vec![id], true).await {
+            if let Err(e) = crate::commands::library::set_tracks_liked(state, vec![id], true).await {
                 log::warn!("like from a shortcut: {e}");
             }
         }
@@ -581,7 +588,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
     let state = app.state::<crate::commands::AppState>();
     match action {
         "play" => {
-            let _ = crate::commands::resume_playback(app, &state, None, None).await;
+            let _ = crate::commands::playback::resume_playback(app, &state, None, None).await;
         }
         "pause" => {
             if state.audio.spclient_device_command(None, "pause", None).await.is_err() {
@@ -597,7 +604,7 @@ async fn dispatch_remote_media_action(app: &AppHandle, action: &str) {
                 ),
             };
             if !playing {
-                let _ = crate::commands::resume_playback(app, &state, None, None).await;
+                let _ = crate::commands::playback::resume_playback(app, &state, None, None).await;
             } else if state.audio.spclient_device_command(None, "pause", None).await.is_err() {
                 let _ = state.spotify.pause(None).await;
             }

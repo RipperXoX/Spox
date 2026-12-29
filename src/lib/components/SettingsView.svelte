@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { fromEngine, locale, percent, t } from "../i18n";
+  import { fileSize } from "../format";
   import { onMount, tick, untrack } from "svelte";
   import {
     clearDiagnosticLogs,
@@ -33,6 +34,7 @@
     type LayoutProfile,
   } from "../stores/app.svelte";
   import { errorMessage } from "../errorMessage";
+  import { discordStore } from "../stores/discord.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { BUTTON, DANGER, PRIMARY } from "../buttonStyles";
   import ClientIdGuide from "./ClientIdGuide.svelte";
@@ -58,14 +60,12 @@
   interface Props {
     health: SystemHealth | null;
     ecoTrayEnabled: boolean;
-    discordRpcEnabled: boolean;
     audioQualityKbps: number;
     audioQualityBusy: boolean;
     availableUpdate: UpdateInfo | null;
     checkingUpdate: boolean;
     installingUpdate: boolean;
     onToggleEcoTray: () => void;
-    onToggleDiscordRpc: () => void;
     onSetAudioQuality: (kbps: number) => void;
     onCheckForUpdate: () => void;
     onInstallUpdate: () => void;
@@ -74,14 +74,12 @@
   let {
     health,
     ecoTrayEnabled,
-    discordRpcEnabled,
     audioQualityKbps,
     audioQualityBusy,
     availableUpdate,
     checkingUpdate,
     installingUpdate,
     onToggleEcoTray,
-    onToggleDiscordRpc,
     onSetAudioQuality,
     onCheckForUpdate,
     onInstallUpdate,
@@ -394,16 +392,11 @@
     };
   });
 
-  function formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  }
 </script>
 
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mx-auto w-full max-w-2xl pb-8">
-    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Ayarlar")}</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Ayarlar")}</h1>
 
     <div class="mt-4 mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label={t("Ayar bölümleri")}>
       {#each SECTIONS as item (item.id)}
@@ -414,8 +407,8 @@
           aria-selected={active}
           onclick={() => (section = memSection = item.id)}
           class="rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-colors {active
-            ? 'bg-[#eceef2] text-[#111214]'
-            : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
+            ? 'bg-ink text-inverse'
+            : 'bg-white/[0.06] text-dim hover:bg-white/[0.1] hover:text-white'}"
         >
           {item.label}
         </button>
@@ -442,7 +435,21 @@
           />
         </SettingRow>
         <SettingRow title={t("Discord'da göster")} hint={t("Çalan şarkı Discord profilinde görünür.")}>
-          <Toggle checked={discordRpcEnabled} label={t("Discord'da göster")} onToggle={onToggleDiscordRpc} />
+          <Toggle
+            checked={discordStore.shows.song}
+            label={t("Discord'da göster")}
+            onToggle={() => void discordStore.toggle("song")}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t("Discord'dan Jam'e katılma")}
+          hint={t("Yalnızca Jam açıkken: Jam ve çalan şarkısı profilinde görünür, arkadaşların oradan katılabilir.")}
+        >
+          <Toggle
+            checked={discordStore.shows.jam}
+            label={t("Discord'dan Jam'e katılma")}
+            onToggle={() => void discordStore.toggle("jam")}
+          />
         </SettingRow>
 
         <LastfmPanel />
@@ -499,7 +506,7 @@
                 >
                   <span
                     class="flex h-14 w-full gap-1 overflow-hidden rounded-xl p-1.5 ring-inset {active
-                      ? 'ring-2 ring-[#38d9e8]'
+                      ? 'ring-2 ring-accent'
                       : 'ring-1 ring-white/[0.1]'}"
                     style="background-color: {theme.colors[0]};"
                   >
@@ -517,8 +524,8 @@
                   </span>
                   <span
                     class="mt-1.5 block truncate text-[11.5px] font-medium {active
-                      ? 'text-[#eceef2]'
-                      : 'text-[#8e939f] group-hover:text-[#eceef2]'}"
+                      ? 'text-ink'
+                      : 'text-mid group-hover:text-ink'}"
                   >
                     {theme.label}
                   </span>
@@ -601,10 +608,10 @@
               type="button"
               disabled={audioOutputBusy}
               onclick={() => (audioOutputMenuOpen = !audioOutputMenuOpen)}
-              class="inline-flex max-w-64 items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+              class="inline-flex max-w-64 items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-ink transition-colors hover:bg-white/[0.1] disabled:opacity-50"
             >
               <span class="truncate">{selectedAudioOutput || t("Sistem varsayılanı")}</span>
-              <Icon name="chevron-down" size={12} class="shrink-0 text-[#7d828e]" />
+              <Icon name="chevron-down" size={12} class="shrink-0 text-muted" />
             </button>
             {#if audioOutputMenuOpen}
               <div
@@ -613,7 +620,7 @@
                 onclick={() => (audioOutputMenuOpen = false)}
               ></div>
               <div
-                class="no-scrollbar absolute top-10 right-0 z-50 max-h-60 w-72 overflow-y-auto rounded-2xl bg-[#1e2026] p-1.5 text-xs shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
+                class="no-scrollbar absolute top-10 right-0 z-50 max-h-60 w-72 overflow-y-auto rounded-2xl bg-raised p-1.5 text-xs shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
                 role="menu"
               >
                 {#each ["", ...audioOutputDevices] as device (device)}
@@ -627,12 +634,12 @@
                       void handleSelectAudioOutput(device);
                     }}
                     class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] {active
-                      ? 'font-medium text-[#eceef2]'
-                      : 'text-[#b7bcc6]'}"
+                      ? 'font-medium text-ink'
+                      : 'text-dim'}"
                   >
                     <span class="truncate">{device || t("Sistem varsayılanı")}</span>
                     {#if active}
-                      <Icon name="check" size={13} class="shrink-0 text-[#5eead4]" />
+                      <Icon name="check" size={13} class="shrink-0 text-accent-soft" />
                     {/if}
                   </button>
                 {/each}
@@ -649,7 +656,7 @@
           />
         </SettingRow>
         {#if withSoloist}
-          <p class="py-3 text-[11.5px] leading-snug text-[#8e939f]">
+          <p class="py-3 text-[11.5px] leading-snug text-mid">
             {t("Yumuşak geçiş ve ekolayzer yalnızca Spox motorunda çalışır. Şu an şarkıları Soloist çalıyor.")}
           </p>
         {/if}
@@ -668,7 +675,7 @@
               type="button"
               aria-expanded={ecoDetails}
               onclick={() => (ecoDetails = !ecoDetails)}
-              class="mt-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
+              class="mt-2 inline-flex items-center gap-1 text-[11.5px] font-medium text-mid transition-colors hover:text-ink"
             >
               {t("Tasarruf modunda neler değişsin?")}
               <Icon
@@ -682,9 +689,9 @@
                 {#each ECO_OPTIONS as option (option.title)}
                   <div class="flex items-center justify-between gap-6">
                     <div class="min-w-0">
-                      <div class="text-[12px] text-[#d8dce3]">{option.title}</div>
+                      <div class="text-[12px] text-soft">{option.title}</div>
                       {#if option.hint}
-                        <div class="text-[11px] leading-snug text-[#787d89]">{option.hint}</div>
+                        <div class="text-[11px] leading-snug text-muted">{option.hint}</div>
                       {/if}
                     </div>
                     <Toggle checked={option.on()} label={option.title} onToggle={option.toggle} />
@@ -723,7 +730,7 @@
         </SettingRow>
         <SettingRow
           title={t("Önbellek")}
-          hint={t("Kapaklar ve listeler diskte {0} yer kaplıyor.", formatBytes( (spotifyStore.cacheStats?.dbSizeBytes ?? 0) + (spotifyStore.cacheStats?.coverSizeBytes ?? 0) ))}
+          hint={t("Kapaklar ve listeler diskte {0} yer kaplıyor.", fileSize( (spotifyStore.cacheStats?.dbSizeBytes ?? 0) + (spotifyStore.cacheStats?.coverSizeBytes ?? 0) ))}
         >
           <button type="button" onclick={() => spotifyStore.purgeCache()} class={BUTTON}>{t("Temizle")}</button>
         </SettingRow>
@@ -865,11 +872,11 @@
           </button>
           {#snippet more()}
             {#if diagOpen}
-              <div class="mt-3 max-h-52 overflow-auto rounded-xl bg-white/[0.04] p-3 font-mono text-[11px] leading-relaxed text-[#b7bcc6]">
+              <div class="mt-3 max-h-52 overflow-auto rounded-xl bg-white/[0.04] p-3 font-mono text-[11px] leading-relaxed text-dim">
                 {#each diagLogs as line, i (i)}
                   <div class="break-all {line.includes('[ERROR]') ? 'text-amber-300' : ''}">{line}</div>
                 {:else}
-                  <div class="text-[#787d89]">{t("Kayıtlı hata yok.")}</div>
+                  <div class="text-muted">{t("Kayıtlı hata yok.")}</div>
                 {/each}
               </div>
               {#if diagLogs.length > 0}
@@ -879,7 +886,7 @@
                     await clearDiagnosticLogs();
                     diagLogs = [];
                   }}
-                  class="mt-2 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
+                  class="mt-2 text-[11.5px] font-medium text-mid transition-colors hover:text-ink"
                 >
                   {t("Kayıtları sil")}
                 </button>

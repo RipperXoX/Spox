@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { itemMenu } from "../itemMenu.svelte";
+  import { fileSize, timeAgo } from "../format";
   import { onMount } from "svelte";
   import {
     cachedCoverUrl,
@@ -16,6 +18,7 @@
   } from "../ipc/commands";
   import { PLAYLIST_SORTS, sortPlaylists } from "../playlistOrder";
   import { appState } from "../stores/app.svelte";
+  import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
@@ -42,10 +45,6 @@
   let loadingArtists = $state(false);
   let loadingAlbums = $state(false);
   let loadingLocal = $state(false);
-
-  const likedContextUri = $derived(
-    spotifyStore.user?.id ? `spotify:user:${spotifyStore.user.id}:collection` : undefined
-  );
 
   const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
 
@@ -85,7 +84,7 @@
   });
 
   const downloadedPlaylistCards = $derived(
-    spotifyStore.downloadedPlaylistCards.filter(
+    downloadsStore.downloadedPlaylistCards.filter(
       (p) => !normalizedQuery || p.name.toLowerCase().includes(normalizedQuery)
     )
   );
@@ -155,21 +154,6 @@
     }, 30);
   }
 
-  function formatAgo(ts: number): string {
-    const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
-    if (diffMin < 1) return t("Az önce");
-    if (diffMin < 60) return t("{0} dk önce", diffMin);
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return t("{0} sa önce", diffHr);
-    return t("{0} gün önce", Math.floor(diffHr / 24));
-  }
-
-  function formatMb(bytes: number): string {
-    if (bytes <= 0) return "0 MB";
-    const mb = bytes / (1024 * 1024);
-    return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
-  }
-
   async function loadSavedAlbums() {
     const all: AlbumSummary[] = [];
     for (let offset = 0; offset < 1000; offset += 50) {
@@ -215,7 +199,7 @@
 
 {#snippet playlistName(playlist: { uri: string; name: string }, size: string)}
   {@const playing = spotifyStore.isFrom(playlist.uri)}
-  <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-[#2ec26b]' : 'text-[#eceef2]'}">
+  <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-ok' : 'text-ink'}">
     {#if playing}<PlayingBars />{/if}
     <span class="truncate">{playlist.name}</span>
   </div>
@@ -225,26 +209,26 @@
   <!-- Header -->
   <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Kitaplığın")}</h1>
-      <p class="mt-0.5 text-xs text-[#7d828e]">
+      <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Kitaplığın")}</h1>
+      <p class="mt-0.5 text-xs text-muted">
         {t("Çalma listelerin, indirilenler kütüphanen, beğendiklerin ve takip ettiğin sanatçılar.")}
       </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <div class="flex w-56 items-center gap-2 rounded-xl bg-[#131418] px-3 py-1.5 ring-1 ring-white/[0.06] focus-within:ring-white/[0.16]">
-        <Icon name="search" size={13} class="text-[#727783]" />
+      <div class="flex w-56 items-center gap-2 rounded-xl bg-panel px-3 py-1.5 ring-1 ring-white/[0.06] focus-within:ring-white/[0.16]">
+        <Icon name="search" size={13} class="text-muted" />
         <input
           type="text"
           bind:value={searchQuery}
           placeholder={t("Kitaplığında ara...")}
-          class="w-full bg-transparent text-xs text-[#eceef2] placeholder-[#656a75] outline-none"
+          class="w-full bg-transparent text-xs text-ink placeholder-faint outline-none"
         />
         {#if searchQuery}
           <button
             type="button"
             onclick={() => (searchQuery = "")}
-            class="text-[#727783] hover:text-white"
+            class="text-muted hover:text-white"
             aria-label={t("Aramayı temizle")}
           >
             <Icon name="close" size={11} />
@@ -255,7 +239,7 @@
       <button
         type="button"
         onclick={() => (appState.linkModal = { link: "" })}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-soft transition-colors hover:bg-white/[0.1]"
       >
         <Icon name="link" size={13} />
         <span>{t("Bağlantıyla Ekle")}</span>
@@ -263,7 +247,7 @@
       <button
         type="button"
         onclick={onCreatePlaylist}
-        class="inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
+        class="inline-flex items-center gap-1.5 rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-soft transition-colors hover:bg-accent/25"
       >
         <Icon name="plus" size={13} />
         <span>{t("Yeni Liste")}</span>
@@ -286,12 +270,12 @@
         }}
         class="group flex cursor-pointer items-center gap-3 rounded-xl p-3 transition-colors hover:bg-white/[0.05]"
       >
-        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#38d9e8]/15 text-[#5eead4]">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent-soft">
           <Icon name="heart-filled" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-[#eceef2]">{t("Beğenilenler")}</div>
-          <div class="truncate text-[11px] text-[#7d828e]">
+          <div class="truncate text-[13px] font-semibold text-ink">{t("Beğenilenler")}</div>
+          <div class="truncate text-[11px] text-muted">
             {spotifyStore.likedTracks.length > 0
               ? t("{0}{1} parça", spotifyStore.likedTracks.length, spotifyStore.likedHasMore ? "+" : "")
               : t("Beğendiğin parçalar")}
@@ -301,9 +285,9 @@
           type="button"
           onclick={(e) => {
             e.stopPropagation();
-            if (likedContextUri) void spotifyStore.playContext(likedContextUri, false);
+            if (spotifyStore.likedUri) void spotifyStore.playContext(spotifyStore.likedUri, false);
           }}
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 transition-opacity group-hover:opacity-100"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-inverse opacity-0 transition-opacity group-hover:opacity-100"
           title={t("Beğenilenleri çal")}
           aria-label={t("Beğenilenleri çal")}
         >
@@ -327,14 +311,14 @@
           <Icon name="download" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-[#eceef2]">{t("İndirilenler")}</div>
-          <div class="truncate text-[11px] text-[#7d828e]">
+          <div class="truncate text-[13px] font-semibold text-ink">{t("İndirilenler")}</div>
+          <div class="truncate text-[11px] text-muted">
             {downloadsState
-              ? t("{0} parça • {1}", downloadsState.items.length, formatMb(downloadsState.totalBytes))
+              ? t("{0} parça • {1}", downloadsState.items.length, fileSize(downloadsState.totalBytes))
               : t("Çevrimdışı önbellek")}
           </div>
         </div>
-        <Icon name="chevron-right" size={14} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+        <Icon name="chevron-right" size={14} class="shrink-0 text-faint group-hover:text-white" />
       </div>
 
       <div
@@ -353,10 +337,10 @@
           <Icon name="podcast" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-[#eceef2]">{t("Podcastler")}</div>
-          <div class="truncate text-[11px] text-[#7d828e]">{t("Takip edilen yayınlar")}</div>
+          <div class="truncate text-[13px] font-semibold text-ink">{t("Podcastler")}</div>
+          <div class="truncate text-[11px] text-muted">{t("Takip edilen yayınlar")}</div>
         </div>
-        <Icon name="chevron-right" size={14} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+        <Icon name="chevron-right" size={14} class="shrink-0 text-faint group-hover:text-white" />
       </div>
 
       <button
@@ -368,10 +352,10 @@
           <Icon name="waves" size={18} />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-[13px] font-semibold text-[#eceef2]">{t("Akıllı Listeler")}</span>
-          <span class="block truncate text-[11px] text-[#7d828e]">{t("Dinledikçe kendini güncelleyen listeler")}</span>
+          <span class="block truncate text-[13px] font-semibold text-ink">{t("Akıllı Listeler")}</span>
+          <span class="block truncate text-[11px] text-muted">{t("Dinledikçe kendini güncelleyen listeler")}</span>
         </span>
-        <Icon name="chevron-right" size={14} class="shrink-0 text-[#6d727e] group-hover:text-white" />
+        <Icon name="chevron-right" size={14} class="shrink-0 text-faint group-hover:text-white" />
       </button>
     </div>
   {/if}
@@ -392,8 +376,8 @@
         type="button"
         onclick={() => (activeFilter = tab.id as FilterTab)}
         class="rounded-xl px-3 py-1.5 text-xs font-medium transition-colors {active
-          ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/40'
-          : 'bg-white/[0.04] text-[#989da8] hover:bg-white/[0.08] hover:text-white'}"
+          ? 'bg-accent/18 text-accent-soft ring-1 ring-accent/40'
+          : 'bg-white/[0.04] text-mid hover:bg-white/[0.08] hover:text-white'}"
       >
         {tab.label}
       </button>
@@ -404,17 +388,17 @@
   {#if activeFilter === "all" || activeFilter === "playlists"}
     <section class="mb-7">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-ink">
           {t("Çalma Listeleri ({0})", filteredPlaylists.length)}
         </h2>
-        <div class="flex gap-1 rounded-xl bg-[#111214] p-0.5 text-[11px]">
+        <div class="flex gap-1 rounded-xl bg-page p-0.5 text-[11px]">
           {#each PLAYLIST_SORTS as s (s.id)}
             <button
               type="button"
               onclick={() => appState.setPlaylistSort(s.id)}
               class="rounded-lg px-2 py-0.5 font-medium transition-colors {appState.playlistSort === s.id
-                ? 'bg-[#38d9e8]/18 text-[#5eead4]'
-                : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+                ? 'bg-accent/18 text-accent-soft'
+                : 'text-muted hover:text-soft'}"
               title={s.label}
             >
               {s.short}
@@ -424,7 +408,7 @@
       </div>
 
       {#if filteredPlaylists.length === 0}
-        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-muted">
           {normalizedQuery ? t("Aramanla eşleşen çalma listesi bulunamadı.") : t("Henüz çalma listen yok.")}
         </div>
       {:else}
@@ -435,6 +419,7 @@
               role="button"
               tabindex="0"
               onclick={() => tabsStore.openPlaylistTab(pl)}
+              oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
               onkeydown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -458,7 +443,7 @@
                     e.stopPropagation();
                     void spotifyStore.playOrPauseContext(pl.uri);
                   }}
-                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
                   title={playing ? t("Duraklat") : t("Listeyi çal")}
                   aria-label={playing ? t("Duraklat") : t("{0} listesini çal", pl.name)}
                 >
@@ -466,13 +451,13 @@
                 </button>
               </div>
               {@render playlistName(pl, "text-[12.5px]")}
-              <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-[#7d828e]">
+              <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-muted">
                 <span class="truncate">
                   {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.ownerName}
                 </span>
-                {#if spotifyStore.isPlaylistFullyDownloaded(pl.id)}
+                {#if downloadsStore.isPlaylistFullyDownloaded(pl.id)}
                   <span
-                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
+                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent-soft"
                     title={t("Tamamı indirildi")}
                   >
                     <Icon name="check" size={9} />
@@ -490,7 +475,7 @@
   {#if activeFilter === "albums" || (activeFilter === "all" && filteredAlbums.length > 0)}
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-ink">
           {t("Kayıtlı Albümler ({0})", filteredAlbums.length)}
         </h2>
       </div>
@@ -502,7 +487,7 @@
           {/each}
         </div>
       {:else if filteredAlbums.length === 0}
-        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-muted">
           {normalizedQuery ? t("Aramanla eşleşen albüm bulunamadı.") : t("Henüz kaydedilmiş albümün yok.")}
         </div>
       {:else}
@@ -512,6 +497,7 @@
               role="button"
               tabindex="0"
               onclick={() => tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name })}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: alb.uri, name: alb.name })}
               onkeydown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -530,7 +516,7 @@
                     class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                   />
                 {:else}
-                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <div class="flex h-full w-full items-center justify-center text-faint">
                     <Icon name="disc" size={24} />
                   </div>
                 {/if}
@@ -540,15 +526,15 @@
                     e.stopPropagation();
                     void spotifyStore.playContext(alb.uri, false);
                   }}
-                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
                   title={t("Albümü çal")}
                   aria-label={t("{0} albümünü çal", alb.name)}
                 >
                   <Icon name="play" size={15} />
                 </button>
               </div>
-              <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{alb.name}</div>
-              <div class="mt-0.5 truncate text-[11px] text-[#7d828e]">
+              <div class="truncate text-[12.5px] font-medium text-ink">{alb.name}</div>
+              <div class="mt-0.5 truncate text-[11px] text-muted">
                 {alb.artists.join(", ")}{alb.releaseDate ? ` • ${alb.releaseDate.slice(0, 4)}` : ""}
               </div>
             </div>
@@ -563,7 +549,7 @@
     {#if downloadedPlaylistCards.length > 0}
       <section class="mb-6">
         <div class="mb-3">
-          <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+          <h2 class="text-[17px] font-bold tracking-tight text-ink">
             {t("İndirilen Çalma Listeleri ({0})", downloadedPlaylistCards.length)}
           </h2>
         </div>
@@ -578,6 +564,7 @@
                   name: pl.name,
                   ownerName: pl.ownerName,
                 })}
+              oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
               class="spox-cover-card group flex min-w-0 flex-col text-left"
             >
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
@@ -591,7 +578,7 @@
                 />
               </div>
               {@render playlistName(pl, "text-[12.5px]")}
-              <div class="mt-0.5 truncate text-[11px] text-[#5eead4]">
+              <div class="mt-0.5 truncate text-[11px] text-accent-soft">
                 {t("{0} parça", pl.complete ? pl.readyCount : `${pl.readyCount} / ${pl.total}`)}
               </div>
             </button>
@@ -602,20 +589,20 @@
 
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-ink">
           {t("İndirilen Parçalar ({0})", filteredDownloads.length)}
         </h2>
         <button
           type="button"
           onclick={() => tabsStore.openTab({ id: "downloads", title: t("İndirilenler"), kind: "downloads" })}
-          class="text-xs text-[#5eead4] hover:underline"
+          class="text-xs text-accent-soft hover:underline"
         >
           {t("Önbellek Yönetimine Git →")}
         </button>
       </div>
 
       {#if filteredDownloads.length === 0}
-        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-muted">
           {t("Henüz indirilmiş parça yok. Herhangi bir liste veya şarkı satırındaki İndir butonuna tıklayarak çevrimdışı önbelleğe alabilirsin.")}
         </div>
       {:else}
@@ -625,6 +612,7 @@
             <button
               type="button"
               onclick={() => void spotifyStore.playTrack(item.track)}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: item.track })}
               class="spox-cv-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
             >
               {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
@@ -637,28 +625,28 @@
                     class="h-9 w-9 shrink-0 rounded-lg object-cover"
                   />
                 {:else}
-                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                     <Icon name="music" size={14} />
                   </div>
                 {/if}
               {/if}
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                  <span class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                     {item.track.name}
                   </span>
                   {#if item.hasLyrics}
-                    <span class="shrink-0 rounded bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]">
+                    <span class="shrink-0 rounded bg-accent/12 px-1.5 py-0.5 text-[9.5px] font-medium text-accent-soft">
                       {t("Sözler")}
                     </span>
                   {/if}
                 </div>
-                <div class="truncate text-[11.5px] text-[#7d828e]">
+                <div class="truncate text-[11.5px] text-muted">
                   {item.track.artists.join(", ")} • {item.track.albumName}
                 </div>
               </div>
-              <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
-                {formatMb(item.fileSizeBytes)}
+              <span class="shrink-0 text-[11px] tabular-nums text-muted">
+                {fileSize(item.fileSizeBytes)}
               </span>
             </button>
           {/each}
@@ -672,12 +660,12 @@
     <section class="mb-7 space-y-4">
       <div class="pb-2">
         <div class="mb-2 flex items-center justify-between gap-2">
-          <div class="text-xs font-semibold text-[#eceef2]">{t("Taranan Müzik Klasörleri (%100 Çevrimdışı)")}</div>
+          <div class="text-xs font-semibold text-ink">{t("Taranan Müzik Klasörleri (%100 Çevrimdışı)")}</div>
           <button
             type="button"
             disabled={loadingLocal}
             onclick={() => void refreshLocalFiles()}
-            class="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-[#c5c9d2] hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
+            class="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-[11px] text-dim hover:bg-white/[0.1] hover:text-white disabled:opacity-50"
           >
             <Icon name="refresh" size={11} />
             <span>{t("Tara")}</span>
@@ -686,12 +674,12 @@
 
         <div class="flex flex-wrap gap-1.5">
           {#each localFolders as folder (folder)}
-            <span class="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-[#b7bcc6]">
+            <span class="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-dim">
               <span class="max-w-72 truncate">{folder}</span>
               <button
                 type="button"
                 onclick={() => void removeLocalFolder(folder)}
-                class="text-[#787d89] hover:text-red-300"
+                class="text-muted hover:text-red-300"
                 title={t("Klasörü kaldır")}
               >
                 <Icon name="close" size={10} />
@@ -706,12 +694,12 @@
             bind:value={newFolderInput}
             placeholder={t("Klasör yolu ekle (örn. C:\\Users\\...\\Music)")}
             onkeydown={(e) => e.key === "Enter" && void addLocalFolder()}
-            class="flex-1 rounded-xl bg-[#111214] px-3 py-1.5 text-xs text-[#eceef2] placeholder-[#656a75] outline-none ring-1 ring-white/[0.06] focus:ring-[#38d9e8]/45"
+            class="flex-1 rounded-xl bg-page px-3 py-1.5 text-xs text-ink placeholder-faint outline-none ring-1 ring-white/[0.06] focus:ring-accent/45"
           />
           <button
             type="button"
             onclick={() => void addLocalFolder()}
-            class="rounded-xl bg-[#38d9e8]/18 px-3 py-1.5 text-xs font-medium text-[#5eead4] hover:bg-[#38d9e8]/28"
+            class="rounded-xl bg-accent/18 px-3 py-1.5 text-xs font-medium text-accent-soft hover:bg-accent/28"
           >
             {t("Ekle")}
           </button>
@@ -719,13 +707,13 @@
       </div>
 
       {#if activeLocalFile}
-        <div class="rounded-2xl bg-[#16181d] p-3 ring-1 ring-[#38d9e8]/30">
+        <div class="rounded-2xl bg-panel p-3 ring-1 ring-accent/30">
           <div class="mb-2 flex items-center justify-between gap-2 text-xs">
             <div class="min-w-0">
-              <span class="font-medium text-[#5eead4]">{activeLocalFile.title}</span>
-              <span class="ml-1.5 text-[#7d828e]">• {activeLocalFile.artist}</span>
+              <span class="font-medium text-accent-soft">{activeLocalFile.title}</span>
+              <span class="ml-1.5 text-muted">• {activeLocalFile.artist}</span>
             </div>
-            <span class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#989da8]">
+            <span class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-mid">
               {activeLocalFile.ext}
             </span>
           </div>
@@ -734,7 +722,7 @@
       {/if}
 
       {#if filteredLocalFiles.length === 0}
-        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-muted">
           {loadingLocal
             ? t("Yerel müzik dosyaları taranıyor...")
             : t("Bu klasörlerde MP3, FLAC, WAV, OGG veya M4A dosyası bulunamadı.")}
@@ -748,20 +736,20 @@
               onclick={() => playLocalFile(file)}
               class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
             >
-              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] {isPlayingLocal ? 'text-[#5eead4]' : 'text-[#6d727e]'}">
+              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] {isPlayingLocal ? 'text-accent-soft' : 'text-faint'}">
                 <Icon name="music" size={14} />
               </div>
               <div class="min-w-0 flex-1">
-                <div class="truncate text-[13px] font-medium {isPlayingLocal ? 'text-[#5eead4]' : 'text-[#eceef2]'}">
+                <div class="truncate text-[13px] font-medium {isPlayingLocal ? 'text-accent-soft' : 'text-ink'}">
                   {file.title}
                 </div>
-                <div class="truncate text-[11.5px] text-[#7d828e]">{file.artist}</div>
+                <div class="truncate text-[11.5px] text-muted">{file.artist}</div>
               </div>
-              <span class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-[#8a8f9b]">
+              <span class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-mid">
                 {file.ext}
               </span>
-              <span class="shrink-0 text-[11px] tabular-nums text-[#787d89]">
-                {formatMb(file.sizeBytes)}
+              <span class="shrink-0 text-[11px] tabular-nums text-muted">
+                {fileSize(file.sizeBytes)}
               </span>
             </button>
           {/each}
@@ -774,13 +762,13 @@
   {#if activeFilter === "recent"}
     <section class="mb-7">
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-ink">
           {t("Son Çalınan Parçalar ({0})", filteredRecent.length)}
         </h2>
       </div>
 
       {#if filteredRecent.length === 0}
-        <div class="px-5 py-10 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-10 text-center text-xs text-muted">
           {normalizedQuery ? t("Aramanla eşleşen son çalınan parça yok.") : t("Henüz çalınan parça kaydı yok.")}
         </div>
       {:else}
@@ -790,6 +778,9 @@
             <button
               type="button"
               onclick={() => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined)}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track }, {
+                play: () => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined),
+              })}
               class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
             >
               {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
@@ -802,21 +793,21 @@
                     class="h-9 w-9 shrink-0 rounded-lg object-cover"
                   />
                 {:else}
-                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                     <Icon name="music" size={14} />
                   </div>
                 {/if}
               {/if}
               <div class="min-w-0 flex-1">
-                <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                <div class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                   {entry.track.name}
                 </div>
-                <div class="truncate text-[11.5px] text-[#7d828e]">
+                <div class="truncate text-[11.5px] text-muted">
                   {entry.track.artists.join(", ")} • {entry.track.albumName}
                 </div>
               </div>
-              <span class="shrink-0 text-[11px] text-[#787d89]">
-                {formatAgo(entry.playedAt)}
+              <span class="shrink-0 text-[11px] text-muted">
+                {timeAgo(entry.playedAt)}
               </span>
             </button>
           {/each}
@@ -829,7 +820,7 @@
   {#if activeFilter === "all" || activeFilter === "artists"}
     <section>
       <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">
+        <h2 class="text-[17px] font-bold tracking-tight text-ink">
           {t("Takip Edilen Sanatçılar ({0})", filteredArtists.length)}
         </h2>
       </div>
@@ -841,7 +832,7 @@
           {/each}
         </div>
       {:else if filteredArtists.length === 0}
-        <div class="px-5 py-8 text-center text-xs text-[#787d89]">
+        <div class="px-5 py-8 text-center text-xs text-muted">
           {normalizedQuery ? t("Aramanla eşleşen sanatçı bulunamadı.") : t("Takip edilen sanatçı bulunamadı.")}
         </div>
       {:else}
@@ -851,6 +842,7 @@
               type="button"
               onclick={() =>
                 tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name })}
               class="spox-cover-card group flex min-w-0 flex-col items-center text-center"
             >
               <div class="aspect-square w-full max-w-36 overflow-hidden rounded-full bg-white/[0.05]">
@@ -863,15 +855,15 @@
                     class="h-full w-full object-cover"
                   />
                 {:else}
-                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <div class="flex h-full w-full items-center justify-center text-faint">
                     <Icon name="music" size={20} />
                   </div>
                 {/if}
               </div>
-              <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">
+              <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">
                 {artist.name}
               </div>
-              <span class="mt-0.5 text-[11px] text-[#7d828e]">
+              <span class="mt-0.5 text-[11px] text-muted">
                 {t("Sanatçı")}
               </span>
             </button>

@@ -466,6 +466,8 @@ FunctionEnd
   ; The terminal command, see `cli.rs`.
   ${If} $UpdateMode <> 1
     Delete "$LOCALAPPDATA\Microsoft\WindowsApps\spox.cmd"
+    ; See `discord_link.rs`.
+    DeleteRegKey HKCU "Software\Classes\discord-1583620956705001607"
   ${EndIf}
   ; Tauri only knows the folder of the browser. The rest of Spox's data is here.
   ${If} $DeleteAppDataCheckboxState = 1

@@ -1,3 +1,5 @@
+import type { BlendInvitation } from "./blend";
+import type { Jam } from "./together";
 import { t } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -107,6 +109,8 @@ export interface QueueState {
   queue: TrackItem[];
   /** How many of them, from the first on, the user added. */
   queued: number;
+  /** For each song the username of who added it, which Spotify knows in a Jam. */
+  addedBy: (string | null)[];
 }
 
 export interface SystemHealth {
@@ -787,22 +791,6 @@ export async function setEqConfig(config: EqConfig): Promise<EqConfig> {
   return invoke<EqConfig>("set_eq_config", { config });
 }
 
-export async function getDiscordRpcEnabled(): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
-  return invoke<boolean>("get_discord_rpc_enabled");
-}
-
-export async function setDiscordRpcEnabled(enabled: boolean): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke("set_discord_rpc_enabled", { enabled });
-}
-
-/** Pauses Discord for Eco without changing the user's setting. */
-export async function setDiscordRpcPaused(paused: boolean): Promise<void> {
-  if (!isTauriRuntime()) return;
-  return invoke("set_discord_rpc_paused", { paused });
-}
-
 export async function getSavedShows(
   limit = 30,
   offset = 0,
@@ -824,7 +812,7 @@ export async function getShowEpisodes(
 
 /** `playing` is the song on screen. Spotify may need a moment to know it. */
 export async function getQueue(playing: string | null): Promise<QueueState> {
-  if (!isTauriRuntime()) return { queue: [], queued: 0 };
+  if (!isTauriRuntime()) return { queue: [], queued: 0, addedBy: [] };
   return invoke<QueueState>("get_queue", { playing });
 }
 
@@ -1195,7 +1183,7 @@ export async function openSpotifySettings(): Promise<void> {
 
 /** What a link shared from Spotify points to. */
 export interface LinkTarget {
-  kind: "track" | "album" | "artist" | "playlist" | "user" | "show" | "episode";
+  kind: "track" | "album" | "artist" | "playlist" | "user" | "show" | "episode" | "blend" | "jam";
   id: string;
   uri: string;
   name: string;
@@ -1204,6 +1192,8 @@ export interface LinkTarget {
   playlist: PlaylistSummary | null;
   track: TrackItem | null;
   show: PodcastShow | null;
+  blend: BlendInvitation | null;
+  jam: Jam | null;
 }
 
 export async function resolveSpotifyLink(link: string): Promise<LinkTarget> {
@@ -1638,6 +1628,10 @@ export interface DownloadResult {
   downloaded: number;
   /** Were on disk before, in the chosen quality. */
   already: number;
+  /** Failed because Spotify does not offer them here. */
+  notOffered: number;
+  /** Why the last song that failed did. */
+  problem: string | null;
   stopped: boolean;
 }
 
@@ -1651,7 +1645,7 @@ export async function downloadTracks(
   includeLyrics: boolean,
   includeCovers: boolean
 ): Promise<DownloadResult> {
-  if (!isTauriRuntime()) return { downloaded: 0, already: 0, stopped: false };
+  if (!isTauriRuntime()) return { downloaded: 0, already: 0, notOffered: 0, problem: null, stopped: false };
   return invoke<DownloadResult>("download_tracks", { tracks, includeLyrics, includeCovers });
 }
 

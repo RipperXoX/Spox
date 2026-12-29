@@ -212,6 +212,8 @@ pub struct QueueState {
     pub queue: Vec<TrackItem>,
     /// How many of them, from the first on, the user added.
     pub queued: usize,
+    /// For each song the username of who added it, which Spotify knows in a Jam.
+    pub added_by: Vec<Option<String>>,
 }
 
 pub struct SpotifyClient {

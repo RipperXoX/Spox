@@ -33,7 +33,7 @@
   <Toggle checked={mode.enabled} label={t("Oyun modu")} onToggle={() => void change({ ...mode, enabled: !mode.enabled })} />
   {#snippet more()}
     {#if mode.enabled}
-      <div class="spox-view-enter mt-3 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#b7bcc6]">
+      <div class="spox-view-enter mt-3 flex flex-wrap items-center justify-between gap-3 text-[12px] text-dim">
         <span>{t("Oyundayken müziğin sesi")}</span>
         <Segmented
           label={t("Oyundayken müziğin sesi")}

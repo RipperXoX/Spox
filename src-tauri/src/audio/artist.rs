@@ -53,7 +53,7 @@ impl LocalAudioEngine {
     /// The liked songs the artist sings in, last liked first.
     pub async fn fetch_liked_of_artist(&self, artist_id: &str) -> Result<Vec<TrackItem>, String> {
         let liked = self.load_all_liked_uris(false).await?;
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
 
         // One page after the other, or two pages would ask for the same songs.
         let _asking = self.singers.lock().await;

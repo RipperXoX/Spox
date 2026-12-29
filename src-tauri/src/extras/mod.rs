@@ -1,5 +1,6 @@
 //! Extras module: lyrics, Discord Rich Presence, & lightweight Rust album-cover tint.
 
+pub mod along;
 pub mod discord;
 pub mod kick;
 pub mod lastfm;

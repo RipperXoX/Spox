@@ -2,12 +2,15 @@
 //! picture, register it for the playlist, and write the picture id it gets into the playlist.
 
 use super::LocalAudioEngine;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use super::ask::access_token;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use librespot_core::spotify_id::SpotifyId;
 use librespot_protocol::playlist4_external::{
-    op::Kind as OpKind, Delta, ListAttributeKind, ListAttributes, ListAttributesPartialState,
-    ListChanges, Op, SelectedListContent, UpdateListAttributes,
+    Delta, ListAttributeKind, ListAttributes, ListAttributesPartialState, ListChanges, Op,
+    SelectedListContent, UpdateListAttributes,
 };
+use librespot_protocol::playlist4_external::op::Kind as OpKind;
 use protobuf::{Message, MessageField};
 
 fn hex(bytes: &[u8]) -> String {
@@ -49,7 +52,7 @@ impl LocalAudioEngine {
         values: ListAttributes,
         cleared: Vec<ListAttributeKind>,
     ) -> Result<(), String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let id = SpotifyId::from_base62(playlist_id).map_err(|e| e.to_string())?;
         let endpoint = format!("/playlist/v2/playlist/{}", id.to_base62().map_err(|e| e.to_string())?);
         let current = session
@@ -93,18 +96,14 @@ impl LocalAudioEngine {
     /// Hands a picture to Spotify and returns the token that puts it to use. `kind` is what the
     /// picture is for: "playlist" or "user-profile".
     pub(super) async fn upload_image(&self, kind: &str, jpeg_bytes: &[u8]) -> Result<String, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
-        let token = session
-            .login5()
-            .auth_token()
-            .await
-            .map_err(|e| format!("SpClient token alınamadı: {e}"))?;
+        let session = self.open_session().await?;
+        let token = access_token(&session).await?;
         let client_token = session.spclient().client_token().await.map_err(|e| e.to_string())?;
 
         let uploaded = self
             .http
             .post(format!("https://image-upload.spotify.com/v4/{kind}"))
-            .bearer_auth(&token.access_token)
+            .bearer_auth(&token)
             .header("client-token", client_token)
             .header("Content-Type", "image/jpeg")
             .header("Accept", "application/json")
@@ -130,7 +129,7 @@ impl LocalAudioEngine {
         playlist_id: &str,
         jpeg_bytes: &[u8],
     ) -> Result<String, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let upload_token = self.upload_image("playlist", jpeg_bytes).await?;
 
         let mut headers = http::HeaderMap::new();

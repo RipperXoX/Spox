@@ -20,15 +20,15 @@
   <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
     <div class="min-w-0 flex-1 basis-56">
       <div class="flex items-center gap-2">
-        <span class="text-[13px] font-medium text-[#eceef2]">{title}</span>
+        <span class="text-[13px] font-medium text-ink">{title}</span>
         {#if badge}
-          <span class="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[#b7bcc6]">
+          <span class="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-dim">
             {badge}
           </span>
         {/if}
       </div>
       {#if hint}
-        <div class="mt-0.5 text-[11.5px] leading-snug text-[#787d89]">{hint}</div>
+        <div class="mt-0.5 text-[11.5px] leading-snug text-muted">{hint}</div>
       {/if}
       {#if error}
         <div class="mt-1 text-[11px] text-amber-300">{error}</div>

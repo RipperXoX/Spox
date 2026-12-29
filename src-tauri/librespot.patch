@@ -1,0 +1,326 @@
+What Spox changes in librespot 0.8.0 (MIT, https://github.com/librespot-org/librespot).
+`scripts/librespot.mjs` puts it into the published crates. Every change is marked with `Spox:`.
+
+- core/src/dealer/protocol/request.rs: a command with `"logging_params": null` counts. That is how
+  Spotify passes on what a guest of a Jam does.
+- connect/src/spirc.rs, `handle_transfer`: a guest who picks a song sends the whole list back. A list
+  that is only known by its songs is taken from there, with its queue, instead of asking Spotify for it.
+- connect/src/spirc.rs, `handle_session_update`: updates of a Jam with a reason librespot does not
+  know are read as far as they are needed, and not written to the log, because they name people.
+- connect/src/spirc.rs, `UnknownEndpoint`: names the command only, not all it carries.
+- core/build.rs: the version is the one of the published crate, not the commit of Spox.
+
+diff --git a/connect/src/spirc.rs b/connect/src/spirc.rs
+index 3f9a06f..26e28e1 100644
+--- a/connect/src/spirc.rs
++++ b/connect/src/spirc.rs
+@@ -53,8 +53,9 @@ enum SpircError {
+     InvalidUri(String),
+     #[error("failed to put connect state for new device")]
+     FailedDealerSetup,
+-    #[error("unknown endpoint: {0:#?}")]
+-    UnknownEndpoint(serde_json::Value),
++    // Spox: the rest of a command can hold all a user plays
++    #[error("unknown endpoint: {0}")]
++    UnknownEndpoint(String),
+ }
+ 
+ impl From<SpircError> for Error {
+@@ -136,11 +137,28 @@ enum SpircCommand {
+ 
+ const CONTEXT_FETCH_THRESHOLD: usize = 2;
+ 
++/// The name of a list that is only known by its songs
++const WEB_API_URI: &str = "spotify:web-api";
++
+ // delay to update volume after a certain amount of time, instead on each update request
+ const VOLUME_UPDATE_DELAY: Duration = Duration::from_millis(500);
+ // to reduce updates to remote, we group some request by waiting for a set amount of time
+ const UPDATE_STATE_DELAY: Duration = Duration::from_millis(200);
+ 
++/// Spox: the reason, the device of the host and the session id of an update we have no proto for
++fn unknown_session_update(value: &serde_json::Value) -> (String, Option<String>, String) {
++    let text = |value: &serde_json::Value, names: [&str; 2]| {
++        let found = names.iter().find_map(|name| value.get(name)?.as_str());
++        found.map(str::to_owned)
++    };
++    let session = &value["session"];
++    (
++        text(value, ["reason", "reason"]).unwrap_or_default(),
++        text(session, ["hostActiveDeviceId", "host_active_device_id"]),
++        text(session, ["session_id", "sessionId"]).unwrap_or_default(),
++    )
++}
++
+ /// The spotify connect handle
+ pub struct Spirc {
+     commands: mpsc::UnboundedSender<SpircCommand>,
+@@ -978,7 +996,7 @@ impl SpircTask {
+                 warn!("transfer endpoint didn't contain any data to transfer");
+                 Err(SpircError::NoData)?
+             }
+-            Unknown(unknown) => Err(SpircError::UnknownEndpoint(unknown))?,
++            Unknown(unknown) => Err(SpircError::UnknownEndpoint(unknown["endpoint"].to_string()))?,
+             // implicit update of the connect_state
+             UpdateContext(update_context) => {
+                 if matches!(update_context.context.uri, Some(ref uri) if uri != self.connect_state.context_uri())
+@@ -1095,6 +1113,9 @@ impl SpircTask {
+             None => Err(SpircError::NoUri("transfer context"))?,
+             // can apparently happen when a state is transferred and was started with "uris" via the api
+             Some(ref uri) if uri == "-" || uri.is_empty() => None,
++            // Spox: a list we gave this name ourselves (see load_context_from_tracks), so nobody else
++            // knows it. A guest of a Jam sends it back with the songs in it.
++            Some(ref uri) if uri == WEB_API_URI => None,
+             Some(ref uri) => Some(uri.clone()),
+         };
+ 
+@@ -1120,6 +1141,7 @@ impl SpircTask {
+ 
+         let fallback = self.connect_state.current_track(|t| &t.uri).clone();
+         let load_from_context_uri = ctx_uri.is_some();
++        let mut played_from = ctx_uri.clone();
+ 
+         match ctx_uri {
+             Some(ref uri) => {
+@@ -1142,11 +1164,13 @@ impl SpircTask {
+ 
+                 if !all_tracks.is_empty() {
+                     self.load_context_from_tracks(all_tracks)?;
++                    played_from = Some(WEB_API_URI.into());
+                 } else {
+                     warn!(
+                         "tried to transfer with an invalid state, using fallback as ctx_uri ({fallback})"
+                     );
+-                    ctx_uri = Some(fallback.clone())
++                    ctx_uri = Some(fallback.clone());
++                    played_from = ctx_uri.clone();
+                 }
+             }
+         };
+@@ -1155,7 +1179,7 @@ impl SpircTask {
+ 
+         let timestamp = self.now_ms();
+         let state = &mut self.connect_state;
+-        state.handle_initial_transfer(&mut transfer, ctx_uri.clone());
++        state.handle_initial_transfer(&mut transfer, played_from);
+ 
+         // adjust active context, so resolve knows for which context it should set up the state
+         state.active_context = if autoplay {
+@@ -1200,11 +1224,10 @@ impl SpircTask {
+                     warn!("continuing transfer in an unknown state. {why}");
+                     self.transfer_state = Some(transfer);
+                 }
+-                Ok(ctx) => {
+-                    let idx = ConnectState::find_index_in_context(ctx, |pt| {
+-                        self.connect_state.current_track(|t| pt.uri == t.uri)
+-                    })?;
+-                    self.connect_state.reset_playback_to_position(Some(idx))?;
++                // Spox: finish_transfer also takes over the queue and shuffle
++                Ok(_) => {
++                    self.connect_state.finish_transfer(transfer)?;
++                    self.add_autoplay_resolving_when_required();
+                 }
+             }
+         }
+@@ -1420,7 +1443,6 @@ impl SpircTask {
+     }
+ 
+     fn load_context_from_tracks(&mut self, tracks: impl Into<ContextPage>) -> Result<(), Error> {
+-        const WEB_API_URI: &str = "spotify:web-api";
+         let ctx = Context {
+             // by providing values for uri/url the player in the official client's isn't frozen
+             uri: Some(WEB_API_URI.into()),
+@@ -1701,45 +1723,34 @@ impl SpircTask {
+     }
+ 
+     fn handle_session_update(&mut self, session_update: FallbackWrapper<SessionUpdate>) {
+-        // we know that this enum value isn't present in our current proto definitions, by that
+-        // the json parsing fails because the enum isn't known as proto representation
+-        const WBC: &str = "WIFI_BROADCAST_CHANGED";
+-
+-        let mut session_update = match session_update {
+-            FallbackWrapper::Inner(update) => update,
+-            FallbackWrapper::Fallback(value) => {
+-                let fallback_inner = value.to_string();
+-                if fallback_inner.contains(WBC) {
+-                    log::debug!("Received SessionUpdate::{WBC}");
+-                } else {
+-                    log::warn!("SessionUpdate couldn't be parse correctly: {value:?}");
+-                }
+-                return;
+-            }
+-        };
+-
+-        let reason = session_update.reason.enum_value();
+-
+-        let mut session = match session_update.session.take() {
+-            None => return,
+-            Some(session) => session,
++        // Spox: more is told of a Jam than our proto definitions know. Of those updates only this
++        // much is read, instead of none of it. They name people, so they are not logged.
++        let (reason, active_device, session_id) = match session_update {
++            FallbackWrapper::Inner(mut update) => match update.session.take() {
++                None => return,
++                Some(session) => (
++                    format!("{:?}", update.reason.enum_value()),
++                    session.host_active_device_id,
++                    session.session_id,
++                ),
++            },
++            FallbackWrapper::Fallback(value) => unknown_session_update(&value),
+         };
+ 
+-        let active_device = session.host_active_device_id.take();
+         if matches!(active_device, Some(ref device) if device == self.session.device_id()) {
+             info!(
+-                "session update: <{:?}> for self, current session_id {}, new session_id {}",
+-                reason,
++                "session update: <{reason}> for self, current session_id {}, new session_id {session_id}",
+                 self.session.session_id(),
+-                session.session_id
+             );
+ 
+-            if self.session.session_id() != session.session_id {
+-                self.session.set_session_id(&session.session_id);
+-                self.connect_state.set_session_id(session.session_id);
++            if !session_id.is_empty() && self.session.session_id() != session_id {
++                self.session.set_session_id(&session_id);
++                self.connect_state.set_session_id(session_id);
++                // Spox: the guests follow the state that has the session of the Jam
++                self.update_state |= self.connect_state.is_active();
+             }
+         } else {
+-            debug!("session update: <{reason:?}> from active session host: <{active_device:?}>");
++            debug!("session update: <{reason}> from active session host: <{active_device:?}>");
+         }
+ 
+         // this seems to be used for jams or handling the current session_id
+diff --git a/core/build.rs b/core/build.rs
+index 4413d2f..160d88a 100644
+--- a/core/build.rs
++++ b/core/build.rs
+@@ -1,12 +1,11 @@
+ use rand::Rng;
+ use rand_distr::Alphanumeric;
+-use vergen_gitcl::{BuildBuilder, Emitter, GitclBuilder};
++use vergen_gitcl::{BuildBuilder, Emitter};
+ 
+ fn main() -> Result<(), Box<dyn std::error::Error>> {
+-    let gitcl = GitclBuilder::default()
+-        .sha(true) // outputs 'VERGEN_GIT_SHA', and sets the 'short' flag true
+-        .commit_date(true) // outputs 'VERGEN_GIT_COMMIT_DATE'
+-        .build()?;
++    // Spox: here these would be the commit of Spox. This is what the published crate is built with.
++    println!("cargo:rustc-env=VERGEN_GIT_SHA=VERGEN_IDEMPOTENT_OUTPUT");
++    println!("cargo:rustc-env=VERGEN_GIT_COMMIT_DATE=VERGEN_IDEMPOTENT_OUTPUT");
+ 
+     let build = BuildBuilder::default()
+         .build_date(true) // outputs 'VERGEN_BUILD_DATE'
+@@ -14,7 +13,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
+ 
+     Emitter::default()
+         .add_instructions(&build)?
+-        .add_instructions(&gitcl)?
+         .emit()
+         .expect("Unable to generate the cargo keys!");
+     let build_id = match std::env::var("SOURCE_DATE_EPOCH") {
+diff --git a/core/src/dealer/protocol/request.rs b/core/src/dealer/protocol/request.rs
+index 8125750..4cd9ccc 100644
+--- a/core/src/dealer/protocol/request.rs
++++ b/core/src/dealer/protocol/request.rs
+@@ -86,6 +86,7 @@ pub struct TransferCommand {
+     pub data: Option<TransferState>,
+     pub options: TransferOptions,
+     pub from_device_identifier: String,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -96,12 +97,14 @@ pub struct PlayCommand {
+     #[serde(deserialize_with = "json_proto")]
+     pub play_origin: PlayOrigin,
+     pub options: PlayOptions,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+ #[derive(Clone, Debug, Deserialize)]
+ pub struct PauseCommand {
+     // does send options with it, but seems to be empty, investigate which options are send here
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -109,6 +112,7 @@ pub struct PauseCommand {
+ pub struct SeekToCommand {
+     pub value: u32,
+     pub position: u32,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -116,12 +120,14 @@ pub struct SeekToCommand {
+ pub struct SkipNextCommand {
+     #[serde(default, deserialize_with = "option_json_proto")]
+     pub track: Option<ProvidedTrack>,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+ #[derive(Clone, Debug, Deserialize)]
+ pub struct SetValueCommand {
+     pub value: bool,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -129,6 +135,7 @@ pub struct SetValueCommand {
+ pub struct AddToQueueCommand {
+     #[serde(deserialize_with = "json_proto")]
+     pub track: ProvidedTrack,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -141,6 +148,7 @@ pub struct SetQueueCommand {
+     // this queue revision is actually the last revision, so using it will not update the web ui
+     // might be that internally they use the last revision to create the next revision
+     pub queue_revision: String,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -150,6 +158,7 @@ pub struct SetOptionsCommand {
+     pub repeating_context: Option<bool>,
+     pub repeating_track: Option<bool>,
+     pub options: Option<OptionsOptions>,
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -162,6 +171,7 @@ pub struct UpdateContextCommand {
+ 
+ #[derive(Clone, Debug, Deserialize)]
+ pub struct GenericCommand {
++    #[serde(default, deserialize_with = "null_as_default")]
+     pub logging_params: LoggingParams,
+ }
+ 
+@@ -207,7 +217,16 @@ pub struct SkipTo {
+     pub track_index: Option<u32>,
+ }
+ 
+-#[derive(Clone, Debug, Deserialize)]
++/// Spox: Spotify sends `null` with what a guest of a Jam does. The command counts without it.
++fn null_as_default<'de, D, T>(de: D) -> Result<T, D::Error>
++where
++    D: serde::Deserializer<'de>,
++    T: Deserialize<'de> + Default,
++{
++    Ok(Option::deserialize(de)?.unwrap_or_default())
++}
++
++#[derive(Clone, Debug, Default, Deserialize)]
+ pub struct LoggingParams {
+     pub interaction_ids: Option<Vec<String>>,
+     pub device_identifier: Option<String>,

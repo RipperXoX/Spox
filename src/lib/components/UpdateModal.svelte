@@ -1,5 +1,6 @@
 <script lang="ts">
   import { percent, t } from "../i18n";
+  import { fileSize } from "../format";
   import { onMount } from "svelte";
   import {
     listenUpdateProgress,
@@ -33,10 +34,6 @@
     return 18;
   });
 
-  function formatMb(bytes: number): string {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
   onMount(() => {
     let unlisten: (() => void) | null = null;
     void listenUpdateProgress((p) => {
@@ -57,7 +54,7 @@
     aria-modal="true"
   >
     <div
-      class="spox-pop-enter relative w-full max-w-md overflow-hidden rounded-3xl bg-[#181a1f] p-6 shadow-[0_28px_80px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.09]"
+      class="spox-pop-enter relative w-full max-w-md overflow-hidden rounded-3xl bg-panel p-6 shadow-[0_28px_80px_rgba(0,0,0,0.7)] ring-1 ring-white/[0.09]"
     >
       <!-- Subtle branded top glow -->
       <div
@@ -67,20 +64,20 @@
 
       <div class="relative flex flex-col items-center text-center">
         <div
-          class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111214] shadow-lg ring-1 ring-[#38d9e8]/30"
+          class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-page shadow-lg ring-1 ring-accent/30"
         >
-          <span class="text-xl font-bold tracking-tight text-[#5eead4]">SX</span>
+          <span class="text-xl font-bold tracking-tight text-accent-soft">SX</span>
         </div>
 
         <div
-          class="mb-2 inline-flex items-center gap-2 rounded-full bg-[#38d9e8]/12 px-3 py-1 text-[11px] font-medium text-[#5eead4] ring-1 ring-[#38d9e8]/30"
+          class="mb-2 inline-flex items-center gap-2 rounded-full bg-accent/12 px-3 py-1 text-[11px] font-medium text-accent-soft ring-1 ring-accent/30"
         >
           <span>v{update.currentVersion}</span>
           <span class="opacity-50">→</span>
           <span>v{update.version}</span>
         </div>
 
-        <h2 class="text-lg font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-lg font-semibold tracking-tight text-ink">
           {installing
             ? progress.stage === "installing"
               ? t("Spox Güncelleniyor...")
@@ -88,7 +85,7 @@
             : t("Yeni Spox Sürümü Hazır")}
         </h2>
 
-        <p class="mt-1 text-xs text-[#8a8f9c]">
+        <p class="mt-1 text-xs text-mid">
           {installing
             ? progress.stage === "installing"
               ? t("Paket doğrulanıyor ve uygulama yeniden başlatılıyor.")
@@ -98,7 +95,7 @@
 
         {#if update.notes && !installing}
           <div
-            class="mt-4 max-h-36 w-full overflow-y-auto rounded-2xl bg-[#111214]/90 p-3.5 text-left text-[11.5px] leading-relaxed whitespace-pre-line text-[#b5bac6] ring-1 ring-white/[0.06]"
+            class="mt-4 max-h-36 w-full overflow-y-auto rounded-2xl bg-page/90 p-3.5 text-left text-[11.5px] leading-relaxed whitespace-pre-line text-dim ring-1 ring-white/[0.06]"
           >
             {update.notes}
           </div>
@@ -106,15 +103,15 @@
 
         {#if installing}
           <div class="mt-5 w-full space-y-2">
-            <div class="flex items-center justify-between text-[11px] tabular-nums text-[#9a9fa8]">
+            <div class="flex items-center justify-between text-[11px] tabular-nums text-mid">
               <span>
                 {progress.stage === "installing"
                   ? t("Kurulum hazırlanıyor")
                   : progress.total
-                    ? `${formatMb(progress.downloaded)} / ${formatMb(progress.total)}`
+                    ? `${fileSize(progress.downloaded)} / ${fileSize(progress.total)}`
                     : t("İndiriliyor...")}
               </span>
-              <span class="font-semibold text-[#5eead4]">{percent(pct)}</span>
+              <span class="font-semibold text-accent-soft">{percent(pct)}</span>
             </div>
             <div class="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
@@ -136,14 +133,14 @@
             <button
               type="button"
               onclick={onClose}
-              class="flex-1 rounded-xl bg-white/[0.06] py-2.5 text-xs font-medium text-[#b5bac6] transition-colors hover:bg-white/[0.1] hover:text-white"
+              class="flex-1 rounded-xl bg-white/[0.06] py-2.5 text-xs font-medium text-dim transition-colors hover:bg-white/[0.1] hover:text-white"
             >
               {t("Sonra")}
             </button>
             <button
               type="button"
               onclick={onInstall}
-              class="flex-1 rounded-xl bg-[#38d9e8] py-2.5 text-xs font-semibold text-[#111214] shadow-[0_6px_20px_rgba(56,217,232,0.25)] transition-all hover:brightness-110 active:scale-[0.98]"
+              class="flex-1 rounded-xl bg-accent py-2.5 text-xs font-semibold text-inverse shadow-[0_6px_20px_rgba(56,217,232,0.25)] transition-all hover:brightness-110 active:scale-[0.98]"
             >
               {t("Şimdi Güncelle")}
             </button>

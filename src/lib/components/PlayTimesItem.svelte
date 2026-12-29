@@ -15,7 +15,7 @@
   type="button"
   aria-expanded={open}
   onclick={() => (open = !open)}
-  class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[#d0d4dc] transition-colors hover:bg-white/[0.07]"
+  class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
 >
   <span class="flex items-center gap-2.5">
     <Icon name="repeat" size={13} />
@@ -33,7 +33,7 @@
           onDone();
         }}
         aria-label={t("{0} kez", times)}
-        class="flex-1 rounded-lg py-1.5 text-center text-[11.5px] font-medium text-[#b7bcc6] tabular-nums transition-colors hover:bg-white/[0.08] hover:text-white"
+        class="flex-1 rounded-lg py-1.5 text-center text-[11.5px] font-medium text-dim tabular-nums transition-colors hover:bg-white/[0.08] hover:text-white"
       >
         {times}×
       </button>

@@ -72,13 +72,13 @@
 
 {#snippet step(number: number, title: string, text: string)}
   <span
-    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-[#d8dce3] tabular-nums"
+    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[11px] font-semibold text-soft tabular-nums"
   >
     {number}
   </span>
   <div class="min-w-0">
-    <div class="text-[12.5px] leading-5 font-medium text-[#eceef2]">{title}</div>
-    <div class="text-[11.5px] leading-snug text-[#8e939f]">{text}</div>
+    <div class="text-[12.5px] leading-5 font-medium text-ink">{title}</div>
+    <div class="text-[11.5px] leading-snug text-mid">{text}</div>
   </div>
 {/snippet}
 
@@ -89,7 +89,7 @@
       readonly
       value={link}
       onclick={(e) => e.currentTarget.select()}
-      class="h-8 min-w-40 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-[11px] text-[#c5c9d2] outline-none"
+      class="h-8 min-w-40 flex-1 rounded-lg bg-white/[0.05] px-2.5 font-mono text-[11px] text-dim outline-none"
       aria-label={t("OBS bağlantısı")}
     />
     <button type="button" onclick={() => void copyLink()} class={PRIMARY}>
@@ -103,10 +103,10 @@
   <div class="rounded-xl bg-white/[0.04] px-3.5 py-3">
     <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
       <div class="min-w-0 flex-1 basis-64">
-        <div class="text-[13px] font-semibold text-[#eceef2]">
+        <div class="text-[13px] font-semibold text-ink">
           {ready ? t("Kart OBS'te hazır") : t("Kartı OBS'e Spox eklesin")}
         </div>
-        <div class="mt-0.5 text-[11.5px] leading-snug text-[#8e939f]">
+        <div class="mt-0.5 text-[11.5px] leading-snug text-mid">
           {ready
             ? t("Yanlış yerde duruyorsa ya da başka bir sahneye de koymak istersen OBS'te o sahneyi açıp düğmeye bas.")
             : t("OBS'te kartı koyacağın sahneyi aç ve düğmeye bas. Kart ekranı kaplayacak boyutta eklenir, zaten varsa düzeltilir.")}
@@ -124,8 +124,8 @@
 
     <div role="status">
       {#if result?.state === "added" || result?.state === "adjusted"}
-        <div class="mt-2.5 flex items-start gap-2 text-[12px] leading-snug text-[#d8dce3]">
-          <Icon name="check" size={14} class="mt-px shrink-0 text-[#5eead4]" />
+        <div class="mt-2.5 flex items-start gap-2 text-[12px] leading-snug text-soft">
+          <Icon name="check" size={14} class="mt-px shrink-0 text-accent-soft" />
           <div>
             {result.state === "added"
               ? t("Kart \"{0}\" sahnesine eklendi.", result.scene)
@@ -167,7 +167,7 @@
       {/if}
     </div>
 
-    <div class="mt-2.5 text-[11px] leading-snug text-[#787d89]">
+    <div class="mt-2.5 text-[11px] leading-snug text-muted">
       {t("Spox bunun için OBS'in bu bilgisayardaki bağlantı parolasını okur, saklamaz ve bir yere göndermez.")}
     </div>
   </div>
@@ -176,7 +176,7 @@
     type="button"
     aria-expanded={byHand}
     onclick={() => (byHand = !byHand)}
-    class="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
+    class="inline-flex items-center gap-1 text-[11.5px] font-medium text-mid transition-colors hover:text-ink"
   >
     {t("Kendin eklemek istersen")}
     <Icon name="chevron-down" size={12} class="transition-transform {byHand ? 'rotate-180' : ''}" />
@@ -199,7 +199,7 @@
         </div>
       {:else if box}
         <div class="space-y-2.5">
-          <div class="text-[13px] font-semibold text-[#eceef2]">{t("Kaynağı ekran boyutuna getir")}</div>
+          <div class="text-[13px] font-semibold text-ink">{t("Kaynağı ekran boyutuna getir")}</div>
           <div class="flex gap-2.5">
             {@render step(1, t("OBS'te Spox kaynağına çift tıkla"), t("Özellikler penceresi açılır."))}
           </div>
@@ -221,8 +221,8 @@
       {/if}
 
     <div>
-      <div class="text-[13px] font-semibold text-[#eceef2]">{t("Sürükle bırak")}</div>
-      <div class="mt-0.5 text-[11.5px] leading-snug text-[#8e939f]">
+      <div class="text-[13px] font-semibold text-ink">{t("Sürükle bırak")}</div>
+      <div class="mt-0.5 text-[11.5px] leading-snug text-mid">
         {t("Aşağıdaki kutuyu tutup OBS'in önizleme ekranına bırak, çıkan soruya Evet de. Kart doğru boyutta eklenir.")}
       </div>
       <a
@@ -230,7 +230,7 @@
         draggable="true"
         ondragstart={startDrag}
         onclick={(e) => e.preventDefault()}
-        class="mt-2.5 flex cursor-grab items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.22] bg-white/[0.04] px-4 py-3.5 text-[12.5px] font-medium text-[#eceef2] transition-colors hover:border-[#38d9e8] hover:bg-white/[0.08] active:cursor-grabbing"
+        class="mt-2.5 flex cursor-grab items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.22] bg-white/[0.04] px-4 py-3.5 text-[12.5px] font-medium text-ink transition-colors hover:border-accent hover:bg-white/[0.08] active:cursor-grabbing"
       >
         <Icon name="music" size={15} />
         {t("Spox kartı: tut ve OBS'e sürükle")}
@@ -238,7 +238,7 @@
     </div>
 
     <div class="space-y-2.5">
-      <div class="text-[13px] font-semibold text-[#eceef2]">{t("Ya da elle ekle")}</div>
+      <div class="text-[13px] font-semibold text-ink">{t("Ya da elle ekle")}</div>
       <div class="flex gap-2.5">
         {@render step(
           1,
@@ -269,8 +269,8 @@
     </div>
 
     <div class="rounded-xl bg-white/[0.04] px-3.5 py-3">
-      <div class="text-[12px] font-medium text-[#d8dce3]">{t("Kart görünmüyorsa")}</div>
-      <ul class="mt-1 list-disc space-y-0.5 pl-4 text-[11.5px] leading-snug text-[#8e939f]">
+      <div class="text-[12px] font-medium text-soft">{t("Kart görünmüyorsa")}</div>
+      <ul class="mt-1 list-disc space-y-0.5 pl-4 text-[11.5px] leading-snug text-mid">
         <li>{t("Spox açık ve bir şarkı çalıyor olmalı.")}</li>
         <li>{t("Kaynaklar listesinde Spox en üstte ve göz simgesi açık olmalı.")}</li>
         <li>{t("Kaynağın özelliklerinde \"Geçerli sayfanın önbelleğini yenile\" düğmesine bas.")}</li>

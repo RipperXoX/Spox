@@ -37,6 +37,7 @@
 - **Spox Özeti & Akıllı Listeler:** Haftalık, aylık ve yıllık dinleme özeti, paylaşılacak kart ve dinleme geçmişine göre kendini güncelleyen listeler.
 - **Liste Araçları:** Toplu seçim ve sıralama, klasörler, otomatik liste yedeği, tekrar eden ve çalınamayan şarkıları temizleme.
 - **Yayıncılar İçin:** Twitch sohbetinden ve Kick sadakat puanıyla şarkı isteği, OBS kartında canlı sözler.
+- **Birlikte Dinleme:** **Jam** başlatma ve katılma (QR kod, bağlantı ya da Discord üzerinden), **Blend** ortak listeleri ve bir arkadaşının dinlediği şarkılara **Eşlik et**.
 - **Türkçe ve İngilizce arayüz, Last.fm, oyun modu ve terminal komutu** (`spox next`, `spox volume 40`).
 - **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).
 
@@ -99,6 +100,8 @@ pnpm install
 pnpm dev          # Yalnızca Svelte 5 arayüz önizlemesi
 pnpm tauri dev    # Tam Tauri v2 masaüstü uygulaması
 ```
+
+Spox, librespot 0.8.0'ı birkaç küçük değişiklikle (`src-tauri/librespot.patch`) kullanır. `pnpm tauri` bunu kendisi hazırlar; doğrudan `cargo` çalıştıracaksan önce bir kez `node scripts/librespot.mjs` de.
 
 ### Kontroller
 ```bash

@@ -17,7 +17,7 @@
   {disabled}
   onclick={onToggle}
   class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-50 {checked
-    ? 'bg-[#38d9e8] ring-1 ring-black/10 ring-inset'
+    ? 'bg-accent ring-1 ring-black/10 ring-inset'
     : 'bg-white/[0.12]'}"
 >
   <span

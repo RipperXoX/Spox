@@ -6,6 +6,8 @@ node_modules/
 dist/
 build/
 src-tauri/target/
+# Made by scripts/librespot.mjs
+src-tauri/.librespot*/
 
 # Logs & OS
 *.log

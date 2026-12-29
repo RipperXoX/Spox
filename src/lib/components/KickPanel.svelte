@@ -18,7 +18,7 @@
     t("Bir kanaldaki kanal puanı ödüllerini oku, ekle, düzenle ve sil"),
   ];
   const FIELD =
-    "w-full rounded-xl bg-[#131418] px-3 py-2 text-[12px] text-[#eceef2] placeholder-[#656a75] ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
+    "w-full rounded-xl bg-panel px-3 py-2 text-[12px] text-ink placeholder-faint ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
 
   let view = $state.raw<KickView | null>(null);
   let open = $state(false);
@@ -114,7 +114,7 @@
   {/if}
   {#snippet more()}
     {#if view?.name}
-      <div class="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 text-[11.5px] text-[#8e939f]">
+      <div class="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 text-[11.5px] text-mid">
         <form
           class="flex items-end gap-2"
           onsubmit={(e) => {
@@ -145,13 +145,13 @@
       </div>
     {:else if open}
       <form
-        class="spox-view-enter mt-3 space-y-3 rounded-xl bg-white/[0.04] p-3.5 text-[11.5px] leading-relaxed text-[#8e939f]"
+        class="spox-view-enter mt-3 space-y-3 rounded-xl bg-white/[0.04] p-3.5 text-[11.5px] leading-relaxed text-mid"
         onsubmit={(e) => {
           e.preventDefault();
           void connect();
         }}
       >
-        <ol class="list-decimal space-y-3 pl-4 marker:font-semibold marker:text-[#c5c9d2]">
+        <ol class="list-decimal space-y-3 pl-4 marker:font-semibold marker:text-dim">
           <li>
             {t("Kick'te Ayarlar > Developer sayfasını aç ve yeni bir uygulama oluştur. Kick bunun için iki adımlı doğrulama ister.")}
             <button
@@ -165,15 +165,15 @@
           <li>
             {t("Adına \"Spox\" yaz, bu adresi \"URL Yönlendirme\" alanına yapıştır. Webhook kapalı kalsın.")}
             <div class="mt-1.5 flex flex-wrap items-center gap-2">
-              <code class="rounded-lg bg-[#131418] px-2.5 py-1.5 text-[11.5px] text-[#d8dce3] select-text">{RETURN_TO}</code>
+              <code class="rounded-lg bg-panel px-2.5 py-1.5 text-[11.5px] text-soft select-text">{RETURN_TO}</code>
               <button type="button" onclick={() => void copyAddress()} class={BUTTON}>{t("Kopyala")}</button>
             </div>
           </li>
           <li>
             {t("\"İstenen kapsamlar\" bölümünde bu üç kutu işaretli olsun, diğerleri gerekmez:")}
-            <ul class="mt-1.5 space-y-1 text-[#d8dce3]">
+            <ul class="mt-1.5 space-y-1 text-soft">
               {#each SCOPES as scope (scope)}
-                <li class="flex gap-2"><Icon name="check" size={13} class="mt-[3px] shrink-0 text-[#5eead4]" />{scope}</li>
+                <li class="flex gap-2"><Icon name="check" size={13} class="mt-[3px] shrink-0 text-accent-soft" />{scope}</li>
               {/each}
             </ul>
           </li>

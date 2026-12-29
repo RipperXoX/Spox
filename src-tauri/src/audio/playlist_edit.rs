@@ -138,7 +138,7 @@ impl LocalAudioEngine {
 
     /// The revision alone.
     pub(super) async fn playlist_head(&self, playlist_id: &str) -> Result<Vec<u8>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let id = SpotifyId::from_base62(playlist_id).map_err(|e| e.to_string())?;
         let id = id.to_base62().map_err(|e| e.to_string())?;
         let bytes = session
@@ -151,7 +151,7 @@ impl LocalAudioEngine {
     }
 
     pub(super) async fn contents_of(&self, endpoint: String, query: &str) -> Result<Contents, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let mut contents =
             Contents { endpoint, revision: None, uris: Vec::new(), added_at: Vec::new() };
         loop {
@@ -180,7 +180,7 @@ impl LocalAudioEngine {
         if ops.is_empty() {
             return Ok(());
         }
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let changes = ListChanges {
             base_revision: contents.revision,
             deltas: vec![Delta { ops, ..Default::default() }],

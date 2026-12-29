@@ -9,7 +9,7 @@ impl LocalAudioEngine {
         http: &reqwest::Client,
         settings: &serde_json::Value,
     ) -> Result<(), String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let failed = |e: librespot_core::Error| e.to_string();
         // Not sent by librespot itself: the service answers 404 to the query that adds.
         let url = format!(

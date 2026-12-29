@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { itemMenu } from "../itemMenu.svelte";
   import { cachedCoverUrl } from "../ipc/commands";
   import { getRecap, saveRecapImage, type Recap, type RecapSpan } from "../ipc/recap";
   import { showDownloadedFile } from "../ipc/lists";
@@ -81,7 +82,7 @@
   {#if url}
     <img src={cachedCoverUrl(url, 44)} alt="" loading="lazy" decoding="async" class="h-11 w-11 shrink-0 object-cover {shape}" />
   {:else}
-    <span class="flex h-11 w-11 shrink-0 items-center justify-center bg-white/[0.05] text-[#6d727e] {shape}">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center bg-white/[0.05] text-faint {shape}">
       <Icon name="music" size={15} />
     </span>
   {/if}
@@ -89,7 +90,7 @@
 
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h1 class="text-2xl font-bold tracking-tight text-[#eceef2]">{t("Spox Özeti")}</h1>
+    <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Spox Özeti")}</h1>
     <Segmented
       label={t("Dönem")}
       value={span}
@@ -101,7 +102,7 @@
     />
   </div>
 
-  <div class="mt-4 flex items-center gap-1 text-[13px] text-[#b7bcc6]">
+  <div class="mt-4 flex items-center gap-1 text-[13px] text-dim">
     <button
       type="button"
       disabled={!recap?.hasEarlier}
@@ -126,17 +127,17 @@
   </div>
 
   {#if error}
-    <p class="py-10 text-center text-[12.5px] text-[#8e939f]">{error}</p>
+    <p class="py-10 text-center text-[12.5px] text-mid">{error}</p>
   {:else if recap && recap.plays === 0}
-    <p class="py-14 text-center text-[12.5px] text-[#8e939f]">
+    <p class="py-14 text-center text-[12.5px] text-mid">
       {t("Bu dönemde Spox'ta dinlediğin bir şarkı yok.")}
     </p>
   {:else if recap}
-    <p class="spox-profile-name mt-3 font-extrabold text-[#eceef2]">{listenedTime(recap.minutes)}</p>
-    <p class="mt-1.5 text-[13px] text-[#b7bcc6]">
+    <p class="spox-profile-name mt-3 font-extrabold text-ink">{listenedTime(recap.minutes)}</p>
+    <p class="mt-1.5 text-[13px] text-dim">
       {t("{0} çalma, {1} farklı şarkı, {2} sanatçı", recap.plays, recap.songs, recap.artists)}
     </p>
-    <p class="mt-1 text-[13px] text-[#b7bcc6]">
+    <p class="mt-1 text-[13px] text-dim">
       {t("{0} gün müzik dinledin, en uzun serin {1} gün.", recap.activeDays, recap.longestStreak)}
     </p>
     <div class="mt-4 flex flex-wrap gap-2">
@@ -149,22 +150,23 @@
     <div class="@container mt-9">
       <div class="grid grid-cols-1 gap-x-12 gap-y-9 @2xl:grid-cols-2">
         <section class="min-w-0">
-          <h2 class="mb-2 text-base font-semibold tracking-tight text-[#eceef2]">{t("En çok dinlediğin şarkılar")}</h2>
+          <h2 class="mb-2 text-base font-semibold tracking-tight text-ink">{t("En çok dinlediğin şarkılar")}</h2>
           <ol>
             {#each recap.topTracks as { track, plays } (track.uri)}
               <li>
                 <button
                   type="button"
                   onclick={() => void spotifyStore.playTrack(track)}
+                  oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
                   title={t("Çal")}
                   class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
                 >
                   {@render picture(track.albumImageUrl, "rounded-lg")}
                   <span class="min-w-0 flex-1">
-                    <span class="block truncate text-[13px] text-[#eceef2]">{track.name}</span>
-                    <span class="block truncate text-[11.5px] text-[#8e939f]">{track.artists.join(", ")}</span>
+                    <span class="block truncate text-[13px] text-ink">{track.name}</span>
+                    <span class="block truncate text-[11.5px] text-mid">{track.artists.join(", ")}</span>
                   </span>
-                  <span class="shrink-0 text-[11.5px] tabular-nums text-[#8e939f]">{t("{0} kez", plays)}</span>
+                  <span class="shrink-0 text-[11.5px] tabular-nums text-mid">{t("{0} kez", plays)}</span>
                 </button>
               </li>
             {/each}
@@ -172,7 +174,7 @@
         </section>
 
         <section class="min-w-0">
-          <h2 class="mb-2 text-base font-semibold tracking-tight text-[#eceef2]">{t("En çok dinlediğin sanatçılar")}</h2>
+          <h2 class="mb-2 text-base font-semibold tracking-tight text-ink">{t("En çok dinlediğin sanatçılar")}</h2>
           <ol>
             {#each recap.topArtists as artist (artist.name)}
               <li>
@@ -180,11 +182,12 @@
                   type="button"
                   disabled={!artist.uri}
                   onclick={() => artist.uri && tabsStore.openArtistTab({ uri: artist.uri, name: artist.name })}
+                  oncontextmenu={(e) => artist.uri && itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name })}
                   class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors enabled:hover:bg-white/[0.05]"
                 >
                   {@render picture(artist.imageUrl, "rounded-full")}
-                  <span class="min-w-0 flex-1 truncate text-[13px] text-[#eceef2]">{artist.name}</span>
-                  <span class="shrink-0 text-[11.5px] tabular-nums text-[#8e939f]">{listenedTime(artist.minutes)}</span>
+                  <span class="min-w-0 flex-1 truncate text-[13px] text-ink">{artist.name}</span>
+                  <span class="shrink-0 text-[11.5px] tabular-nums text-mid">{listenedTime(artist.minutes)}</span>
                 </button>
               </li>
             {/each}
@@ -193,8 +196,8 @@
       </div>
 
       <section class="mt-9">
-        <h2 class="text-base font-semibold tracking-tight text-[#eceef2]">{t("Günün saatleri")}</h2>
-        <p class="mt-0.5 h-5 text-xs text-[#989da8]" aria-live="polite">
+        <h2 class="text-base font-semibold tracking-tight text-ink">{t("Günün saatleri")}</h2>
+        <p class="mt-0.5 h-5 text-xs text-mid" aria-live="polite">
           {#if shownHour >= 0}
             {pointedHour === null ? t("En çok: ") : ""}{hourText(shownHour)}, {listenedTime(
               Math.round(recap.byHour[shownHour] / 60)
@@ -217,7 +220,7 @@
               class="group flex h-full min-w-0 flex-1 cursor-default items-end justify-center px-px outline-none"
             >
               <span
-                class="block w-full max-w-5 rounded-t-[4px] bg-[#38d9e8] transition-[height,opacity] duration-300 group-focus-visible:ring-2 group-focus-visible:ring-white/60 {pointedHour ===
+                class="block w-full max-w-5 rounded-t-[4px] bg-accent transition-[height,opacity] duration-300 group-focus-visible:ring-2 group-focus-visible:ring-white/60 {pointedHour ===
                   null || pointedHour === hour
                   ? ''
                   : 'opacity-40'}"
@@ -226,7 +229,7 @@
             </button>
           {/each}
         </div>
-        <div class="mt-1.5 grid grid-cols-4 text-[10.5px] tabular-nums text-[#787d89]">
+        <div class="mt-1.5 grid grid-cols-4 text-[10.5px] tabular-nums text-muted">
           {#each [0, 6, 12, 18] as hour (hour)}<span>{hourText(hour)}</span>{/each}
         </div>
       </section>

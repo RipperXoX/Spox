@@ -23,6 +23,8 @@
   } from "../playlistOrder";
   import { portal } from "../portal";
   import { appState } from "../stores/app.svelte";
+  import { downloadsStore } from "../stores/downloads.svelte";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
@@ -317,7 +319,7 @@
     if (!raw) return;
     try {
       const tracks = (JSON.parse(raw) as TrackItem[]).filter((track) => track?.uri);
-      void spotifyStore.addToPlaylist(playlist.id, playlist.name, tracks);
+      void playlistEdits.addSongs(playlist.id, playlist.name, tracks);
     } catch {
       // Not one of our songs.
     }
@@ -477,16 +479,16 @@
   }
 
   const ICON_BUTTON =
-    "flex h-5 w-5 items-center justify-center rounded-md text-[#878c98] hover:bg-white/[0.08] hover:text-white";
+    "flex h-5 w-5 items-center justify-center rounded-md text-mid hover:bg-white/[0.08] hover:text-white";
   const MENU_ITEM =
-    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]";
+    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]";
 </script>
 
 {#snippet folderCover(folder: PlaylistFolder, playlists: PlaylistSummary[], big: boolean)}
   <span
     class="relative flex shrink-0 items-center justify-center overflow-hidden bg-white/[0.1] {big
       ? 'h-10 w-10 rounded-[10px]'
-      : 'h-6 w-6 rounded-md'} {folder.open ? 'text-[#5eead4]' : 'text-[#878c98]'}"
+      : 'h-6 w-6 rounded-md'} {folder.open ? 'text-accent-soft' : 'text-mid'}"
   >
     {#if folder.cover}
       <img src={folder.cover} alt="" class="h-full w-full object-cover" />
@@ -513,12 +515,12 @@
   {#if row.kind === "folder"}
     {@render folderCover(row.folder, row.playlists, compact)}
     {#if !compact}
-      <span class="min-w-0 flex-1 truncate font-semibold text-[#d5d8e0]">{row.folder.name}</span>
+      <span class="min-w-0 flex-1 truncate font-semibold text-soft">{row.folder.name}</span>
       {#if !row.folder.open && row.playlists.some((playlist) => spotifyStore.isFrom(playlist.uri))}
-        <PlayingBars class="text-[#2ec26b]" />
+        <PlayingBars class="text-ok" />
       {/if}
-      <span class="shrink-0 text-[10.5px] text-[#656a75]">{row.playlists.length}</span>
-      <span class="shrink-0 text-[#656a75] transition-transform duration-200 {row.folder.open ? 'rotate-90' : ''}">
+      <span class="shrink-0 text-[10.5px] text-faint">{row.playlists.length}</span>
+      <span class="shrink-0 text-faint transition-transform duration-200 {row.folder.open ? 'rotate-90' : ''}">
         <Icon name="chevron-right" size={11} />
       </span>
     {/if}
@@ -533,16 +535,16 @@
     />
     {#if !compact}
       {@const playing = spotifyStore.isFrom(row.playlist.uri)}
-      <span class="min-w-0 flex-1 truncate {playing ? 'font-medium text-[#2ec26b]' : ''}">{row.playlist.name}</span>
+      <span class="min-w-0 flex-1 truncate {playing ? 'font-medium text-ok' : ''}">{row.playlist.name}</span>
       {#if playing}
-        <PlayingBars class="text-[#2ec26b]" />
+        <PlayingBars class="text-ok" />
       {/if}
       {#if appState.isPlaylistPinned(row.id)}
-        <span class="shrink-0 text-[#878c98]" title={t("Sabitlenmiş liste")}><Icon name="pin" size={11} /></span>
+        <span class="shrink-0 text-mid" title={t("Sabitlenmiş liste")}><Icon name="pin" size={11} /></span>
       {/if}
-      {#if spotifyStore.isPlaylistFullyDownloaded(row.id)}
+      {#if downloadsStore.isPlaylistFullyDownloaded(row.id)}
         <span
-          class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38d9e8]/15 text-[#5eead4]"
+          class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent-soft"
           title={t("Tamamı indirildi")}
         >
           <Icon name="check" size={9} />
@@ -557,20 +559,20 @@
   <button
     type="button"
     onclick={(e) => openMenuBelow(e, "add")}
-    class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-[#878c98] transition-colors hover:bg-white/[0.09] hover:text-white"
+    class="mb-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-mid transition-colors hover:bg-white/[0.09] hover:text-white"
     title={t("Liste veya klasör ekle, sırala")}
     aria-label={t("Liste veya klasör ekle, sırala")}
   >
     <Icon name="plus" size={14} />
   </button>
 {:else}
-  <div class="mt-2.5 mb-1.5 flex shrink-0 items-center justify-between gap-1 px-2.5 text-[11px] font-medium text-[#656a75]">
+  <div class="mt-2.5 mb-1.5 flex shrink-0 items-center justify-between gap-1 px-2.5 text-[11px] font-medium text-faint">
     <span class="truncate">{t("Listelerin ({0})", spotifyStore.playlists.length)}</span>
     <div class="flex shrink-0 items-center gap-0.5">
       <button
         type="button"
         onclick={nextSort}
-        class="flex h-5 items-center justify-center rounded-md px-1 text-[10px] text-[#878c98] hover:bg-white/[0.08] hover:text-white"
+        class="flex h-5 items-center justify-center rounded-md px-1 text-[10px] text-mid hover:bg-white/[0.08] hover:text-white"
         title={t("Sıralamayı değiştir (Son çalınan üstte / Elle / A-Z / Parça sayısı)")}
       >
         {PLAYLIST_SORTS.find((s) => s.id === appState.playlistSort)?.short}
@@ -670,20 +672,20 @@
           : t("{0} ({1} parça) • Taşımak için sürükle, seçenekler için sağ tıkla", row.playlist.name, row.playlist.trackCount)}
         class="relative transition {isDragged ? 'opacity-35' : ''} {compact
           ? `shrink-0 rounded-xl p-0.5 ${drag ? '' : 'hover:scale-[1.04]'} ${
-              isTarget || active ? 'ring-2 ring-[#38d9e8]' : 'ring-1 ring-white/[0.05] hover:ring-white/[0.15]'
+              isTarget || active ? 'ring-2 ring-accent' : 'ring-1 ring-white/[0.05] hover:ring-white/[0.15]'
             }`
           : `flex h-full w-full items-center gap-2.5 rounded-xl px-2 text-left text-[12.5px] ${inFolder ? 'pl-6' : ''} ${
               isTarget
-                ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-inset ring-[#38d9e8]/55'
+                ? 'bg-accent/18 text-accent-soft ring-1 ring-inset ring-accent/55'
                 : active
-                  ? 'bg-white/[0.08] text-[#eceef2]'
-                  : 'text-[#8e939f] hover:bg-white/[0.04] hover:text-[#d5d8e0]'
+                  ? 'bg-white/[0.08] text-ink'
+                  : 'text-mid hover:bg-white/[0.04] hover:text-soft'
             }`}"
       >
         {@render rowContent(row)}
         {#if compact && row.kind === "playlist" && spotifyStore.isFrom(row.playlist.uri)}
           <span
-            class="absolute -right-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-md bg-[#1e2026] text-[#2ec26b] ring-1 ring-white/[0.12]"
+            class="absolute -right-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-md bg-raised text-ok ring-1 ring-white/[0.12]"
           >
             <PlayingBars class="scale-75" />
           </span>
@@ -691,10 +693,10 @@
         {#if compact && row.kind === "folder"}
           <!-- Tells a folder with a picture of its own from a playlist. -->
           <span
-            class="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#1e2026] ring-1 ring-white/[0.12] {row
+            class="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-raised ring-1 ring-white/[0.12] {row
               .folder.open
-              ? 'text-[#5eead4]'
-              : 'text-[#c5c9d2]'}"
+              ? 'text-accent-soft'
+              : 'text-dim'}"
           >
             <Icon name={row.folder.open ? "chevron-down" : "folder"} size={9} />
           </span>
@@ -705,8 +707,8 @@
           aria-hidden="true"
           class="pointer-events-none relative w-full truncate px-0.5 pt-1 text-center text-[10px] leading-3 font-semibold {isTarget ||
           row.folder.open
-            ? 'text-[#5eead4]'
-            : 'text-[#d5d8e0]'}"
+            ? 'text-accent-soft'
+            : 'text-soft'}"
         >
           {row.folder.name}
         </span>
@@ -723,7 +725,7 @@
   >
     <div
       in:scale={{ start: 0.92, duration: motionMs / 2 }}
-      class="flex max-w-72 items-center gap-2.5 rounded-xl bg-[#1e2026] p-1.5 pr-3 text-[12.5px] text-[#eceef2] shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
+      class="flex max-w-72 items-center gap-2.5 rounded-xl bg-raised p-1.5 pr-3 text-[12.5px] text-ink shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
     >
       {#if drag.row.kind === "folder"}
         {@render folderCover(drag.row.folder, drag.row.playlists, false)}
@@ -739,7 +741,7 @@
         />
         <span class="truncate">{drag.row.playlist.name}</span>
         {#if drag.into && drag.into === drag.over?.id}
-          <span class="flex shrink-0 items-center gap-1 text-[11px] text-[#5eead4]">
+          <span class="flex shrink-0 items-center gap-1 text-[11px] text-accent-soft">
             <Icon name="folder-plus" size={13} />
             {t("Klasör yap")}
           </span>
@@ -780,12 +782,12 @@
         8,
         Math.min(menu.y, window.innerHeight - menuHeight - 8)
       )}px;"
-      class="fixed w-60 rounded-2xl bg-[#1e2026] p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+      class="fixed w-60 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       {#if menu.kind === "name"}
         {@const renaming = menu.folderId !== undefined}
         <form onsubmit={saveName} class="p-1">
-          <label class="block px-1 pb-1.5 text-[11px] font-medium text-[#7d828e]" for="spox-folder-name">
+          <label class="block px-1 pb-1.5 text-[11px] font-medium text-muted" for="spox-folder-name">
             {renaming ? t("Klasörün adı") : t("Yeni klasör")}
           </label>
           <input
@@ -796,12 +798,12 @@
             placeholder={t("Örneğin: Spor")}
             bind:value={folderName}
             use:focusAndSelect
-            class="w-full rounded-lg bg-[#111214] px-2.5 py-1.5 text-[#eceef2] placeholder-[#656a75] outline-none ring-1 ring-white/[0.06] focus:ring-[#38d9e8]/45"
+            class="w-full rounded-lg bg-page px-2.5 py-1.5 text-ink placeholder-faint outline-none ring-1 ring-white/[0.06] focus:ring-accent/45"
           />
           <button
             type="submit"
             disabled={!folderName.trim()}
-            class="mt-1.5 w-full rounded-lg bg-[#38d9e8]/18 py-1.5 font-medium text-[#5eead4] transition-opacity disabled:opacity-40"
+            class="mt-1.5 w-full rounded-lg bg-accent/18 py-1.5 font-medium text-accent-soft transition-opacity disabled:opacity-40"
           >
             {renaming ? t("Kaydet") : t("Oluştur")}
           </button>
@@ -835,7 +837,7 @@
           <Icon name="link" size={13} />
           <span>{t("Spotify bağlantısıyla ekle")}</span>
         </button>
-        <div class="mt-1 border-t border-white/[0.06] px-2.5 pt-2 pb-1 text-[11px] text-[#7d828e]">{t("Sıralama")}</div>
+        <div class="mt-1 border-t border-white/[0.06] px-2.5 pt-2 pb-1 text-[11px] text-muted">{t("Sıralama")}</div>
         {#each PLAYLIST_SORTS as sort (sort.id)}
           <button
             type="button"
@@ -849,7 +851,7 @@
           >
             <span>{sort.label}</span>
             {#if appState.playlistSort === sort.id}
-              <Icon name="check" size={12} class="text-[#5eead4]" />
+              <Icon name="check" size={12} class="text-accent-soft" />
             {/if}
           </button>
         {/each}
@@ -857,7 +859,7 @@
         {@const folderId = menu.folderId}
         {@const inSpotify = appState.playlistFolders.find((f) => f.id === folderId)?.spotifyName}
         {@const hasCover = Boolean(appState.playlistFolders.find((f) => f.id === folderId)?.cover)}
-        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-[#eceef2]">
+        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
           {appState.playlistFolders.find((f) => f.id === folderId)?.name}
         </div>
         <button type="button" role="menuitem" class="{MENU_ITEM} mt-1" onclick={() => askName({ folderId })}>
@@ -902,7 +904,7 @@
       {:else}
         {@const playlist = menu.playlist}
         {@const current = appState.playlistFolderOf[playlist.id]}
-        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-[#eceef2]">
+        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
           {playlist.name}
         </div>
         <button type="button" role="menuitem" class="{MENU_ITEM} mt-1" onclick={() => togglePin(playlist)}>
@@ -927,14 +929,14 @@
             <span>{t("Klasörden çıkar")}</span>
           </button>
         {/if}
-        <div class="mt-1 border-t border-white/[0.06] px-2.5 pt-2 pb-1 text-[11px] text-[#7d828e]">{t("Klasöre taşı")}</div>
+        <div class="mt-1 border-t border-white/[0.06] px-2.5 pt-2 pb-1 text-[11px] text-muted">{t("Klasöre taşı")}</div>
         <div class="max-h-44 overflow-y-auto">
           {#each appState.playlistFolders as folder (folder.id)}
             <button
               type="button"
               role="menuitem"
               disabled={current === folder.id}
-              class="{MENU_ITEM} !py-1.5 disabled:text-[#5eead4]"
+              class="{MENU_ITEM} !py-1.5 disabled:text-accent-soft"
               onclick={() => moveToFolder(playlist.id, folder.id)}
             >
               <Icon name="folder" size={13} class="shrink-0" />

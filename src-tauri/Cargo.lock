@@ -532,7 +532,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
 dependencies = [
  "fnv",
- "uuid 1.29.3",
+ "uuid",
  "web-time",
 ]
 
@@ -1094,21 +1094,6 @@ dependencies = [
  "option-ext",
  "redox_users 0.5.3",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "discord-rich-presence"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90c55d69cab17c19677ce3a5f8face993a9e6eaf847fecac3547f3a3ff4a2494"
-dependencies = [
- "log",
- "serde",
- "serde_derive",
- "serde_json",
- "serde_repr",
- "thiserror 2.0.21",
- "uuid 0.8.2",
 ]
 
 [[package]]
@@ -2648,8 +2633,6 @@ dependencies = [
 [[package]]
 name = "librespot-connect"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b2a21e9e19b906c6676b1a515fc5529d5414f69049f5a167dfb2ea3206e5a27"
 dependencies = [
  "futures-util",
  "librespot-core",
@@ -2662,14 +2645,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
- "uuid 1.29.3",
+ "uuid",
 ]
 
 [[package]]
 name = "librespot-core"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "168bbe1c416980ddd9a969ebd6b50fb6c924eb1a3ded194285fa8ec0e2b1c68b"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -2718,7 +2699,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "url",
- "uuid 1.29.3",
+ "uuid",
  "vergen-gitcl",
 ]
 
@@ -2737,7 +2718,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "uuid 1.29.3",
+ "uuid",
 ]
 
 [[package]]
@@ -3849,6 +3830,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4443,7 +4430,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "uuid 1.29.3",
+ "uuid",
 ]
 
 [[package]]
@@ -4895,14 +4882,13 @@ dependencies = [
 
 [[package]]
 name = "spox"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
  "chrono",
  "cpal",
  "dirs 5.0.1",
- "discord-rich-presence",
  "futures-util",
  "http",
  "image",
@@ -4917,6 +4903,7 @@ dependencies = [
  "md-5",
  "open",
  "protobuf",
+ "qrcode",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "rodio",
@@ -5359,7 +5346,7 @@ dependencies = [
  "syn 2.0.119",
  "tauri-utils",
  "thiserror 2.0.21",
- "uuid 1.29.3",
+ "uuid",
  "walkdir",
 ]
 
@@ -5541,7 +5528,7 @@ dependencies = [
  "toml",
  "url",
  "urlpattern",
- "uuid 1.29.3",
+ "uuid",
  "walkdir",
 ]
 
@@ -6023,15 +6010,6 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
-
-[[package]]
-name = "uuid"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc5cf98d8186244414c848017f0e2676b3fcb46807f6668a97dfe67359a3c4b7"
-dependencies = [
- "getrandom 0.2.17",
-]
 
 [[package]]
 name = "uuid"
@@ -7191,7 +7169,7 @@ dependencies = [
  "serde_repr",
  "tracing",
  "uds_windows",
- "uuid 1.29.3",
+ "uuid",
  "windows-sys 0.61.2",
  "winnow",
  "zbus_macros",

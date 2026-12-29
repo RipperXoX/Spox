@@ -310,7 +310,7 @@ impl LocalAudioEngine {
 
     /// The owner and everyone who can add or has added songs.
     pub async fn playlist_people(&self, playlist_id: &str) -> Result<Vec<ProfilePerson>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let (people, invited) =
             tokio::join!(self.list_people(&session, playlist_id), self.invited(&session, playlist_id));
         let people = people?;
@@ -338,7 +338,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn people_news(&self, lists: Vec<WatchedList>) -> Result<Vec<PersonNews>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let me = session.username();
         let now_ms = chrono::Utc::now().timestamp_millis();
         let key = format!("people_last_look:{me}");

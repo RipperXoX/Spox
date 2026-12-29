@@ -17,7 +17,7 @@ import { grainTile, type Rgb } from "../softLight";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
 export type PlayerPosition = "bottom" | "top";
-export type RightPaneMode = "info" | "queue" | "recent" | "friends";
+export type RightPaneMode = "info" | "queue" | "recent" | "friends" | "jam";
 
 interface Theme {
   id: string;
@@ -213,6 +213,8 @@ class AppSettingsStore {
   shortcutKeys = $state.raw<Record<string, string>>({});
   /// Set while the window for pasted Spotify links is open.
   linkModal = $state<{ link: string } | null>(null);
+  /// Set while the window that makes an invitation to a Blend is open.
+  blendModal = $state(false);
   /// The page that installs Soloist, or puts a newer one over it.
   soloistSetup = $state<"setup" | "update" | null>(null);
   /// The window for the copies of a playlist and for cleaning it up.

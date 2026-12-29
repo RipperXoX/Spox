@@ -10,7 +10,7 @@
   import Toggle from "./Toggle.svelte";
 
   const FIELD =
-    "w-full rounded-xl bg-[#131418] px-3 py-2 text-[12.5px] text-[#eceef2] placeholder-[#656a75] ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
+    "w-full rounded-xl bg-panel px-3 py-2 text-[12.5px] text-ink placeholder-faint ring-1 ring-white/[0.06] outline-none focus:ring-white/[0.16]";
 
   let view = $state.raw<TwitchView | null>(null);
 
@@ -80,7 +80,7 @@
   {#snippet more()}
     {#if open || enabled}
       <form
-        class="spox-view-enter mt-3 flex flex-wrap items-end gap-3 text-[11.5px] text-[#8e939f]"
+        class="spox-view-enter mt-3 flex flex-wrap items-end gap-3 text-[11.5px] text-mid"
         onsubmit={(e) => {
           e.preventDefault();
           void save({ enabled: true });

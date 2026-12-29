@@ -1,6 +1,6 @@
 [package]
 name = "spox"
-version = "0.3.2"
+version = "0.4.0"
 description = "Ultra-lightweight, low-power Spotify desktop client"
 authors = ["Melih Eroglu"]
 license = "MIT"
@@ -21,19 +21,20 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 cpal = "0.16"
 dirs = "5"
-discord-rich-presence = "1.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-librespot-audio = { version = "0.8", default-features = false }
-librespot-connect = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
-librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
-librespot-metadata = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
-librespot-playback = { version = "0.8", default-features = false, features = ["rodio-backend", "rustls-tls-webpki-roots"] }
-librespot-protocol = "0.8"
+# With a few changes for Jams, see [patch.crates-io] below.
+librespot-audio = { version = "=0.8.0", default-features = false }
+librespot-connect = { version = "=0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-core = { version = "=0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-metadata = { version = "=0.8.0", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-playback = { version = "=0.8.0", default-features = false, features = ["rodio-backend", "rustls-tls-webpki-roots"] }
+librespot-protocol = "=0.8.0"
 log = "0.4"
 open = "5"
 protobuf = "3"
+qrcode = { version = "0.15", default-features = false }
 rand = "0.8"
 md-5 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -83,6 +84,11 @@ keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service"] }
+
+# Made by `node scripts/librespot.mjs` from the published crates and librespot.patch.
+[patch.crates-io]
+librespot-connect = { path = ".librespot/connect" }
+librespot-core = { path = ".librespot/core" }
 
 [profile.release]
 panic = "abort"

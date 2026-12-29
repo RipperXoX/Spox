@@ -1,5 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { itemMenu } from "../itemMenu.svelte";
+  import { songTime } from "../format";
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -142,7 +144,7 @@
 
   onMount(() => {
     const onOutsidePointerDown = (e: PointerEvent) => {
-      if (dropdownOpen && searchBoxEl && !searchBoxEl.contains(e.target as Node)) {
+      if (dropdownOpen && !itemMenu.open && searchBoxEl && !searchBoxEl.contains(e.target as Node)) {
         dropdownOpen = false;
         activeIdx = -1;
         searchInputEl?.blur();
@@ -299,6 +301,12 @@
     searchInputEl?.blur();
   }
 
+  function closeDropdown() {
+    dropdownOpen = false;
+    activeIdx = -1;
+    searchInputEl?.blur();
+  }
+
   async function playQuickTrack(track: TrackItem) {
     dropdownOpen = false;
     activeIdx = -1;
@@ -357,13 +365,6 @@
     }
   }
 
-  function formatDuration(ms: number): string {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${m}:${s.toString().padStart(2, "0")}`;
-  }
-
   async function minimizeWin() {
     if (isTauriRuntime()) await getCurrentWindow().minimize();
   }
@@ -383,7 +384,7 @@
 </script>
 
 {#snippet quickPeople()}
-  <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+  <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-faint">
     {t("Profiller")}
   </div>
   {#each quickProfiles as person, uIdx (person.uri)}
@@ -393,6 +394,7 @@
       type="button"
       onmouseenter={() => (activeIdx = navIdx)}
       onclick={() => openQuickProfile(person)}
+      oncontextmenu={(e) => itemMenu.show(e, { kind: "user", uri: person.uri, name: person.name }, { onLeave: closeDropdown })}
       class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
         ? 'bg-white/[0.08]'
         : 'hover:bg-white/[0.06]'}"
@@ -404,13 +406,13 @@
           class="h-9 w-9 shrink-0 rounded-full object-cover"
         />
       {:else}
-        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-[#5eead4]">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-accent-soft">
           {person.name.slice(0, 1).toUpperCase()}
         </div>
       {/if}
       <div class="min-w-0 flex-1">
-        <div class="truncate text-[13px] font-medium text-[#eceef2]">{person.name}</div>
-        <div class="truncate text-[11.5px] text-[#838894]">{t("Profil")}</div>
+        <div class="truncate text-[13px] font-medium text-ink">{person.name}</div>
+        <div class="truncate text-[11.5px] text-mid">{t("Profil")}</div>
       </div>
     </button>
   {/each}
@@ -420,7 +422,7 @@
   <button
     type="button"
     onclick={() => void spotifyStore.enqueueTracks([track])}
-    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#7d828e] transition-colors hover:bg-white/[0.1] hover:text-[#5eead4]"
+    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.1] hover:text-accent-soft"
     title={t("Sıraya ekle")}
     aria-label={t("{0} şarkısını sıraya ekle", track.name)}
   >
@@ -430,14 +432,14 @@
 
 <!-- On macOS the system draws its own window buttons over the left end of this bar. -->
 <header
-  class="spox-clear relative z-30 flex h-12 shrink-0 items-center bg-[#111214] {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
+  class="spox-clear relative z-30 flex h-12 shrink-0 items-center bg-page {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
 >
   <!-- Left: Brand + Back/Forward history -->
   <div class="flex shrink-0 items-center gap-2">
     <button
       type="button"
       onclick={() => tabsStore.openTab({ id: "home", title: t("Ana Sayfa"), kind: "home" })}
-      class="flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] font-medium tracking-tight text-[#d8dce3] transition-colors hover:bg-white/[0.05]"
+      class="flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] font-medium tracking-tight text-soft transition-colors hover:bg-white/[0.05]"
       title={t("Ana Sayfa")}
     >
       <img
@@ -454,7 +456,7 @@
           type="button"
           onclick={() => tabsStore.goBack()}
           disabled={!tabsStore.canGoBack}
-          class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
           title={withKeys(t("Geri"), "back")}
           aria-label={t("Geri")}
         >
@@ -464,7 +466,7 @@
           type="button"
           onclick={() => tabsStore.goForward()}
           disabled={!tabsStore.canGoForward}
-          class="flex h-7 w-7 items-center justify-center rounded-lg text-[#989da8] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2] disabled:opacity-30 disabled:hover:bg-transparent"
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.06] hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
           title={withKeys(t("İleri"), "forward")}
           aria-label={t("İleri")}
         >
@@ -486,9 +488,9 @@
   {#if spotifyStore.isAuthenticated}
     <div bind:this={searchBoxEl} class="relative mx-2 w-full max-w-[460px] min-w-[220px]">
       <div
-        class="flex h-9 w-full items-center gap-2.5 rounded-xl bg-[#1a1c21] px-3.5 ring-1 ring-white/[0.07] transition-colors focus-within:bg-[#1e2026] focus-within:ring-white/[0.18]"
+        class="flex h-9 w-full items-center gap-2.5 rounded-xl bg-raised px-3.5 ring-1 ring-white/[0.07] transition-colors focus-within:bg-raised focus-within:ring-white/[0.18]"
       >
-        <Icon name="search" size={15} class="shrink-0 text-[#7d828e]" />
+        <Icon name="search" size={15} class="shrink-0 text-muted" />
         <input
           bind:this={searchInputEl}
           id="spox-search"
@@ -502,13 +504,13 @@
           }}
           onkeydown={handleSearchKeyDown}
           placeholder={withKeys(t("Ne dinlemek istiyorsun?"), "search")}
-          class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#6b707c] outline-none"
+          class="w-full bg-transparent text-[13px] text-ink placeholder-faint outline-none"
         />
         {#if quickQuery}
           <button
             type="button"
             onclick={clearAndCloseSearch}
-            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#7d828e] hover:bg-white/[0.08] hover:text-white"
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/[0.08] hover:text-white"
             aria-label={t("Aramayı temizle")}
           >
             <Icon name="close" size={12} />
@@ -518,14 +520,14 @@
 
       {#if dropdownOpen && quickQuery.trim().length === 0 && recentSearches.length > 0}
         <div
-          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           <div class="flex items-center justify-between px-3.5 pt-2.5 pb-1">
-            <span class="text-[10.5px] font-medium text-[#6f7480]">{t("Son Aramalar")}</span>
+            <span class="text-[10.5px] font-medium text-faint">{t("Son Aramalar")}</span>
             <button
               type="button"
               onclick={clearRecentSearches}
-              class="text-[11px] text-[#7c818d] transition-colors hover:text-[#eceef2]"
+              class="text-[11px] text-muted transition-colors hover:text-ink"
             >
               {t("Temizle")}
             </button>
@@ -533,7 +535,16 @@
 
           <div class="no-scrollbar max-h-[min(520px,70vh)] overflow-x-hidden overflow-y-auto px-1.5 pb-1.5">
             {#each recentSearches as item (item.key)}
-              <div class="group flex items-center gap-1 rounded-xl px-1 transition-colors hover:bg-white/[0.06]">
+              <div
+                role="presentation"
+                oncontextmenu={(e) =>
+                  itemMenu.show(e, { kind: "track", track: item.track }, {
+                    play: () => void playQuickTrack(item.track),
+                    onLeave: closeDropdown,
+                    remove: { label: t("Geçmişten Kaldır"), run: () => removeRecentSearch(item.key) },
+                  })}
+                class="group flex items-center gap-1 rounded-xl px-1 transition-colors hover:bg-white/[0.06]"
+              >
                 <button
                   type="button"
                   onclick={() => void playQuickTrack(item.track)}
@@ -547,14 +558,14 @@
                         class="h-full w-full object-cover"
                       />
                     {:else}
-                      <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                      <div class="flex h-full w-full items-center justify-center text-faint">
                         <Icon name="music" size={14} />
                       </div>
                     {/if}
                   </div>
                   <div class="min-w-0 flex-1">
-                    <div class="truncate text-[13px] font-medium text-[#eceef2]">{item.track.name}</div>
-                    <div class="truncate text-[11px] text-[#838894]">
+                    <div class="truncate text-[13px] font-medium text-ink">{item.track.name}</div>
+                    <div class="truncate text-[11px] text-mid">
                       {t("Şarkı • {0}", item.track.artists.join(", "))}
                     </div>
                   </div>
@@ -564,7 +575,7 @@
                 <button
                   type="button"
                   onclick={() => removeRecentSearch(item.key)}
-                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#6d727e] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.08] hover:text-white"
+                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.08] hover:text-white"
                   title={t("Geçmişten kaldır")}
                   aria-label={t("Geçmişten kaldır")}
                 >
@@ -576,12 +587,12 @@
         </div>
       {:else if dropdownOpen && quickQuery.trim().length > 0}
         <div
-          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-[#1d1f25] shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           {#if (quickLoading || quickPeopleLoading) && !hasQuickResults}
-            <div class="px-4 py-5 text-center text-xs text-[#7c818d]">{t("Aranıyor...")}</div>
+            <div class="px-4 py-5 text-center text-xs text-muted">{t("Aranıyor...")}</div>
           {:else if !hasQuickResults && quickQuery.trim().length >= 2}
-            <div class="px-4 py-5 text-center text-xs text-[#7c818d]">
+            <div class="px-4 py-5 text-center text-xs text-muted">
               {t("Hızlı eşleşme bulunamadı.")}
             </div>
           {:else if hasQuickResults}
@@ -590,7 +601,7 @@
                 {@render quickPeople()}
               {/if}
               {#if quickTracks.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-faint">
                   {t("Şarkılar")}
                 </div>
                 {#each quickTracks as track, idx (track.id)}
@@ -598,6 +609,11 @@
                   <div
                     role="presentation"
                     onmouseenter={() => (activeIdx = navIdx)}
+                    oncontextmenu={(e) =>
+                      itemMenu.show(e, { kind: "track", track }, {
+                        play: () => void playQuickTrack(track),
+                        onLeave: closeDropdown,
+                      })}
                     class="group flex items-center rounded-xl pr-2 transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
@@ -615,7 +631,7 @@
                           class="h-full w-full object-cover"
                         />
                       {:else}
-                        <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                        <div class="flex h-full w-full items-center justify-center text-faint">
                           <Icon name="music" size={14} />
                         </div>
                       {/if}
@@ -627,14 +643,14 @@
                     </div>
 
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{track.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">
+                      <div class="truncate text-[13px] font-medium text-ink">{track.name}</div>
+                      <div class="truncate text-[11.5px] text-mid">
                         {track.artists.join(", ")}
                       </div>
                     </div>
 
-                    <span class="shrink-0 text-[11px] tabular-nums text-[#6d727e]">
-                      {formatDuration(track.durationMs)}
+                    <span class="shrink-0 text-[11px] tabular-nums text-faint">
+                      {songTime(track.durationMs)}
                     </span>
                   </button>
                   {@render queueButton(track)}
@@ -643,7 +659,7 @@
               {/if}
 
               {#if quickPlaylists.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-faint">
                   {t("Çalma Listeleri")}
                 </div>
                 {#each quickPlaylists as pl, pIdx (pl.id)}
@@ -652,6 +668,7 @@
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
                     onclick={() => openQuickPlaylist(pl)}
+                    oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" }, { onLeave: closeDropdown })}
                     class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
@@ -665,8 +682,8 @@
                       iconSize={14}
                     />
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{pl.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">
+                      <div class="truncate text-[13px] font-medium text-ink">{pl.name}</div>
+                      <div class="truncate text-[11.5px] text-mid">
                         {t("Çalma Listesi • {0}", pl.ownerName)}
                       </div>
                     </div>
@@ -675,7 +692,7 @@
               {/if}
 
               {#if quickArtists.length > 0}
-                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-[#6f7480]">
+                <div class="px-2 pt-2.5 pb-1 text-[10.5px] font-medium text-faint">
                   {t("Sanatçılar")}
                 </div>
                 {#each quickArtists as artist, aIdx (artist.id)}
@@ -684,6 +701,7 @@
                     type="button"
                     onmouseenter={() => (activeIdx = navIdx)}
                     onclick={() => openQuickArtist(artist)}
+                    oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name }, { onLeave: closeDropdown })}
                     class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
@@ -695,13 +713,13 @@
                         class="h-9 w-9 shrink-0 rounded-full object-cover"
                       />
                     {:else}
-                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-[#6d727e]">
+                      <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-faint">
                         <Icon name="music" size={14} />
                       </div>
                     {/if}
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-[#eceef2]">{artist.name}</div>
-                      <div class="truncate text-[11.5px] text-[#838894]">{t("Sanatçı")}</div>
+                      <div class="truncate text-[13px] font-medium text-ink">{artist.name}</div>
+                      <div class="truncate text-[11.5px] text-mid">{t("Sanatçı")}</div>
                     </div>
                   </button>
                 {/each}
@@ -716,10 +734,10 @@
           <button
             type="button"
             onclick={openFullSearch}
-            class="flex w-full items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5 text-left text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.06] hover:text-white"
+            class="flex w-full items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5 text-left text-xs text-dim transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             <span class="truncate">{t("“{0}” için tüm sonuçları gör", quickQuery.trim())}</span>
-            <span class="ml-2 shrink-0 text-[11px] text-[#757a86]">Enter ↵</span>
+            <span class="ml-2 shrink-0 text-[11px] text-muted">Enter ↵</span>
           </button>
         </div>
       {/if}
@@ -748,8 +766,8 @@
           }
         }}
         class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {friendsOpen
-          ? 'bg-white/[0.1] text-[#eceef2]'
-          : 'text-[#8e939f] hover:bg-white/[0.05] hover:text-[#eceef2]'}"
+          ? 'bg-white/[0.1] text-ink'
+          : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"
         title={t("Arkadaş Etkinliği")}
         aria-label={t("Arkadaş Etkinliği")}
         aria-pressed={friendsOpen}
@@ -761,8 +779,8 @@
         type="button"
         onclick={() => tabsStore.openTab({ id: "profile", title: t("Profil"), kind: "profile" })}
         class="flex h-8 items-center gap-2 rounded-full pl-1 pr-2.5 text-[12px] font-medium transition-colors {tabsStore.activeTab?.kind === 'profile'
-          ? 'bg-white/[0.1] text-[#eceef2]'
-          : 'bg-white/[0.045] text-[#c5c9d2] ring-1 ring-white/[0.06] hover:bg-white/[0.09] hover:text-white'}"
+          ? 'bg-white/[0.1] text-ink'
+          : 'bg-white/[0.045] text-dim ring-1 ring-white/[0.06] hover:bg-white/[0.09] hover:text-white'}"
         title={spotifyStore.user?.displayName ? t("Profil ({0})", spotifyStore.user.displayName) : t("Profil")}
         aria-label={t("Profil")}
       >
@@ -773,7 +791,7 @@
             class="h-6 w-6 rounded-full object-cover"
           />
         {:else}
-          <span class="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.08] text-[#eceef2]">
+          <span class="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.08] text-ink">
             <Icon name="user" size={14} />
           </span>
         {/if}
@@ -788,7 +806,7 @@
       onclick={() => appState.toggleEcoMode()}
       class="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {appState.ecoMode
         ? 'bg-[#252822] text-[#b8d4a3]'
-        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+        : 'text-mid hover:bg-white/[0.045] hover:text-soft'}"
       title={t("Eco / Güç Tasarrufu Modu")}
     >
       <Icon name="leaf" size={14} />
@@ -806,8 +824,8 @@
         }
       }}
       class="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors {tabsStore.activeTab?.kind === 'settings'
-        ? 'bg-white/[0.1] text-[#eceef2]'
-        : 'text-[#838894] hover:bg-white/[0.045] hover:text-[#d0d4dc]'}"
+        ? 'bg-white/[0.1] text-ink'
+        : 'text-mid hover:bg-white/[0.045] hover:text-soft'}"
       title={t("Ayarlar")}
       aria-label={t("Ayarlar")}
     >
@@ -821,7 +839,7 @@
     <button
       type="button"
       onclick={minimizeWin}
-      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+      class="flex w-11 items-center justify-center text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
       title={t("Simge durumuna küçült")}
       aria-label={t("Küçült")}
     >
@@ -830,7 +848,7 @@
     <button
       type="button"
       onclick={toggleMaximizeWin}
-      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
+      class="flex w-11 items-center justify-center text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
       title={isMaximized ? t("Önceki boyut") : t("Ekranı kapla")}
       aria-label={isMaximized ? t("Önceki boyut") : t("Ekranı kapla")}
     >
@@ -839,7 +857,7 @@
     <button
       type="button"
       onclick={closeWin}
-      class="flex w-11 items-center justify-center text-[#878c98] transition-colors hover:bg-[#c42b1c] hover:text-white"
+      class="flex w-11 items-center justify-center text-mid transition-colors hover:bg-[#c42b1c] hover:text-white"
       title={t("Kapat (Eco Tray açıksa tepsiye iner)")}
       aria-label={t("Kapat")}
     >

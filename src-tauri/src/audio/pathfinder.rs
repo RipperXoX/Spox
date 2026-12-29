@@ -2,6 +2,7 @@
 //! Spotify already knows, so a hash it has forgotten is answered with an error.
 
 use super::LocalAudioEngine;
+use super::ask::access_token;
 use serde_json::{json, Value};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -38,15 +39,15 @@ fn read_answer(answer: Value) -> Result<Value, String> {
 
 impl LocalAudioEngine {
     pub(super) async fn pathfinder(&self, query: &Query, variables: Value) -> Result<Value, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
-        let token = session.login5().auth_token().await.map_err(|e| e.to_string())?;
+        let session = self.open_session().await?;
+        let token = access_token(&session).await?;
         let client_token = session.spclient().client_token().await.map_err(|e| e.to_string())?;
 
         let mut failure = String::new();
         for hash in query.hashes {
             let response = NAMELESS
                 .post(URL)
-                .bearer_auth(&token.access_token)
+                .bearer_auth(&token)
                 .header("client-token", &client_token)
                 .header("Accept", "application/json")
                 .json(&json!({

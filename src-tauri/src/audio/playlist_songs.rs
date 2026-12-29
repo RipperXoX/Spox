@@ -51,7 +51,7 @@ fn is_playable(track: &MetaTrack, country: &str) -> bool {
 
 impl LocalAudioEngine {
     pub async fn tracks_of(&self, uris: &[String]) -> Result<Vec<crate::spotify::TrackItem>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let uris = uris.iter().filter_map(|uri| SpotifyUri::from_uri(uri).ok()).collect();
         Ok(fetch_meta_tracks_batch(&session, uris).await?.into_iter().map(meta_track_to_item).collect())
     }
@@ -62,7 +62,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn listed_songs(&self, playlist_id: &str) -> Result<ListedPlaylist, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let contents = self.playlist_contents(playlist_id).await?;
         let mut songs: Vec<ListedSong> = contents
             .uris

@@ -161,7 +161,7 @@ fn playlists_of(uris: &[String]) -> Vec<&String> {
 
 impl LocalAudioEngine {
     async fn library(&self) -> Result<Contents, String> {
-        let user = self.session().await.ok_or("Yerel oturum aktif değil")?.username();
+        let user = self.open_session().await?.username();
         let query = "decorate=revision,attributes,length,owner,capabilities,status_code&";
         self.contents_of(format!("/playlist/v2/user/{user}/rootlist"), query).await
     }
@@ -191,10 +191,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn playlist_folders(&self) -> Result<Vec<SpotifyFolder>, String> {
-        let session = self
-            .session()
-            .await
-            .ok_or_else(|| "Yerel oturum aktif değil".to_string())?;
+        let session = self.open_session().await?;
         let mut uris: Vec<String> = Vec::new();
         for _ in 0..MAX_PAGES {
             let raw = session

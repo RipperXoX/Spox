@@ -8,6 +8,8 @@ use super::key_retry::KeyRetry;
 use super::{AudioError, LocalAudioEngine};
 use crate::auth::AuthManager;
 use futures_util::FutureExt;
+use librespot_core::packet::PacketType;
+use librespot_core::Session;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -34,6 +36,14 @@ const RETRY_TICK: Duration = Duration::from_secs(2);
 const SLEEP_GAP: Duration = Duration::from_secs(30);
 /// How long after Spox stopped being the active device a drop still belongs to the same event.
 const TAKEOVER_GRACE: Duration = Duration::from_secs(15);
+/// Waits before each packet that tests a new connection.
+///
+/// About one in ten connections to Spotify's access point opens half a second late. Those still
+/// answer at first but go dead within four seconds, which only shows when something is sent.
+/// librespot sends nothing before the first song, so that song was lost.
+const TEST_DELAYS: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(5)];
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+const LOOK_EVERY_AT_FIRST: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -237,6 +247,34 @@ pub(super) fn song_to_wake(
         return parked.map(|song| ResumePoint { position_ms, ..song });
     }
     on_screen
+}
+
+/// How often a session of this age is checked for having died or gone silent. A new one is watched
+/// closely while its connection is being tested.
+pub(super) fn look_every(age: Duration) -> Duration {
+    if age < TEST_DELAYS.iter().sum::<Duration>() + LOOK_EVERY {
+        LOOK_EVERY_AT_FIRST
+    } else {
+        LOOK_EVERY
+    }
+}
+
+/// The language packet other Spotify clients send after signing in. It gets no answer.
+fn language_packet() -> Vec<u8> {
+    [&[0, 0, 16, 0, 2][..], b"preferred-locale", b"en"].concat()
+}
+
+/// Sends something over a new connection, so that a dead one is reset and replaced now and not
+/// when the first song is played.
+pub(super) async fn test_connection(session: Session) {
+    for delay in TEST_DELAYS {
+        tokio::time::sleep(delay).await;
+        if session.is_invalid()
+            || session.send_packet(PacketType::PreferredLocale, language_packet()).is_err()
+        {
+            return;
+        }
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -503,6 +541,24 @@ mod tests {
             position_ms,
             playing,
         }
+    }
+
+    #[test]
+    fn language_packet_states_its_lengths() {
+        let packet = language_packet();
+        assert_eq!(packet.len(), 23);
+        assert_eq!(usize::from(packet[2]), "preferred-locale".len());
+        assert_eq!(usize::from(packet[4]), "en".len());
+        assert!(packet.ends_with(b"preferred-localeen"));
+    }
+
+    #[test]
+    fn new_connections_are_tested_after_they_can_have_died_and_watched_meanwhile() {
+        let last_test: Duration = TEST_DELAYS.iter().sum();
+        assert!(last_test > Duration::from_secs(4));
+        assert_eq!(look_every(Duration::ZERO), LOOK_EVERY_AT_FIRST);
+        assert_eq!(look_every(last_test), LOOK_EVERY_AT_FIRST);
+        assert_eq!(look_every(last_test + LOOK_EVERY), LOOK_EVERY);
     }
 
     #[test]

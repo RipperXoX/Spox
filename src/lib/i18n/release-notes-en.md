@@ -1,29 +1,17 @@
-## Spox v__VERSION__ — Spox Recap, English Interface and Tools for Streamers
+## Spox v__VERSION__ — Jam, Blend and Listening with Friends
 
 ### What's new
-- **Spox Recap:** See your week, month or year on one page: how long you listened, your top songs and artists, the hours of the day and your longest streak. Save or copy it as a card to share with one click. Open it from the Listening Activity page.
-- **English Interface:** Choose the language in Settings > View. Pages, errors, the system tray and the terminal change together.
-- **Smart Playlists:** Pick a rule and let your listening history fill the playlist: liked songs you forgot, your most played, old favorites, new to you. It can also be written to a playlist on Spotify.
-- **Select Several Songs:** Choose songs with Ctrl and Shift, then queue, move, like or remove them together. Click a heading to sort a playlist, it plays in that order.
-- **Playlist Backup and Clean-up:** A copy is kept on your computer when your playlists change, and an old state can come back as a new playlist. The clean-up page finds repeats and songs that can't be played any more.
-- **Folders:** Drop one playlist on another to make a folder. Give it a cover and a name, and save it to Spotify too if you like.
-- **Lyrics Word by Word:** The word being sung lights up in songs that support it. The OBS card can show lyrics too.
-- **Twitch and Kick Requests:** Viewers ask for songs with a command in the Twitch chat or with channel points on Kick. Requests wait for your approval at the top of the queue.
-- **Last.fm:** What you play is added to your account. Without internet it is kept and sent later.
-- **Game Mode:** Effects stop while a full screen game is open, and the music can get quieter too.
-- **New Shortcuts Page:** See, search and change every shortcut in one place. Keys used by another program are marked.
-- **Taskbar and Terminal:** The taskbar preview has previous, play and next buttons. You can also type `spox next` or `spox volume 40` in a terminal.
-- **Soloist:** The setup has its own page, step by step. There are new settings for quality up to lossless, even volume and exclusive use of the audio device.
-- **Notifications:** See who saved your playlist, who added songs to a shared one and who follows you. Shared playlists show everyone's name.
-- **Small Additions:** Play next, a sleep timer for the end of the song, changing your profile photo and release notes in the app.
+- **Jam:** Listen to the same music at the same time as your friends and fill the queue together. Invite them with a QR code or a link, and everyone hears it on their own device. Starting a Jam needs Spotify Premium.
+- **Jam Tab:** What comes next, who added which song and who did what, all in one place. In your own Jam you can remove someone, or let guests only add songs.
+- **Join Jams from Discord:** Turn it on in Settings and your Jam and its song show on your Discord profile. Friends ask to join from there and you decide. It is off at first.
+- **Blend:** One playlist of what you and a friend like, new every day. Create one in Spox, invite someone, or join when you are invited.
+- **Listen Along:** Pick someone in the friends panel, and whatever song they go on to plays here too. They are not told.
+- **Right-Click Menu:** Right-click songs, artists, albums, playlists and people in the search, on the home page, in the library and on other pages: play, add to the queue, start a radio, open the page, copy the link.
+
+### Improvements
+- **Play and Pause at Once:** The sound no longer goes on for half a second after a pause, and it continues right where it stopped. After skipping or seeking you no longer hear a bit of the old sound either.
+- **Songs on Discord:** The member list shows the name of the song instead of "Spox".
 
 ### Fixes
-- **Smooth Fade:** It lasts as many seconds as you choose, and the new song also starts silent and rises.
-- **Lyrics:** They no longer run half a second ahead of the sound, and the line being sung is clearer and larger.
-- **Volume Bar:** No delay while dragging for longer.
-- **Queue:** A song opened from the search no longer starts over, similar songs follow it.
-- **Sidebar:** The playlist you start goes to the top, and playlists move without stutter.
-- **Taskbar:** Opening a pinned Spox no longer adds a second icon.
-- **Downloads:** A playlist with a single downloaded song no longer looks fully downloaded.
-- **Add by Link:** You can type and paste into the box.
-- **Listening Activity:** The numbers also rise while a song plays.
+- **Connection:** The connection could drop shortly after Spox opened. It is now renewed, mostly without cutting off the first song.
+- **Downloads:** For a song Spotify does not offer in your country, Spox now tells the real reason. When you download a playlist, it also says how many of these there are.

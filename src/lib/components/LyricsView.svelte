@@ -3,6 +3,7 @@
   import { t } from "../i18n";
   import { untrack } from "svelte";
   import { cachedCoverUrl, getLyrics, type LyricsResult } from "../ipc/commands";
+  import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -178,8 +179,8 @@
           </button>
         {/if}
         <div class="min-w-0">
-          <h1 class="truncate text-lg font-semibold tracking-tight text-[#eceef2]" title={track.name}>{track.name}</h1>
-          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-[#a2a7b2]">
+          <h1 class="truncate text-lg font-semibold tracking-tight text-ink" title={track.name}>{track.name}</h1>
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-mid">
             {#if track.artistUris?.[0]}
               <button
                 type="button"
@@ -187,7 +188,7 @@
                   const uri = track.artistUris?.[0];
                   if (uri) tabsStore.openArtistTab({ uri, name: track.artists[0] ?? t("Sanatçı") });
                 }}
-                class="truncate hover:text-[#eceef2] hover:underline"
+                class="truncate hover:text-ink hover:underline"
               >
                 {track.artists.join(", ")}
               </button>
@@ -201,7 +202,7 @@
                   type="button"
                   onclick={() =>
                     tabsStore.openAlbumTab({ uri: track.albumUri!, name: track.albumName })}
-                  class="truncate hover:text-[#eceef2] hover:underline"
+                  class="truncate hover:text-ink hover:underline"
                 >
                   {track.albumName}
                 </button>
@@ -213,20 +214,20 @@
         </div>
       </div>
     {:else}
-      <div class="text-sm font-medium text-[#eceef2]">{t("Şarkı Sözleri")}</div>
+      <div class="text-sm font-medium text-ink">{t("Şarkı Sözleri")}</div>
     {/if}
 
     <div class="flex shrink-0 items-center gap-1.5">
       {#if track && spotifyStore.isAuthenticated}
         {@const likedTrack = spotifyStore.isTrackLiked(track.id)}
-        {@const downloadedTrack = spotifyStore.isTrackDownloaded(track.id)}
-        {@const downloadingTrack = spotifyStore.isTrackDownloading(track.id)}
+        {@const downloadedTrack = downloadsStore.isTrackDownloaded(track.id)}
+        {@const downloadingTrack = downloadsStore.isTrackDownloading(track.id)}
         <button
           type="button"
           onclick={() => spotifyStore.toggleLikeTrack(track)}
           class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 {likedTrack
-            ? 'bg-white/[0.08] text-[#2ec26b]'
-            : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
+            ? 'bg-white/[0.08] text-ok'
+            : 'bg-white/[0.04] text-mid hover:text-white'}"
           title={likedTrack ? t("Beğenilenlerden çıkar") : t("Beğen")}
           aria-label={t("Beğen")}
         >
@@ -235,10 +236,10 @@
         <button
           type="button"
           disabled={downloadingTrack}
-          onclick={() => void spotifyStore.downloadTrack(track)}
+          onclick={() => void downloadsStore.downloadTrack(track)}
           class="flex h-8 w-8 items-center justify-center rounded-xl transition-all duration-150 hover:bg-white/[0.1] active:scale-90 disabled:opacity-50 {downloadedTrack
-            ? 'bg-[#38d9e8]/15 text-[#5eead4]'
-            : 'bg-white/[0.04] text-[#989da8] hover:text-white'}"
+            ? 'bg-accent/15 text-accent-soft'
+            : 'bg-white/[0.04] text-mid hover:text-white'}"
           title={downloadingTrack ? t("İndiriliyor...") : downloadedTrack ? t("İndirildi (Çevrimdışı)") : t("İndir")}
           aria-label={t("Parçayı indir")}
         >
@@ -247,12 +248,12 @@
         <AddToPlaylistMenu
           tracks={[track]}
           position="down"
-          triggerClass="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.04] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+          triggerClass="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.04] text-mid transition-colors hover:bg-white/[0.1] hover:text-white"
         />
       {/if}
       {#if lyrics && (lyrics.synced.length > 0 || lyrics.plain)}
         {#if lyrics.synced.length > 0}
-          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-[#989da8] @xl:flex" title={t("Sözler şarkıya uymuyorsa kaydır. Bu şarkı için hatırlanır.")}>
+          <div class="hidden items-center gap-0.5 rounded-xl bg-white/[0.04] px-1.5 py-1 text-[11px] text-mid @xl:flex" title={t("Sözler şarkıya uymuyorsa kaydır. Bu şarkı için hatırlanır.")}>
             <button
               type="button"
               onclick={() => shiftLyrics(syncOffsetMs - 500)}
@@ -263,7 +264,7 @@
             <button
               type="button"
               onclick={() => shiftLyrics(0)}
-              class="px-1 tabular-nums text-[10.5px] text-[#c5c9d2]"
+              class="px-1 tabular-nums text-[10.5px] text-dim"
               title={t("Sıfırla")}
             >
               {syncOffsetMs === 0 ? "0s" : `${syncOffsetMs > 0 ? "+" : ""}${(syncOffsetMs / 1000).toFixed(1)}s`}
@@ -280,7 +281,7 @@
         <button
           type="button"
           onclick={() => void copyLyricsText()}
-          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 text-xs text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
+          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.04] px-2.5 text-xs text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
           title={t("Şarkı sözlerini panoya kopyala")}
         >
           <Icon name="link" size={13} />
@@ -293,8 +294,8 @@
           aria-pressed={appState.songWavesEnabled}
           onclick={() => appState.toggleSongWaves()}
           class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.songWavesEnabled
-            ? 'bg-white/[0.12] text-[#eceef2]'
-            : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
+            ? 'bg-white/[0.12] text-ink'
+            : 'bg-white/[0.04] text-mid hover:bg-white/[0.08] hover:text-ink'}"
           title={t("Dalga animasyonunu aç/kapat")}
           aria-label={t("Dalga animasyonunu aç/kapat")}
         >
@@ -306,8 +307,8 @@
         type="button"
         onclick={() => appState.toggleLyricsVisualizer()}
         class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs transition-colors {appState.lyricsVisualizerEnabled && !appState.calm
-          ? 'bg-white/[0.12] text-[#eceef2]'
-          : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
+          ? 'bg-white/[0.12] text-ink'
+          : 'bg-white/[0.04] text-mid hover:bg-white/[0.08] hover:text-ink'}"
         title={t("Albüm rengi temasını aç/kapat")}
       >
         <Icon name="disc" size={14} />
@@ -320,7 +321,7 @@
           appState.rightPaneMode = "info";
           tabsStore.openNowPlayingSplit();
         }}
-        class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.1] hover:text-white"
+        class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 text-xs text-dim transition-colors hover:bg-white/[0.1] hover:text-white"
         title={t("Sağ panelde albüm ve parça bilgisini aç")}
       >
         <Icon name="info" size={14} />
@@ -330,7 +331,7 @@
       <button
         type="button"
         onclick={() => tabsStore.toggleLyricsMain()}
-        class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.05] text-[#989da8] transition-colors hover:bg-white/[0.1] hover:text-white"
+        class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.05] text-mid transition-colors hover:bg-white/[0.1] hover:text-white"
         title={t("Sözler görünümünden çık")}
         aria-label={t("Kapat")}
       >
@@ -349,56 +350,56 @@
   >
     {#if ecoPaused}
       <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#38d9e8]/12 text-[#38d9e8]">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/12 text-accent">
           <Icon name="leaf" size={24} />
         </div>
-        <div class="text-base font-medium text-[#eceef2]">{t("Sade Eco Modunda Sözler Duraklatıldı")}</div>
-        <p class="max-w-sm text-xs leading-relaxed text-[#8e939f]">
+        <div class="text-base font-medium text-ink">{t("Sade Eco Modunda Sözler Duraklatıldı")}</div>
+        <p class="max-w-sm text-xs leading-relaxed text-mid">
           {t("RAM ve ağ kullanımını minimumda tutmak için şarkı sözleri otomatik yüklenmiyor.")}
         </p>
         <button
           type="button"
           onclick={() => (ecoOverride = true)}
-          class="mt-1 rounded-xl bg-[#38d9e8]/15 px-4 py-2 text-xs font-medium text-[#38d9e8] transition-colors hover:bg-[#38d9e8]/25"
+          class="mt-1 rounded-xl bg-accent/15 px-4 py-2 text-xs font-medium text-accent transition-colors hover:bg-accent/25"
         >
           {t("Yine de Yükle")}
         </button>
       </div>
     {:else if !track}
       <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-[#8e939f]">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-mid">
           <Icon name="lyrics" size={24} />
         </div>
-        <div class="text-base font-medium text-[#eceef2]">{t("Şu an çalan parça yok")}</div>
-        <p class="max-w-sm text-xs leading-relaxed text-[#8e939f]">
+        <div class="text-base font-medium text-ink">{t("Şu an çalan parça yok")}</div>
+        <p class="max-w-sm text-xs leading-relaxed text-mid">
           {t("Bir parça çalmaya başladığında senkronize şarkı sözleri ve şarkıyla uyumlu ses akışı burada büyük ekranda görünür.")}
         </p>
       </div>
     {:else if loading}
-      <div class="my-auto flex flex-col items-center justify-center gap-2 text-sm text-[#a2a7b2]">
+      <div class="my-auto flex flex-col items-center justify-center gap-2 text-sm text-mid">
         <span>{t("Şarkı sözleri yükleniyor...")}</span>
       </div>
     {:else if errorText}
-      <div class="my-auto mx-auto max-w-md rounded-2xl bg-white/[0.04] p-5 text-center text-xs text-[#a2a7b2]">
+      <div class="my-auto mx-auto max-w-md rounded-2xl bg-white/[0.04] p-5 text-center text-xs text-mid">
         {t("Sözler alınamadı: {0}", errorText)}
       </div>
     {:else if waves}
       <!-- The name is in the header. The waves have the room. -->
-      <p class="mt-auto text-center text-sm text-[#a2a7b2]">
+      <p class="mt-auto text-center text-sm text-mid">
         {lyrics?.instrumental ? t("Enstrümantal parça") : t("Bu parçanın sözleri bulunamadı.")}
       </p>
     {:else if !lyrics || !lyrics.found}
       <div class="my-auto flex flex-col items-center justify-center gap-2 text-center">
-        <div class="text-lg font-medium text-[#eceef2]">{track.name}</div>
-        <p class="text-xs text-[#989da8]">{t("Bu parça için LRCLIB üzerinde şarkı sözü bulunamadı.")}</p>
+        <div class="text-lg font-medium text-ink">{track.name}</div>
+        <p class="text-xs text-mid">{t("Bu parça için LRCLIB üzerinde şarkı sözü bulunamadı.")}</p>
       </div>
     {:else if lyrics.instrumental}
       <div class="my-auto flex flex-col items-center justify-center gap-3 text-center">
-        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-[#eceef2]">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-ink">
           <Icon name="music" size={24} />
         </div>
-        <div class="text-xl font-semibold text-[#eceef2]">{track.name}</div>
-        <p class="text-sm text-[#a2a7b2]">{t("Enstrümantal parça — ritmin tadını çıkar")}</p>
+        <div class="text-xl font-semibold text-ink">{track.name}</div>
+        <p class="text-sm text-mid">{t("Enstrümantal parça — ritmin tadını çıkar")}</p>
       </div>
     {:else if lyrics.synced.length > 0}
       <div class="@container mx-auto w-full max-w-4xl py-[28vh]">
@@ -427,7 +428,7 @@
         {/each}
       </div>
     {:else if lyrics.plain}
-      <div class="mx-auto w-full max-w-2xl whitespace-pre-line py-8 text-xl font-medium leading-relaxed text-[#d8dce3]">
+      <div class="mx-auto w-full max-w-2xl whitespace-pre-line py-8 text-xl font-medium leading-relaxed text-soft">
         {lyrics.plain}
       </div>
     {/if}

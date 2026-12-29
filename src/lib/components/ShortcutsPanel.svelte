@@ -101,7 +101,7 @@
 
 <div class="flex items-center gap-2 py-3.5">
   <div class="relative min-w-0 flex-1">
-    <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#787d89]">
+    <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">
       <Icon name="search" size={14} />
     </span>
     <input
@@ -109,7 +109,7 @@
       bind:value={query}
       placeholder={t("Kısayol ya da tuş ara")}
       aria-label={t("Kısayol ara")}
-      class="w-full rounded-xl bg-white/[0.05] py-2 pr-3 pl-9 text-[13px] text-[#eceef2] placeholder-[#656a75] ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
+      class="w-full rounded-xl bg-white/[0.05] py-2 pr-3 pl-9 text-[13px] text-ink placeholder-faint ring-1 ring-white/[0.07] outline-none focus:ring-white/20"
     />
   </div>
   <button type="button" class={BUTTON} disabled={!anyChanged} onclick={resetAll}>{t("Tümünü sıfırla")}</button>
@@ -117,7 +117,7 @@
 
 {#each groups as group (group.title)}
   <section class="py-4">
-    <h2 class="mb-1.5 px-3 text-[13px] font-semibold text-[#eceef2]">{group.title}</h2>
+    <h2 class="mb-1.5 px-3 text-[13px] font-semibold text-ink">{group.title}</h2>
     {#each group.items as item (item.id)}
       <ShortcutRow
         label={item.label}
@@ -170,5 +170,5 @@
 {/if}
 
 {#if groups.length === 0 && everywhere.length === 0}
-  <p class="py-8 text-center text-[13px] text-[#787d89]">{t("“{0}” ile eşleşen kısayol yok.", query.trim())}</p>
+  <p class="py-8 text-center text-[13px] text-muted">{t("“{0}” ile eşleşen kısayol yok.", query.trim())}</p>
 {/if}

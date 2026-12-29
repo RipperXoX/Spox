@@ -1,20 +1,50 @@
 @import "tailwindcss";
 
+/* Every colour of the app has a name here. The four surfaces come from THEMES in app.svelte.ts,
+   the accent from the settings. In a class: bg-panel, text-muted, ring-accent/30. */
+@theme inline {
+  --color-page: var(--theme-0);
+  --color-panel: var(--theme-1);
+  --color-card: var(--theme-2);
+  --color-raised: var(--theme-3);
+  --color-track: var(--track);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-dim: var(--dim);
+  --color-mid: var(--mid);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-inverse: var(--inverse);
+  --color-ok: var(--ok);
+  --color-accent: var(--spox-accent);
+  --color-accent-soft: var(--spox-accent-soft);
+}
+
 :root {
-  --bg-app: #111214;
-  --bg-chrome: #151619;
-  --bg-surface: #1a1c20;
-  --bg-elevated: #22242a;
-  --border-hairline: rgba(255, 255, 255, 0.06);
-  --border-soft: rgba(255, 255, 255, 0.1);
-  --text-primary: #eceef2;
-  --text-secondary: #989da8;
-  --text-muted: #656a75;
-  --accent: #2ec26b;
+  /* Surfaces, from the window to what lies on top. */
+  --theme-0: #111214;
+  --theme-1: #151619;
+  --theme-2: #191b1f;
+  --theme-3: #1e2026;
+  --track: #22262e;
+  /* Text, from the clearest to the quietest. */
+  --ink: #eceef2;
+  --soft: #d6d9e1;
+  --dim: #bbc0ca;
+  --mid: #9196a2;
+  --muted: #7b808c;
+  --faint: #6d727e;
+  /* Text on ink or on the accent. */
+  --inverse: #111214;
+  --ok: #2ec26b;
   --spox-accent: #38d9e8;
   --spox-accent-rgb: 56, 217, 232;
   --spox-accent-soft: #5eead4;
   --spox-on-accent: #ffffff;
+}
+
+html.dark.themed {
+  --track: var(--theme-3);
 }
 
 .eco-mode *,
@@ -40,8 +70,8 @@
 
 body {
   font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-  background-color: var(--bg-app);
-  color: var(--text-primary);
+  background-color: var(--theme-0);
+  color: var(--ink);
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
@@ -411,64 +441,6 @@ html.light input[type="range"].spox-slider {
   );
 }
 
-/* Dynamic custom accent overrides so switches, pills, and highlights match chosen accent color */
-.bg-\[\#38d9e8\] {
-  background-color: var(--spox-accent, #38d9e8) !important;
-}
-.bg-\[\#38d9e8\]\/18 {
-  background-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.18) !important;
-}
-.bg-\[\#38d9e8\]\/15 {
-  background-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.15) !important;
-}
-.text-\[\#38d9e8\] {
-  color: var(--spox-accent, #38d9e8) !important;
-}
-.text-\[\#5eead4\] {
-  color: var(--spox-accent-soft, #5eead4) !important;
-}
-.ring-\[\#38d9e8\] {
-  --tw-ring-color: var(--spox-accent, #38d9e8) !important;
-}
-.ring-\[\#38d9e8\]\/45 {
-  --tw-ring-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.45) !important;
-}
-.ring-\[\#38d9e8\]\/30 {
-  --tw-ring-color: rgba(var(--spox-accent-rgb, 56, 217, 232), 0.3) !important;
-}
-
-/* The dark themes. Their colours come from THEMES in app.svelte.ts. */
-html.dark.themed body,
-html.dark.themed .bg-\[\#111214\],
-html.dark.themed .bg-\[\#111317\],
-html.dark.themed .bg-\[\#0d0e11\] {
-  background-color: var(--theme-0) !important;
-}
-html.dark.themed .bg-\[\#131418\],
-html.dark.themed .bg-\[\#151619\],
-html.dark.themed .bg-\[\#15161a\],
-html.dark.themed .bg-\[\#16171b\],
-html.dark.themed .bg-\[\#16181d\],
-html.dark.themed .bg-\[\#181a1e\],
-html.dark.themed .bg-\[\#181a1f\] {
-  background-color: var(--theme-1) !important;
-}
-html.dark.themed .bg-\[\#191b1f\] {
-  background-color: var(--theme-2) !important;
-}
-html.dark.themed .bg-\[\#1a1c21\],
-html.dark.themed .bg-\[\#1a1c22\],
-html.dark.themed .bg-\[\#1d1f24\],
-html.dark.themed .bg-\[\#1d1f25\],
-html.dark.themed .bg-\[\#1e2026\],
-html.dark.themed .bg-\[\#1f2127\],
-html.dark.themed .bg-\[\#202228\],
-html.dark.themed .bg-\[\#22242a\],
-html.dark.themed .bg-\[\#22262b\],
-html.dark.themed .bg-\[\#22262e\] {
-  background-color: var(--theme-3) !important;
-}
-
 /* Hides the steps between the shades of a blurred picture. The tile comes from softLight.ts. */
 .spox-grain {
   background-image: var(--spox-grain);
@@ -484,21 +456,21 @@ html.glass {
 html.dark.glass body[class] {
   background-color: var(--theme-0) !important;
 }
-html.dark.glass .bg-\[\#111214\] {
+html.dark.glass .bg-page {
   background-color: rgba(0, 0, 0, 0.2) !important;
 }
 /* The light of the page goes on behind the bars and the full screen player. */
 html.dark.glass .spox-clear,
-html.dark.glass .bg-\[\#0d0e11\],
+html.dark.glass .spox-f11-root,
 html.dark.glass footer[class] {
   background-color: transparent !important;
   border-color: transparent !important;
 }
 html.glass .spox-page,
-html.glass aside.bg-\[\#16171b\] {
+html.glass aside.bg-panel {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-html.dark.glass :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="shadow-[0_"][class*=" bg-[#"]:not(button) {
+html.dark.glass :is(.rounded-xl, .rounded-2xl, .rounded-3xl)[class*="shadow-[0_"]:is(.bg-page, .bg-panel, .bg-card, .bg-raised, .bg-track):not(button) {
   background-color: rgba(30, 37, 51, 0.74) !important;
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
   backdrop-filter: blur(22px) saturate(1.4);
@@ -533,76 +505,31 @@ input[type="range"].spox-slider::-webkit-slider-thumb:active {
 /* Soft daylight Light Theme — calm warm slate surfaces, zero glare */
 html.light {
   color-scheme: light;
-  --bg-app: #eaecf0;
-  --bg-chrome: #f2f3f6;
-  --bg-surface: #fafbfc;
-  --bg-elevated: #ffffff;
-  --border-hairline: rgba(15, 23, 42, 0.07);
-  --border-soft: rgba(15, 23, 42, 0.12);
-  --text-primary: #181a20;
-  --text-secondary: #585e6a;
-  --text-muted: #7f8592;
-  --accent: #1ea856;
+  --track: var(--theme-1);
+  --ink: #181a20;
+  --soft: #181a20;
+  --dim: #535966;
+  --mid: #535966;
+  --muted: #777d8a;
+  --faint: #777d8a;
+  --inverse: #fafbfc;
 }
 
-html.light body,
-html.light .bg-\[\#0d0e11\],
-html.light .bg-\[\#111214\] {
-  background-color: var(--theme-0, #eaecf0) !important;
-  color: #181a20 !important;
-}
-
-html.light .bg-\[\#151619\],
-html.light .bg-\[\#15161a\],
-html.light .bg-\[\#16171b\] {
-  background-color: var(--theme-1, #f3f4f7) !important;
-}
-
-html.light .bg-\[\#191b1f\] {
-  background-color: var(--theme-2, #fafbfc) !important;
-}
-
-html.light .bg-\[\#1a1c21\],
-html.light .bg-\[\#1a1c22\],
-html.light .bg-\[\#1d1f24\],
-html.light .bg-\[\#1d1f25\],
-html.light .bg-\[\#1e2026\],
-html.light .bg-\[\#1f2127\],
-html.light .bg-\[\#202228\],
-html.light .bg-\[\#22242a\],
-html.light .bg-\[\#25272e\] {
-  background-color: var(--theme-3, #ffffff) !important;
+html.light .bg-raised {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
-html.light .bg-\[\#131418\],
-html.light .bg-\[\#16181d\],
-html.light .bg-\[\#181a1e\],
-html.light .bg-\[\#181a1f\],
-html.light .bg-\[\#22262e\],
-html.light .bg-\[\#22262b\] {
-  background-color: var(--theme-1, #eff1f5) !important;
-}
-
-html.light .bg-\[\#eceef2\] {
-  background-color: #181a20 !important;
-  color: #fafbfc !important;
-}
-
-html.light .text-\[\#eceef2\],
-html.light .text-\[\#d8dce3\],
-html.light .text-\[\#d5d8e0\],
-html.light .text-\[\#d0d4dc\],
 html.light .text-white {
-  color: #181a20 !important;
+  color: var(--ink) !important;
 }
 
-html.light .text-\[\#111214\] {
-  color: #fafbfc !important;
+/* The accent itself is too bright to read on a light page. */
+html.light .text-accent {
+  color: #0891b2 !important;
 }
 
-html.light .text-\[\#5eead4\] {
-  color: var(--spox-accent, #0e7490) !important;
+html.light .text-accent-soft {
+  color: var(--spox-accent) !important;
 }
 
 html.light .text-white\/32 {
@@ -612,48 +539,11 @@ html.light .text-white\/32 {
 html.light .spox-f11-line,
 html.light .text-white\/75,
 html.light .text-white\/80 {
-  color: #181a20 !important;
+  color: var(--ink) !important;
 }
 
 html.light .text-white\/56 {
   color: rgba(24, 26, 32, 0.58) !important;
-}
-
-html.light .text-\[\#38d9e8\] {
-  color: #0891b2 !important;
-}
-
-html.light .text-\[\#b7bcc6\],
-html.light .text-\[\#c5c9d2\],
-html.light .text-\[\#c7cbd4\],
-html.light .text-\[\#b6bac4\],
-html.light .text-\[\#b5bac6\],
-html.light .text-\[\#a5aab5\],
-html.light .text-\[\#a2a7b2\],
-html.light .text-\[\#9fa4b0\],
-html.light .text-\[\#989da8\],
-html.light .text-\[\#8f949f\],
-html.light .text-\[\#9a9fa8\],
-html.light .text-\[\#8e939f\],
-html.light .text-\[\#878c98\],
-html.light .text-\[\#838894\] {
-  color: #535966 !important;
-}
-
-html.light .text-\[\#8b909c\],
-html.light .text-\[\#8a8f9b\],
-html.light .text-\[\#8a8f9c\],
-html.light .text-\[\#7e838f\],
-html.light .text-\[\#7a7f8b\],
-html.light .text-\[\#7d828e\],
-html.light .text-\[\#757a86\],
-html.light .text-\[\#6f7480\],
-html.light .text-\[\#7c818d\],
-html.light .text-\[\#787d89\],
-html.light .text-\[\#727783\],
-html.light .text-\[\#6d727e\],
-html.light .text-\[\#656a75\] {
-  color: #777d8a !important;
 }
 
 html.light .bg-white\/\[0\.03\],
@@ -693,14 +583,9 @@ html.light .text-amber-300 {
   color: #92400e !important;
 }
 
-html.light .hover\:text-\[\#c5c9d2\]:hover,
-html.light .hover\:text-\[\#c7cbd4\]:hover,
-html.light .hover\:text-\[\#d0d4dc\]:hover,
-html.light .hover\:text-\[\#d5d8e0\]:hover,
-html.light .hover\:text-\[\#eceef2\]:hover,
 html.light .hover\:text-white:hover,
 html.light .group:hover .group-hover\:text-white {
-  color: #181a20 !important;
+  color: var(--ink) !important;
 }
 
 html.light .border-white\/\[0\.06\],
@@ -717,7 +602,7 @@ html.light .ring-white\/\[0\.1\] {
 }
 
 html.light input[type="range"].spox-slider::-webkit-slider-thumb {
-  background: #181a20;
+  background: var(--ink);
 }
 
 html.light *::-webkit-scrollbar-thumb {

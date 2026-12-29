@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { itemMenu } from "../itemMenu.svelte";
   import { errorMessage } from "../errorMessage";
   import type { ArtistDetail } from "../ipc/commands";
 
@@ -134,7 +135,7 @@
 </script>
 
 {#if loading && !artist}
-  <div class="flex flex-1 items-center justify-center text-xs text-[#757a86]">
+  <div class="flex flex-1 items-center justify-center text-xs text-muted">
     {t("Sanatçı yükleniyor...")}
   </div>
 {:else if errorText && !artist}
@@ -151,14 +152,14 @@
           class="h-28 w-28 shrink-0 rounded-full bg-white/[0.04] object-cover ring-1 ring-white/[0.08]"
         />
       {:else}
-        <div class="flex h-28 w-28 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-[#6d727e]">
+        <div class="flex h-28 w-28 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-faint">
           <Icon name="music" size={32} />
         </div>
       {/if}
 
       <div class="min-w-0 flex-1">
-        <div class="text-[11px] font-medium text-[#7d828e]">{t("Sanatçı")}</div>
-        <h1 class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-[#eceef2]">
+        <div class="text-[11px] font-medium text-muted">{t("Sanatçı")}</div>
+        <h1 class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-ink">
           {artist.name}
         </h1>
 
@@ -166,7 +167,7 @@
           <button
             type="button"
             onclick={() => void playArtist(false)}
-            class="inline-flex items-center gap-2 rounded-xl bg-[#eceef2] px-4 py-2 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+            class="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2 text-xs font-medium text-inverse transition-colors hover:bg-white"
           >
             <Icon name="play" size={13} />
             <span>{t("Oynat")}</span>
@@ -174,7 +175,7 @@
           <button
             type="button"
             onclick={() => void playArtist(true)}
-            class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+            class="inline-flex items-center gap-2 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-soft transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="shuffle" size={13} />
             <span>{t("Karıştır")}</span>
@@ -182,7 +183,7 @@
           <button
             type="button"
             onclick={() => artist && void spotifyStore.startRadioForSeed(artist.uri, artist.name)}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3.5 py-2 text-xs text-soft transition-colors hover:bg-white/[0.1]"
             title={t("Bu sanatçıya benzer parçalardan oluşan radyo başlat")}
           >
             <Icon name="podcast" size={13} />
@@ -193,8 +194,8 @@
             disabled={followBusy}
             onclick={() => void toggleFollow()}
             class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 {following
-              ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
-              : 'bg-white/[0.06] text-[#d5d8e0] hover:bg-white/[0.1]'}"
+              ? 'bg-accent/18 text-accent-soft ring-1 ring-accent/45'
+              : 'bg-white/[0.06] text-soft hover:bg-white/[0.1]'}"
           >
             <span>{following ? t("Takip Ediliyor") : t("Takip Et")}</span>
           </button>
@@ -206,7 +207,7 @@
                 `https://open.spotify.com/artist/${artist.id}`,
                 t("Sanatçı")
               )}
-            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-[#d5d8e0] transition-colors hover:bg-white/[0.1]"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs text-soft transition-colors hover:bg-white/[0.1]"
           >
             <Icon name="link" size={13} />
             <span>{t("Paylaş")}</span>
@@ -217,7 +218,7 @@
 
     {#if artist.topTracks.length > 0}
       <div>
-        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">{t("Popüler Parçalar")}</h2>
+        <h2 class="mb-2.5 text-xs font-medium text-muted">{t("Popüler Parçalar")}</h2>
         <div class="flex flex-col" style="height: {Math.min(artist.topTracks.length * 52 + 44, 420)}px;">
           <TrackList tracks={artist.topTracks} contextUri={artist.uri} />
         </div>
@@ -226,7 +227,7 @@
 
     {#if liked.length > 0}
       <div>
-        <h2 class="mb-2.5 text-xs font-medium text-[#7d828e]">{t("Beğendiğin Parçalar ({0})", liked.length)}</h2>
+        <h2 class="mb-2.5 text-xs font-medium text-muted">{t("Beğendiğin Parçalar ({0})", liked.length)}</h2>
         <div class="flex flex-col" style="height: {Math.min(liked.length * 52 + 44, 420)}px;">
           <TrackList tracks={liked} playAsShown />
         </div>
@@ -235,18 +236,19 @@
 
     {#if playlists.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Çalma Listeleri")}</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Çalma Listeleri")}</h2>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each playlists as playlist (playlist.id)}
             <button
               type="button"
               onclick={() => tabsStore.openPlaylistTab(playlist)}
+              oncontextmenu={(e) => itemMenu.show(e, { ...playlist, kind: "playlist" })}
               class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
             >
               <PlaylistCover imageUrl={playlist.imageUrl} alt={playlist.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-[#eceef2]">{playlist.name}</div>
-                <div class="truncate text-[11px] text-[#7d828e]">{playlist.ownerName}</div>
+                <div class="truncate text-xs font-medium text-ink">{playlist.name}</div>
+                <div class="truncate text-[11px] text-muted">{playlist.ownerName}</div>
               </div>
             </button>
           {/each}
@@ -256,18 +258,19 @@
 
     {#if artist.albums.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Albümler")}</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Albümler")}</h2>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.albums as album (album.id)}
             <button
               type="button"
               onclick={() => tabsStore.openAlbumTab(album)}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: album.uri, name: album.name })}
               class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
             >
               <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-[#eceef2]">{album.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{album.releaseDate.slice(0, 4) || t("Albüm")}</div>
+                <div class="truncate text-xs font-medium text-ink">{album.name}</div>
+                <div class="text-[11px] text-muted">{album.releaseDate.slice(0, 4) || t("Albüm")}</div>
               </div>
             </button>
           {/each}
@@ -277,18 +280,19 @@
 
     {#if artist.singles.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Tekliler & EP'ler")}</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Tekliler & EP'ler")}</h2>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.singles as single (single.id)}
             <button
               type="button"
               onclick={() => tabsStore.openAlbumTab(single)}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: single.uri, name: single.name })}
               class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
             >
               <PlaylistCover imageUrl={single.imageUrl} alt={single.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-[#eceef2]">{single.name}</div>
-                <div class="text-[11px] text-[#7d828e]">{single.releaseDate.slice(0, 4) || t("Tekli")}</div>
+                <div class="truncate text-xs font-medium text-ink">{single.name}</div>
+                <div class="text-[11px] text-muted">{single.releaseDate.slice(0, 4) || t("Tekli")}</div>
               </div>
             </button>
           {/each}
@@ -298,12 +302,13 @@
 
     {#if artist.relatedArtists.length > 0}
       <div>
-        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-[#eceef2]">{t("Benzer Sanatçılar")}</h2>
+        <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Benzer Sanatçılar")}</h2>
         <div class="-mx-2 grid gap-1 sm:grid-cols-3 lg:grid-cols-4">
           {#each artist.relatedArtists as rel (rel.id)}
             <button
               type="button"
               onclick={() => tabsStore.openArtistTab(rel)}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: rel.uri, name: rel.name })}
               class="flex items-center gap-2.5 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]"
             >
               {#if rel.imageUrl}
@@ -315,11 +320,11 @@
                   class="h-9 w-9 shrink-0 rounded-full object-cover"
                 />
               {:else}
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[#6d727e]">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-faint">
                   <Icon name="music" size={13} />
                 </div>
               {/if}
-              <span class="truncate text-xs font-medium text-[#eceef2]">{rel.name}</span>
+              <span class="truncate text-xs font-medium text-ink">{rel.name}</span>
             </button>
           {/each}
         </div>

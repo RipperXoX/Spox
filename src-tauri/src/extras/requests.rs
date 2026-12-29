@@ -135,7 +135,7 @@ pub async fn find_song(app: &AppHandle, wanted: &str) -> Result<Option<TrackItem
         return Ok(state.audio.tracks_of(&[uri]).await?.into_iter().next());
     }
     let words: String = wanted.chars().take(LONGEST_REQUEST).collect();
-    Ok(crate::commands::search_spotify(state, words, Some(5)).await?.tracks.into_iter().next())
+    Ok(crate::commands::discover::search_spotify(state, words, Some(5)).await?.tracks.into_iter().next())
 }
 
 #[tauri::command]

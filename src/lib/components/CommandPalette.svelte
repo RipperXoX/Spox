@@ -2,6 +2,7 @@
   import { t } from "../i18n";
   import { tick } from "svelte";
   import { appState } from "../stores/app.svelte";
+  import { jamStore } from "../stores/jam.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { toggleMiniPlayer } from "../ipc/commands";
   import { keysOf, type ShortcutId } from "../shortcuts";
@@ -35,6 +36,27 @@
       id: "link",
       label: t("Spotify Bağlantısı Aç / Ekle"),
       hint: t("Gezinme"),
+      run: () => (appState.linkModal = { link: "" }),
+    },
+    {
+      id: "blend",
+      label: t("Blend Oluştur"),
+      hint: t("Arkadaşlarla"),
+      run: () => (appState.blendModal = true),
+    },
+    {
+      id: "jam-start",
+      label: t("Jam Başlat"),
+      hint: t("Arkadaşlarla"),
+      run: () => {
+        if (jamStore.current) jamStore.show();
+        else void jamStore.start();
+      },
+    },
+    {
+      id: "jam",
+      label: t("Bağlantıyla Jam'e katıl"),
+      hint: t("Arkadaşlarla"),
       run: () => (appState.linkModal = { link: "" }),
     },
     {
@@ -149,16 +171,16 @@
     onkeydown={(e) => e.key === "Escape" && close()}
   >
     <div
-      class="w-full max-w-md overflow-hidden rounded-2xl bg-[#1d1f24] shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+      class="w-full max-w-md overflow-hidden rounded-2xl bg-raised shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
     >
       <div class="flex items-center gap-2.5 border-b border-white/[0.06] px-4 py-3">
-        <Icon name="search" size={15} class="text-[#787d89]" />
+        <Icon name="search" size={15} class="text-muted" />
         <input
           bind:this={inputEl}
           type="text"
           bind:value={query}
           placeholder={t("Komut veya sayfa ara...")}
-          class="w-full bg-transparent text-[13px] text-[#eceef2] placeholder-[#686d78] outline-none"
+          class="w-full bg-transparent text-[13px] text-ink placeholder-faint outline-none"
         />
       </div>
 
@@ -171,19 +193,19 @@
               onclick={() => execute(action.run)}
               class="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] transition-colors {selectedIndex ===
               idx
-                ? 'bg-white/[0.08] text-[#eceef2]'
-                : 'text-[#b6bac4]'}"
+                ? 'bg-white/[0.08] text-ink'
+                : 'text-dim'}"
             >
               <span>{action.label}</span>
               {#if action.keys && keysOf(action.keys)[0]}
                 <KeyCaps combo={keysOf(action.keys)[0]} />
               {:else}
-                <span class="text-[11px] text-[#6d727e]">{action.hint}</span>
+                <span class="text-[11px] text-faint">{action.hint}</span>
               {/if}
             </button>
           </li>
         {:else}
-          <li class="px-3 py-6 text-center text-xs text-[#6d727e]">{t("Eşleşen komut bulunamadı.")}</li>
+          <li class="px-3 py-6 text-center text-xs text-faint">{t("Eşleşen komut bulunamadı.")}</li>
         {/each}
       </ul>
     </div>

@@ -1,24 +1,20 @@
-## Spox v__VERSION__ — Tek Tıkla OBS, Çalan Listeler ve Müzikle Akan Dalgalar
+## Spox v__VERSION__ — Jam, Blend ve Arkadaşlarla Birlikte Dinleme
 
 ### Yenilikler
-- **Yayın Ayarları:** OBS için ayrı ve daha sade bir sayfa: daha çok ayar, adım adım kurulum anlatımı.
-- **Kartı OBS'e Tek Tıkla Ekle:** OBS açıkken Spox kartı sahnene kendisi ekler, boyutunu da ayarlar. OBS'te WebSocket sunucusunun açık olması gerekir, sayfada nasıl açılacağı yazıyor.
-- **Sözü Olmayan Şarkılarda Dalgalar:** Sözler sayfasında ve tam ekranda kapak renginde dalgalar akar. Sakin şarkıda yavaş, hareketli şarkıda daha canlıdır. İstersen kapatabilirsin.
-- **Çalan Liste Belli:** Çalan çalma listesi kenar çubuğunda, ana sayfada ve kitaplıkta işaretli. Çalan şarkının yanında oynat simgesi yerine hareket eden çubuklar var.
-- **Bir Şarkıyı Birkaç Kez Çal:** Şarkıya sağ tıkla, kaç kez çalacağını seç. Sonra sıradaki şarkıyla devam eder.
-- **Liste Sayfası:** Çalma listesinin üstünde kendi kapaklarından ve renginden bir arka plan var.
-- **Pencere Adında Şarkı:** Görev çubuğundaki önizlemede çalan şarkının adı yazar.
-- **Söz Kaydırma Hatırlanır:** Sözler şarkıya uymuyorsa yaptığın kaydırma o şarkı için saklanır, tam ekranda da geçerlidir.
+- **Jam:** Arkadaşlarınla aynı müziği aynı anda dinleyin, sıraya birlikte şarkı ekleyin. QR kod ya da bağlantıyla davet et, herkes kendi cihazında duysun. Jam başlatmak için Spotify Premium gerekir.
+- **Jam Sekmesi:** Sırada neyin olduğu, hangi şarkıyı kimin eklediği ve kimin ne yaptığı tek yerde. Jam senin ise birini çıkarabilir ya da katılanlara yalnızca şarkı ekleme izni verebilirsin.
+- **Discord'dan Jam'e Katılma:** Ayarlardan açarsan Jam'in ve çalan şarkı Discord profilinde görünür. Arkadaşların oradan katılmak ister, sen onaylarsın. Kapalı gelir.
+- **Blend:** Bir arkadaşınla zevkinizi birleştiren, her gün yenilenen ortak liste. Spox'tan oluştur, davet et ya da gelen davete katıl.
+- **Eşlik Et:** Arkadaşlar panelinden birini seç, o hangi şarkıya geçerse sende de o çalsın. Ona bildirim gitmez.
+- **Sağ Tık Menüsü:** Aramada, ana sayfada, kitaplıkta ve diğer sayfalarda şarkı, sanatçı, albüm, liste ve kişilere sağ tıkla: oynat, sıraya ekle, radyosunu başlat, sayfasına git, bağlantısını kopyala.
 
 ### İyileştirmeler
-- **Şarkı Seçme:** Yan yana seçilen şarkılar tek blok olur, alttaki çubukta şarkı sayısı ve toplam süre yazar.
-- **Taşıma Uyarısı:** Sana ait olmayan bir listede şarkı taşımaya çalışınca Spox nedenini söyler. Liste sıralıyken ya da liste içinde arama yaparken de ne yapman gerektiğini yazar.
-- **Dar Pencere:** Şarkı listesi dar kalınca kapaklar ezilmez, şarkı adları kaybolmaz.
+- **Anında Başlat ve Durdur:** Duraklatınca ses yarım saniye daha çalmaz, devam edince kaldığı yerden sürer. Şarkı geçince ve sarınca da eski ses duyulmaz.
+- **Discord'da Şarkı:** Üye listesinde "Spox" yerine çalan şarkının adı görünür.
 
 ### Düzeltmeler
-- **Takip Bildirimi:** Yeni takip eden biri bazen hiç bildirilmiyordu. Bu düzeltildi, takipçilere artık daha sık bakılıyor.
-- **OBS Kartı:** %150 boyutu çalışmıyordu, sözlerin gölgesi bozuk görünüyordu ve hazır görünümler seçtiğin düzeni değiştiriyordu.
-- **Söz Kaydırma:** Yaptığın kaydırma sonraki şarkıya da taşınıyordu.
+- **Bağlantı:** Spox açıldıktan kısa süre sonra kopabilen bağlantı, çoğu zaman ilk şarkıyı kesmeden yenilenir.
+- **İndirme:** Spotify'ın ülkende sunmadığı bir şarkıda artık gerçek sebep yazar. Liste indirirken bunların sayısı da söylenir.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

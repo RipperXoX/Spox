@@ -333,8 +333,8 @@
 {#snippet field(label: string, control: Snippet, hint?: string)}
   <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
     <div class="min-w-0">
-      <div class="text-[12px] text-[#b7bcc6]">{label}</div>
-      {#if hint}<div class="text-[11px] leading-snug text-[#787d89]">{hint}</div>{/if}
+      <div class="text-[12px] text-dim">{label}</div>
+      {#if hint}<div class="text-[11px] leading-snug text-muted">{hint}</div>{/if}
     </div>
     {@render control()}
   </div>
@@ -362,7 +362,7 @@
         aria-valuetext={text(options[key])}
         class="spox-slider w-52"
       />
-      <span class="w-12 text-right text-[12px] font-medium text-[#eceef2] tabular-nums">{text(options[key])}</span>
+      <span class="w-12 text-right text-[12px] font-medium text-ink tabular-nums">{text(options[key])}</span>
     </div>
   {/snippet}
   {@render field(label, control, hint)}
@@ -389,13 +389,13 @@
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl px-3.5 py-2.5 text-[12px] leading-snug {box &&
           (box.outdated || box.fit < 99)
             ? 'bg-amber-400/10 text-amber-200'
-            : 'bg-white/[0.04] text-[#b7bcc6]'}"
+            : 'bg-white/[0.04] text-dim'}"
           role="status"
         >
           <div class="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
             <span
               class="h-2 w-2 shrink-0 rounded-full {!box
-                ? 'bg-[#656a75]'
+                ? 'bg-muted'
                 : box.outdated || box.fit < 99
                   ? 'bg-amber-300'
                   : 'bg-emerald-400'}"
@@ -420,7 +420,7 @@
             <button
               type="button"
               onclick={() => (tab = "setup")}
-              class="shrink-0 font-semibold text-[#eceef2] underline-offset-2 hover:underline"
+              class="shrink-0 font-semibold text-ink underline-offset-2 hover:underline"
             >
               {box ? t("Nasıl düzeltirim?") : t("Nasıl eklerim?")}
             </button>
@@ -457,7 +457,7 @@
           <div class="space-y-3.5">
             {@render choice("style", t("Düzen"), LAYOUTS)}
             <div>
-              <div class="mb-1.5 text-[12px] text-[#b7bcc6]">{t("Hazır görünümler")}</div>
+              <div class="mb-1.5 text-[12px] text-dim">{t("Hazır görünümler")}</div>
               <div class="flex flex-wrap gap-1.5">
                 {#each PRESETS as preset (preset.label)}
                   {@const look = { ...LOOK, ...preset.look }}
@@ -467,8 +467,8 @@
                     aria-pressed={active}
                     onclick={() => change(look)}
                     class="rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors {active
-                      ? 'bg-[#eceef2] text-[#111214]'
-                      : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
+                      ? 'bg-ink text-inverse'
+                      : 'bg-white/[0.06] text-dim hover:bg-white/[0.1] hover:text-white'}"
                   >
                     {preset.label}
                   </button>
@@ -521,7 +521,7 @@
                     aria-pressed={active}
                     onclick={() => change({ align: place.align, valign: place.valign })}
                     class="h-6 w-11 rounded-md transition-colors {active
-                      ? 'bg-[#38d9e8]'
+                      ? 'bg-accent'
                       : 'bg-white/[0.08] hover:bg-white/[0.18]'}"
                   ></button>
                 {/each}
@@ -538,7 +538,7 @@
         {:else if tab === "content"}
           <div class="space-y-3.5">
             <div>
-              <div class="mb-1.5 text-[12px] text-[#b7bcc6]">{t("Kartta neler görünsün?")}</div>
+              <div class="mb-1.5 text-[12px] text-dim">{t("Kartta neler görünsün?")}</div>
               <div class="flex flex-wrap gap-1.5">
                 {#each PARTS.filter((part) => !lyrics || LYRICS_PARTS.includes(part.key)) as item (item.key)}
                   {@const on = options[item.key] === "1"}
@@ -547,8 +547,8 @@
                     aria-pressed={on}
                     onclick={() => set(item.key, on ? "0" : "1")}
                     class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors {on
-                      ? 'bg-white/[0.1] text-[#eceef2]'
-                      : 'bg-white/[0.04] text-[#7d828e] hover:text-[#eceef2]'}"
+                      ? 'bg-white/[0.1] text-ink'
+                      : 'bg-white/[0.04] text-muted hover:text-ink'}"
                   >
                     <Icon name={on ? "check" : "plus"} size={11} />
                     {item.label}
@@ -556,7 +556,7 @@
                 {/each}
               </div>
               {#if lyrics}
-                <div class="mt-1.5 text-[11px] leading-snug text-[#787d89]">
+                <div class="mt-1.5 text-[11px] leading-snug text-muted">
                   {t("Sözü olmayan şarkılarda sözlerin yerinde şarkının adı ve sanatçısı görünür.")}
                 </div>
               {/if}
@@ -584,7 +584,7 @@
           <button
             type="button"
             onclick={reset}
-            class="text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-[#eceef2]"
+            class="text-[11.5px] font-medium text-mid transition-colors hover:text-ink"
           >
             {beforeReset ? t("Geri al") : t("Kartı ilk hâline döndür")}
           </button>

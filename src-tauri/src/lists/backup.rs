@@ -188,7 +188,7 @@ impl AppState {
         if uris.is_empty() {
             return Err("Yedekte geri yüklenebilecek şarkı yok.".to_string());
         }
-        let playlist = crate::commands::new_playlist(self, name, "", None).await?;
+        let playlist = crate::commands::playlists::new_playlist(self, name, "", None).await?;
         let skipped = songs.len() - uris.len();
         let mut restored = RestoredPlaylist { playlist, added: uris.len(), skipped, problem: None };
         if let Err((added, problem)) = super::fill(&self.audio, &restored.playlist.id, &uris).await {

@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { itemMenu } from "../itemMenu.svelte";
   import { errorMessage } from "../errorMessage";
   import { t } from "../i18n";
+  import { fileSize } from "../format";
   import { onMount } from "svelte";
   import {
     cachedCoverUrl,
@@ -12,6 +14,7 @@
     type DownloadsState,
   } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
+  import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
@@ -23,7 +26,7 @@
   let busyLimit = $state(false);
   let busyClear = $state(false);
   let confirmingClear = $state(false);
-  const progress = $derived(spotifyStore.downloadProgress);
+  const progress = $derived(downloadsStore.downloadProgress);
 
   const LIMIT_PRESETS = [
     { mb: 1024, label: "1 GB" },
@@ -36,12 +39,12 @@
 
   // Songs that finish while the page is open count right away.
   const isMissing = (i: DownloadsState["items"][number]) =>
-    i.missing && !spotifyStore.downloadedIds[i.track.id];
+    i.missing && !downloadsStore.downloadedIds[i.track.id];
   const readyItems = $derived(stateData.items.filter((i) => !isMissing(i)));
   const missingTracks = $derived(stateData.items.filter(isMissing).map((i) => i.track));
 
   async function handleDownloadMissing() {
-    await spotifyStore.downloadTrackList(missingTracks);
+    await downloadsStore.downloadTrackList(missingTracks);
     await refresh();
   }
 
@@ -49,11 +52,11 @@
     loading = true;
     try {
       stateData = await getDownloadsState();
-      spotifyStore.downloadedIds = Object.fromEntries(
+      downloadsStore.downloadedIds = Object.fromEntries(
         stateData.items.filter((i) => !i.missing).map((i) => [i.track.id, true])
       );
       if (stateData.items.length > 0) {
-        void spotifyStore.syncDownloadedPlaylistsFromCache();
+        void downloadsStore.syncDownloadedPlaylistsFromCache();
       }
     } catch {
       // ignore
@@ -82,9 +85,9 @@
       items: stateData.items.filter((i) => i.track.id !== trackId),
     };
     await removeDownloadedTrack(trackId);
-    const next = { ...spotifyStore.downloadedIds };
+    const next = { ...downloadsStore.downloadedIds };
     delete next[trackId];
-    spotifyStore.downloadedIds = next;
+    downloadsStore.downloadedIds = next;
     spotifyStore.showToast(t("İndirilenlerden kaldırıldı"));
   }
 
@@ -94,7 +97,7 @@
     try {
       await clearAllDownloads();
       stateData = { ...stateData, items: [], totalBytes: 0 };
-      spotifyStore.downloadedIds = {};
+      downloadsStore.downloadedIds = {};
       spotifyStore.showToast(t("Tüm indirilen ses önbelleği temizlendi"));
     } finally {
       busyClear = false;
@@ -102,18 +105,12 @@
     }
   }
 
-  function formatMb(bytes: number): string {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
   const usedPct = $derived.by(() => {
     const cap = Math.max(1, stateData.limitMb * 1024 * 1024);
     return Math.min(100, Math.round((stateData.totalBytes / cap) * 100));
   });
 
-  const downloadedPlaylistCards = $derived(spotifyStore.downloadedPlaylistCards);
+  const downloadedPlaylistCards = $derived(downloadsStore.downloadedPlaylistCards);
 
   onMount(() => {
     void refresh();
@@ -132,11 +129,11 @@
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
     <div>
-      <div class="text-[11px] font-medium uppercase tracking-wider text-[#7d828e]">
+      <div class="text-[11px] font-medium uppercase tracking-wider text-muted">
         {t("Düşük Güç & Çevrimdışı Önbellek")}
       </div>
-      <h1 class="mt-0.5 text-2xl font-semibold tracking-tight text-[#eceef2]">{t("İndirilenler")}</h1>
-      <p class="mt-1 text-xs text-[#7d828e]">
+      <h1 class="mt-0.5 text-2xl font-semibold tracking-tight text-ink">{t("İndirilenler")}</h1>
+      <p class="mt-1 text-xs text-muted">
         {t("Şifreli yerel önbellekteki parçalar ağ kullanmadan doğrudan diskten çalar ve pil tasarrufu sağlar.")}
       </p>
     </div>
@@ -146,7 +143,7 @@
         <button
           type="button"
           onclick={() => void refresh()}
-          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] hover:text-white"
         >
           <Icon name="refresh" size={13} />
           <span>{t("Yenile")}</span>
@@ -154,7 +151,7 @@
       {/if}
       {#if stateData.items.length > 0 && confirmingClear}
         <span role="status" class="text-xs text-red-200">
-          {t("{0} parça ({1}) silinsin mi?", stateData.items.length, formatMb(stateData.totalBytes))}
+          {t("{0} parça ({1}) silinsin mi?", stateData.items.length, fileSize(stateData.totalBytes))}
         </span>
         <button
           type="button"
@@ -169,7 +166,7 @@
           type="button"
           disabled={busyClear}
           onclick={() => (confirmingClear = false)}
-          class="min-w-28 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-[#b7bcc6] transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
+          class="min-w-28 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] hover:text-white disabled:opacity-50"
         >
           {t("Vazgeç")}
         </button>
@@ -189,24 +186,24 @@
   <div class="mb-8">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <div class="text-xs font-medium text-[#eceef2]">
-          {t("Kullanılan Önbellek:")} <span class="text-[#5eead4]">{formatMb(stateData.totalBytes)}</span>
-          <span class="text-[#787d89]"> / {stateData.limitMb / 1024} GB</span>
+        <div class="text-xs font-medium text-ink">
+          {t("Kullanılan Önbellek:")} <span class="text-accent-soft">{fileSize(stateData.totalBytes)}</span>
+          <span class="text-muted"> / {stateData.limitMb / 1024} GB</span>
         </div>
-        <div class="mt-0.5 text-[11px] text-[#787d89]">
+        <div class="mt-0.5 text-[11px] text-muted">
           {t("{0} parça önbellekte hazır", readyItems.length)}
         </div>
       </div>
 
-      <div class="flex gap-1 rounded-xl bg-[#111214] p-1">
+      <div class="flex gap-1 rounded-xl bg-page p-1">
         {#each LIMIT_PRESETS as p (p.mb)}
           <button
             type="button"
             disabled={busyLimit}
             onclick={() => void handleLimitChange(p.mb)}
             class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 {stateData.limitMb === p.mb
-              ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/45'
-              : 'text-[#7c818d] hover:text-[#d5d8e0]'}"
+              ? 'bg-accent/18 text-accent-soft ring-1 ring-accent/45'
+              : 'text-muted hover:text-soft'}"
           >
             {p.label}
           </button>
@@ -221,13 +218,13 @@
       ></div>
     </div>
 
-    <div class="mt-3.5 flex flex-wrap items-center gap-4 border-t border-white/[0.05] pt-3 text-xs text-[#b7bcc6]">
+    <div class="mt-3.5 flex flex-wrap items-center gap-4 border-t border-white/[0.05] pt-3 text-xs text-dim">
       <label class="flex cursor-pointer items-center gap-2">
         <input
           type="checkbox"
           checked={appState.downloadIncludeLyrics}
           onchange={() => appState.toggleDownloadIncludeLyrics()}
-          class="h-3.5 w-3.5 accent-[#38d9e8]"
+          class="h-3.5 w-3.5 accent-accent"
         />
         <span>{t("Şarkı sözlerini de indir (çevrimdışı sözler)")}</span>
       </label>
@@ -236,7 +233,7 @@
           type="checkbox"
           checked={appState.downloadIncludeCovers}
           onchange={() => appState.toggleDownloadIncludeCovers()}
-          class="h-3.5 w-3.5 accent-[#38d9e8]"
+          class="h-3.5 w-3.5 accent-accent"
         />
         <span>{t("Albüm kapaklarını da önbelleğe al")}</span>
       </label>
@@ -263,21 +260,21 @@
   {/if}
 
   {#if progress}
-    <div class="mb-5 rounded-2xl bg-[#38d9e8]/10 p-3.5 ring-1 ring-[#38d9e8]/30">
-      <div class="flex items-center justify-between gap-3 text-xs text-[#eceef2]">
+    <div class="mb-5 rounded-2xl bg-accent/10 p-3.5 ring-1 ring-accent/30">
+      <div class="flex items-center justify-between gap-3 text-xs text-ink">
         <span class="min-w-0 flex-1 truncate">{t("İndiriliyor:")} <strong>{progress.trackName}</strong></span>
-        <span class="shrink-0 tabular-nums text-[#5eead4]">{progress.current} / {progress.total}</span>
+        <span class="shrink-0 tabular-nums text-accent-soft">{progress.current} / {progress.total}</span>
         <button
           type="button"
-          onclick={() => spotifyStore.stopDownloads()}
-          class="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-[#eceef2] transition-colors hover:bg-white/[0.14]"
+          onclick={() => downloadsStore.stopDownloads()}
+          class="shrink-0 rounded-lg bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:bg-white/[0.14]"
         >
           {t("Durdur")}
         </button>
       </div>
       <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
         <div
-          class="h-full rounded-full bg-[#38d9e8] transition-all duration-200"
+          class="h-full rounded-full bg-accent transition-all duration-200"
           style="width: {Math.round((progress.current / Math.max(1, progress.total)) * 100)}%;"
         ></div>
       </div>
@@ -287,10 +284,10 @@
   {#if downloadedPlaylistCards.length > 0}
     <section class="mb-6">
       <div class="mb-3">
-        <h2 class="text-[14px] font-semibold tracking-tight text-[#eceef2]">
+        <h2 class="text-[14px] font-semibold tracking-tight text-ink">
           {t("İndirilen Çalma Listeleri ({0})", downloadedPlaylistCards.length)}
         </h2>
-        <p class="text-[11px] text-[#787d89]">{t("Çevrimdışı önbelleğe alınmış listelerin")}</p>
+        <p class="text-[11px] text-muted">{t("Çevrimdışı önbelleğe alınmış listelerin")}</p>
       </div>
       <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
         {#each downloadedPlaylistCards as pl (pl.id)}
@@ -303,6 +300,7 @@
                 name: pl.name,
                 ownerName: pl.ownerName,
               })}
+            oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
             class="spox-cover-card group flex min-w-0 flex-col text-left"
           >
             <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
@@ -315,8 +313,8 @@
                 iconSize={22}
               />
             </div>
-            <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
-            <div class="mt-0.5 truncate text-[11px] text-[#5eead4]">
+            <div class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
+            <div class="mt-0.5 truncate text-[11px] text-accent-soft">
               {t("{0} parça", pl.complete ? pl.readyCount : `${pl.readyCount} / ${pl.total}`)}
             </div>
           </button>
@@ -326,14 +324,14 @@
   {/if}
 
   {#if loading && stateData.items.length === 0}
-    <div class="flex h-40 items-center justify-center text-xs text-[#7d828e]">
+    <div class="flex h-40 items-center justify-center text-xs text-muted">
       {t("İndirilenler yükleniyor...")}
     </div>
   {:else if stateData.items.length === 0}
     <div class="flex h-48 flex-col items-center justify-center text-center">
-      <Icon name="download" size={24} class="mb-2 text-[#6d727e]" />
-      <div class="text-sm font-medium text-[#d5d8e0]">{t("Henüz indirilen parça yok")}</div>
-      <p class="mt-1 max-w-sm text-xs text-[#7d828e]">
+      <Icon name="download" size={24} class="mb-2 text-faint" />
+      <div class="text-sm font-medium text-soft">{t("Henüz indirilen parça yok")}</div>
+      <p class="mt-1 max-w-sm text-xs text-muted">
         {t("Herhangi bir çalma listesinde veya albümde \"Tümünü İndir\" butonuna basarak ya da parça menüsünden \"İndir\" seçerek düşük güç önbelleğine alabilirsiniz.")}
       </p>
     </div>
@@ -346,6 +344,7 @@
           <button
             type="button"
             onclick={() => void spotifyStore.playTrack(item.track)}
+            oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: item.track })}
             class="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
             {#if appState.ecoMode && appState.ecoHideRowCovers}
@@ -359,13 +358,13 @@
                 class="h-10 w-10 shrink-0 rounded-lg object-cover bg-white/[0.05]"
               />
             {:else}
-              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                 <Icon name="music" size={14} />
               </div>
             {/if}
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                <span class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                   {item.track.name}
                 </span>
                 {#if isMissing(item)}
@@ -374,12 +373,12 @@
                   </span>
                 {/if}
                 {#if item.hasLyrics}
-                  <span class="shrink-0 rounded-full bg-[#38d9e8]/12 px-1.5 py-0.5 text-[9.5px] font-medium text-[#5eead4]">
+                  <span class="shrink-0 rounded-full bg-accent/12 px-1.5 py-0.5 text-[9.5px] font-medium text-accent-soft">
                     {t("Sözler")}
                   </span>
                 {/if}
               </div>
-              <div class="truncate text-[11.5px] text-[#7d828e]">
+              <div class="truncate text-[11.5px] text-muted">
                 {item.track.artists.join(", ")}
                 {#if item.track.albumName}
                   <span class="opacity-50"> • </span>{item.track.albumName}
@@ -388,8 +387,8 @@
             </div>
           </button>
 
-          <span class="hidden shrink-0 text-[11px] tabular-nums text-[#6d727e] sm:inline">
-            {isMissing(item) ? "" : formatMb(item.fileSizeBytes)}
+          <span class="hidden shrink-0 text-[11px] tabular-nums text-faint sm:inline">
+            {isMissing(item) ? "" : fileSize(item.fileSizeBytes)}
           </span>
 
           <div class="flex shrink-0 items-center gap-1">
@@ -401,7 +400,7 @@
                     uri: item.track.artistUris![0],
                     name: item.track.artists[0] ?? t("Sanatçı"),
                   })}
-                class="hidden rounded-lg px-2 py-1 text-[11px] text-[#8e939f] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white md:inline-block"
+                class="hidden rounded-lg px-2 py-1 text-[11px] text-mid opacity-0 transition-opacity group-hover:opacity-100 hover:bg-white/[0.07] hover:text-white md:inline-block"
               >
                 {t("Sanatçı")}
               </button>
@@ -415,8 +414,8 @@
               type="button"
               onclick={() => void spotifyStore.toggleLikeTrack(item.track)}
               class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
-                ? 'text-[#38d9e8]'
-                : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
+                ? 'text-accent'
+                : 'text-muted opacity-0 group-hover:opacity-100 hover:text-white'}"
               title={t("Beğen")}
             >
               <Icon name={liked ? "heart-filled" : "heart"} size={14} />
@@ -424,7 +423,7 @@
             <button
               type="button"
               onclick={() => void handleRemove(item.track.id)}
-              class="flex h-7 w-7 items-center justify-center rounded-lg text-[#7c818d] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-300"
+              class="flex h-7 w-7 items-center justify-center rounded-lg text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-500/15 hover:text-red-300"
               title={t("İndirilenlerden kaldır")}
               aria-label={t("Kaldır")}
             >

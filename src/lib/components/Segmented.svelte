@@ -19,8 +19,8 @@
       {disabled}
       onclick={() => onSelect(option.value)}
       class="rounded-lg px-2.5 py-1 text-[11.5px] font-medium tabular-nums transition-colors disabled:opacity-50 {active
-        ? 'bg-white/[0.1] text-[#eceef2]'
-        : 'text-[#8e939f] hover:text-[#eceef2]'}"
+        ? 'bg-white/[0.1] text-ink'
+        : 'text-mid hover:text-ink'}"
     >
       {option.label}
     </button>

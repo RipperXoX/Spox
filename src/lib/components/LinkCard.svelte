@@ -10,6 +10,7 @@
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
   import { appState } from "../stores/app.svelte";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
@@ -31,6 +32,8 @@
     user: t("Profil"),
     show: "Podcast",
     episode: t("Podcast Bölümü"),
+    blend: "Blend",
+    jam: "Jam",
   };
 
   let busy = $state(false);
@@ -86,7 +89,7 @@
     try {
       if (target.kind === "playlist" && target.playlist) {
         await setPlaylistFollowed(target.id, true);
-        spotifyStore.addPlaylistToList(target.playlist);
+        playlistEdits.show(target.playlist);
       } else if (target.kind === "track" && target.track) {
         await spotifyStore.toggleLikeTrack(target.track);
         return;
@@ -120,7 +123,7 @@
     />
   {:else}
     <div
-      class="flex h-20 w-20 shrink-0 items-center justify-center bg-white/[0.06] text-[#7d828e] {round
+      class="flex h-20 w-20 shrink-0 items-center justify-center bg-white/[0.06] text-muted {round
         ? 'rounded-full'
         : 'rounded-xl'}"
     >
@@ -129,17 +132,17 @@
   {/if}
 
   <div class="min-w-0 flex-1 basis-48">
-    <div class="text-[11px] font-medium text-[#7d828e]">{KIND_LABEL[target.kind]}</div>
-    <div class="truncate text-[15px] font-semibold text-[#eceef2]">{target.name}</div>
+    <div class="text-[11px] font-medium text-muted">{KIND_LABEL[target.kind]}</div>
+    <div class="truncate text-[15px] font-semibold text-ink">{target.name}</div>
     {#if target.subtitle}
-      <div class="truncate text-xs text-[#8e939f]">{target.subtitle}</div>
+      <div class="truncate text-xs text-mid">{target.subtitle}</div>
     {/if}
     <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
       {#if playable}
         <button
           type="button"
           onclick={play}
-          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3 text-xs font-medium text-[#111214] transition-opacity hover:opacity-90"
+          class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ink px-3 text-xs font-medium text-inverse transition-opacity hover:opacity-90"
         >
           <Icon name="play" size={12} />
           <span>{t("Oynat")}</span>
@@ -149,7 +152,7 @@
         <button
           type="button"
           onclick={open}
-          class="inline-flex h-8 items-center rounded-xl bg-white/[0.08] px-3 text-xs font-medium text-[#eceef2] transition-colors hover:bg-white/[0.1]"
+          class="inline-flex h-8 items-center rounded-xl bg-white/[0.08] px-3 text-xs font-medium text-ink transition-colors hover:bg-white/[0.1]"
         >
           {target.kind === "track" ? t("Albümü Aç") : t("Aç")}
         </button>
@@ -160,8 +163,8 @@
           disabled={busy || inLibrary}
           onclick={() => void save()}
           class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-colors {inLibrary
-            ? 'text-[#7d828e]'
-            : 'bg-[#38d9e8]/15 text-[#5eead4] hover:bg-[#38d9e8]/25'}"
+            ? 'text-muted'
+            : 'bg-accent/15 text-accent-soft hover:bg-accent/25'}"
         >
           <Icon name={inLibrary ? "check" : "plus"} size={12} />
           <span>{saveLabel}</span>

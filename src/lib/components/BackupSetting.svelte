@@ -10,6 +10,7 @@
   } from "../ipc/lists";
   import { errorMessage } from "../errorMessage";
   import { appState } from "../stores/app.svelte";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -40,7 +41,7 @@
     if (!file) return;
     busy = true;
     try {
-      spotifyStore.playlistRestored(await restorePlaylistFile(await file.text()));
+      playlistEdits.restored(await restorePlaylistFile(await file.text()));
     } catch (err) {
       spotifyStore.showToast(errorMessage(err));
     } finally {
@@ -55,13 +56,13 @@
 >
   <Toggle checked={enabled} label={t("Listelerimi yedekle")} onToggle={() => void toggle()} />
   {#snippet more()}
-    <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px] font-medium text-[#8e939f]">
+    <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px] font-medium text-mid">
       {#if lists.length > 0}
         <button
           type="button"
           aria-expanded={open}
           onclick={() => (open = !open)}
-          class="inline-flex items-center gap-1 transition-colors hover:text-[#eceef2]"
+          class="inline-flex items-center gap-1 transition-colors hover:text-ink"
         >
           {t("Yedeği olan {0} liste", lists.length)}
           <Icon name="chevron-down" size={12} class="transition-transform {open ? 'rotate-180' : ''}" />
@@ -71,7 +72,7 @@
         type="button"
         disabled={busy}
         onclick={() => fileInput?.click()}
-        class="transition-colors hover:text-[#eceef2]"
+        class="transition-colors hover:text-ink"
       >
         {busy ? t("Geri yükleniyor...") : t("Dosyadan geri yükle")}
       </button>
@@ -97,9 +98,9 @@
                 (appState.playlistCare = { id: list.playlistId, name: list.name, canEdit: false, gone })}
               class="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-white/[0.06]"
             >
-              <span class="min-w-0 flex-1 truncate text-[#d8dce3]">{list.name}</span>
+              <span class="min-w-0 flex-1 truncate text-soft">{list.name}</span>
               {#if gone}<span class="shrink-0 text-amber-300">{t("Silinmiş")}</span>{/if}
-              <span class="shrink-0 text-[#787d89]">
+              <span class="shrink-0 text-muted">
                 {t("{0} şarkı · {1}", list.count, new Date(list.takenAt * 1000).toLocaleDateString(locale))}
               </span>
             </button>

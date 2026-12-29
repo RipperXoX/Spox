@@ -72,12 +72,12 @@
   });
 
   const SMALL =
-    "flex h-7 w-7 items-center justify-center rounded-lg text-[#878c98] transition-colors hover:bg-white/[0.08] hover:text-white disabled:pointer-events-none disabled:opacity-0";
+    "flex h-7 w-7 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.08] hover:text-white disabled:pointer-events-none disabled:opacity-0";
 </script>
 
 <div class="rounded-xl px-3 py-1.5 {listening || conflict ? 'bg-white/[0.05]' : 'hover:bg-white/[0.03]'}">
   <div class="flex min-h-8 items-center gap-2">
-    <span class="min-w-0 flex-1 truncate text-[13px] text-[#d5d8e0]">{label}</span>
+    <span class="min-w-0 flex-1 truncate text-[13px] text-soft">{label}</span>
     <button type="button" class={SMALL} disabled={!changed || disabled} onclick={onReset} title={t("İlk haline döndür")} aria-label={t("{0}: ilk haline döndür", label)}>
       <Icon name="refresh" size={13} />
     </button>
@@ -100,10 +100,10 @@
       onclick={() => (listening ? (listening = false) : start())}
       aria-label={t("{0}: kısayolu değiştir", label)}
       class="flex h-8 min-w-36 items-center justify-center rounded-lg px-2 text-[12px] ring-1 transition-colors disabled:opacity-50 {listening
-        ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-[#38d9e8]/55'
+        ? 'bg-accent/18 text-accent-soft ring-accent/55'
         : taken
           ? 'bg-amber-500/10 text-amber-300 ring-amber-500/20 hover:bg-white/[0.08]'
-          : 'bg-white/[0.03] text-[#787d89] ring-white/[0.07] hover:bg-white/[0.08]'}"
+          : 'bg-white/[0.03] text-muted ring-white/[0.07] hover:bg-white/[0.08]'}"
     >
       {#if listening}
         {t("Tuşlara bas…")}
@@ -115,11 +115,11 @@
     </button>
   </div>
   {#if listening}
-    <p class="pb-1 text-right text-[11.5px] {problem ? 'text-amber-300' : 'text-[#787d89]'}">
+    <p class="pb-1 text-right text-[11.5px] {problem ? 'text-amber-300' : 'text-muted'}">
       {problem ?? t("Vazgeçmek için Esc")}
     </p>
   {:else if conflict}
-    <div class="flex flex-wrap items-center justify-end gap-2 pt-1 pb-1 text-[12px] text-[#b7bcc6]">
+    <div class="flex flex-wrap items-center justify-end gap-2 pt-1 pb-1 text-[12px] text-dim">
       <span class="flex flex-wrap items-center gap-1.5">
         <KeyCaps combo={conflict.combo} /> {t("şu an “{0}” için kullanılıyor.", conflict.label)}
       </span>
@@ -129,14 +129,14 @@
           if (conflict) onSave(conflict.combo);
           conflict = null;
         }}
-        class="rounded-lg bg-[#38d9e8]/18 px-2.5 py-1 font-medium text-[#5eead4]"
+        class="rounded-lg bg-accent/18 px-2.5 py-1 font-medium text-accent-soft"
       >
         {t("Buraya al")}
       </button>
       <button
         type="button"
         onclick={() => (conflict = null)}
-        class="rounded-lg bg-white/[0.08] px-2.5 py-1 text-[#d8dce3] hover:bg-white/[0.1]"
+        class="rounded-lg bg-white/[0.08] px-2.5 py-1 text-soft hover:bg-white/[0.1]"
       >
         {t("Vazgeç")}
       </button>

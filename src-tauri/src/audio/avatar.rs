@@ -14,7 +14,7 @@ fn profile_image_path(username: &str, upload_token: Option<&str>) -> String {
 
 impl LocalAudioEngine {
     pub async fn spclient_set_profile_image(&self, jpeg_bytes: &[u8]) -> Result<(), String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let upload_token = self.upload_image("user-profile", jpeg_bytes).await?;
         session
             .spclient()
@@ -30,7 +30,7 @@ impl LocalAudioEngine {
     }
 
     pub async fn spclient_remove_profile_image(&self) -> Result<(), String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         session
             .spclient()
             .request(

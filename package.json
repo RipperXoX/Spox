@@ -1,7 +1,7 @@
 {
   "name": "spox",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Ultra-lightweight, low-power Spotify desktop client built with Tauri v2, Rust (librespot), and Svelte 5.",
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json && node scripts/check-texts.mjs",
-    "tauri": "tauri"
+    "tauri": "node scripts/librespot.mjs && tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0"

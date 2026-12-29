@@ -85,8 +85,8 @@
             onclick={() => applyPreset(preset)}
             class="rounded-lg px-2.5 py-1 text-[11.5px] transition-colors {config.preset ===
             preset.id
-              ? 'bg-white/[0.1] text-[#eceef2]'
-              : 'bg-white/[0.04] text-[#8e939f] hover:bg-white/[0.08] hover:text-[#eceef2]'}"
+              ? 'bg-white/[0.1] text-ink'
+              : 'bg-white/[0.04] text-mid hover:bg-white/[0.08] hover:text-ink'}"
           >
             {preset.label}
           </button>
@@ -97,7 +97,7 @@
         {#each BAND_LABELS as label, idx (label)}
           {@const val = config.bands[idx] ?? 0}
           <div class="flex flex-col items-center gap-1.5">
-            <span class="text-[10px] tabular-nums text-[#8e939f]">
+            <span class="text-[10px] tabular-nums text-mid">
               {val > 0 ? `+${val.toFixed(0)}` : val.toFixed(0)}
             </span>
             <div class="flex h-24 items-center justify-center">
@@ -113,7 +113,7 @@
                 aria-label={`${label} Hz`}
               />
             </div>
-            <span class="text-[10px] text-[#787d89]">{label}</span>
+            <span class="text-[10px] text-muted">{label}</span>
           </div>
         {/each}
       </div>

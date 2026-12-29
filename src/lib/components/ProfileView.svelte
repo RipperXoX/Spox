@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { itemMenu } from "../itemMenu.svelte";
   import type {
     ArtistSummary,
     PlaylistSummary,
@@ -18,6 +19,7 @@
 
 <script lang="ts">
   import { locale, t } from "../i18n";
+  import { songTime } from "../format";
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
   import {
@@ -36,6 +38,7 @@
   import { errorMessage } from "../errorMessage";
   import { portal } from "../portal";
   import { appState } from "../stores/app.svelte";
+  import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import CoverWall from "./CoverWall.svelte";
@@ -207,7 +210,7 @@
         spotifyStore.playlists = spotifyStore.playlists.filter((p) => p.id !== pl.id);
         spotifyStore.showToast(t("\"{0}\" kitaplıktan kaldırıldı", pl.name));
       } else {
-        spotifyStore.addPlaylistToList(pl);
+        playlistEdits.show(pl);
         spotifyStore.showToast(t("\"{0}\" kitaplığına eklendi", pl.name));
       }
     } catch (err) {
@@ -280,7 +283,7 @@
 
   const PREVIEW_COUNT = 6;
   const PHOTO_MENU_ITEM =
-    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[#d8dce3] transition-colors hover:bg-white/[0.07]";
+    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]";
   const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-6";
 
   // Deterministic subtle ambient hue per account name (pure CSS, zero network/GPU cost).
@@ -466,12 +469,6 @@
     }
   }
 
-  function formatDuration(ms: number): string {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const min = Math.floor(total / 60);
-    const sec = total % 60;
-    return `${min}:${sec.toString().padStart(2, "0")}`;
-  }
 </script>
 
 {#snippet scrollArrows(el: HTMLDivElement | null)}
@@ -479,7 +476,7 @@
     <button
       type="button"
       onclick={() => scrollRow(el, -1)}
-      class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
+      class="flex h-7 w-7 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
       aria-label={t("Sola kaydır")}
     >
       <Icon name="chevron-left" size={14} />
@@ -487,7 +484,7 @@
     <button
       type="button"
       onclick={() => scrollRow(el, 1)}
-      class="flex h-7 w-7 items-center justify-center rounded-full text-[#8e939f] transition-colors hover:bg-white/[0.08] hover:text-white"
+      class="flex h-7 w-7 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
       aria-label={t("Sağa kaydır")}
     >
       <Icon name="chevron-right" size={14} />
@@ -497,16 +494,16 @@
 
 {#snippet sectionTitle(title: string, hint: string, section: ProfileTab | null)}
   <div class="min-w-0">
-    <h2 class="text-[17px] font-bold tracking-tight text-[#eceef2]">{title}</h2>
+    <h2 class="text-[17px] font-bold tracking-tight text-ink">{title}</h2>
     {#if hint}
-      <p class="text-[11px] text-[#787d89]">{hint}</p>
+      <p class="text-[11px] text-muted">{hint}</p>
     {/if}
   </div>
   {#if section}
     <button
       type="button"
       onclick={() => openSection(section)}
-      class="shrink-0 text-[11.5px] font-medium text-[#8e939f] transition-colors hover:text-white"
+      class="shrink-0 text-[11.5px] font-medium text-mid transition-colors hover:text-white"
     >
       {t("Tümünü Gör")}
     </button>
@@ -518,6 +515,7 @@
   <button
     type="button"
     onclick={() => openPerson(person)}
+    oncontextmenu={(e) => itemMenu.show(e, { kind: person.isArtist ? "artist" : "user", uri: person.uri, name: person.name })}
     class="spox-cv-card spox-cover-card group flex w-full min-w-0 flex-col items-center text-center"
   >
     <div class="aspect-square w-full max-w-36 overflow-hidden rounded-full">
@@ -531,15 +529,15 @@
         />
       {:else}
         <div
-          class="flex h-full w-full items-center justify-center text-4xl font-semibold text-[#eceef2]"
+          class="flex h-full w-full items-center justify-center text-4xl font-semibold text-ink"
           style={`background: linear-gradient(135deg, hsla(${hue}, 55%, 45%, 0.45), hsla(${(hue + 32) % 360}, 50%, 35%, 0.25));`}
         >
           {person.name.slice(0, 1).toUpperCase()}
         </div>
       {/if}
     </div>
-    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-[#eceef2]">{person.name}</div>
-    <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{person.isArtist ? t("Sanatçı") : t("Kullanıcı")}</div>
+    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">{person.name}</div>
+    <div class="mt-0.5 text-[10.5px] text-muted">{person.isArtist ? t("Sanatçı") : t("Kullanıcı")}</div>
   </button>
 {/snippet}
 
@@ -548,6 +546,7 @@
     role="button"
     tabindex="0"
     onclick={() => tabsStore.openPlaylistTab(pl)}
+    oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
     onkeydown={(e) => {
       if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
@@ -571,16 +570,16 @@
           e.stopPropagation();
           void spotifyStore.playContext(pl.uri, false);
         }}
-        class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-[#38d9e8] text-[#0d1014] opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
+        class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
         title={t("Listeyi çal")}
         aria-label={t("{0} listesini çal", pl.name)}
       >
         <Icon name="play" size={15} />
       </button>
     </div>
-    <div class="truncate text-[12.5px] font-medium text-[#eceef2]">{pl.name}</div>
+    <div class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
     <div class="mt-0.5 flex h-6 items-center justify-between gap-1.5">
-      <span class="truncate text-[11px] text-[#7d828e]">
+      <span class="truncate text-[11px] text-muted">
         {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.description || pl.ownerName}
       </span>
       {#if isOtherUser}
@@ -593,8 +592,8 @@
             void toggleSavePlaylist(pl);
           }}
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition-colors disabled:opacity-50 {saved
-            ? 'bg-[#38d9e8]/18 text-[#5eead4] hover:bg-red-500/15 hover:text-red-300'
-            : 'bg-white/[0.06] text-[#b7bcc6] hover:bg-white/[0.1] hover:text-white'}"
+            ? 'bg-accent/18 text-accent-soft hover:bg-red-500/15 hover:text-red-300'
+            : 'bg-white/[0.06] text-dim hover:bg-white/[0.1] hover:text-white'}"
           title={saved ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
           aria-label={saved ? t("Kitaplıktan kaldır") : t("Kitaplığa ekle")}
         >
@@ -607,21 +606,21 @@
 
 {#snippet filterField(placeholder: string)}
   <div
-    class="flex w-56 items-center gap-2 rounded-xl bg-[#131418] px-3 py-1.5 ring-1 ring-white/[0.07] focus-within:ring-white/[0.18]"
+    class="flex w-56 items-center gap-2 rounded-xl bg-panel px-3 py-1.5 ring-1 ring-white/[0.07] focus-within:ring-white/[0.18]"
   >
-    <Icon name="search" size={13} class="text-[#727783]" />
+    <Icon name="search" size={13} class="text-muted" />
     <input
       type="text"
       bind:value={listFilter}
       {placeholder}
       aria-label={placeholder}
-      class="w-full bg-transparent text-xs text-[#eceef2] placeholder-[#656a75] outline-none"
+      class="w-full bg-transparent text-xs text-ink placeholder-faint outline-none"
     />
     {#if listFilter}
       <button
         type="button"
         onclick={() => (listFilter = "")}
-        class="text-[#727783] hover:text-white"
+        class="text-muted hover:text-white"
         aria-label={t("Filtreyi temizle")}
       >
         <Icon name="close" size={11} />
@@ -632,12 +631,12 @@
 
 {#snippet emptyNote(text: string, offerSearch: boolean)}
   <div class="flex flex-col items-center px-5 py-10 text-center">
-    <p class="text-xs text-[#787d89]">{text}</p>
+    <p class="text-xs text-muted">{text}</p>
     {#if offerSearch}
       <button
         type="button"
         onclick={findPeople}
-        class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#38d9e8]/15 px-3 py-1.5 text-xs font-medium text-[#5eead4] transition-colors hover:bg-[#38d9e8]/25"
+        class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-medium text-accent-soft transition-colors hover:bg-accent/25"
       >
         <Icon name="search" size={12} />
         <span>{t("Kişi Bul")}</span>
@@ -663,7 +662,7 @@
     />
   {:else}
     <div
-      class="flex h-36 w-36 shrink-0 items-center justify-center rounded-full text-5xl font-semibold text-[#eceef2] shadow-2xl"
+      class="flex h-36 w-36 shrink-0 items-center justify-center rounded-full text-5xl font-semibold text-ink shadow-2xl"
       style={`background: linear-gradient(135deg, hsla(${heroHue}, 60%, 48%, 0.55), hsla(${(heroHue + 40) % 360}, 55%, 36%, 0.3));`}
     >
       {displayName.slice(0, 1).toUpperCase()}
@@ -700,7 +699,7 @@
             aria-haspopup={avatarSrc ? "menu" : undefined}
             aria-expanded={avatarSrc ? photoMenu !== null : undefined}
             aria-label={avatarSrc ? t("Profil fotoğrafını değiştir") : t("Profil fotoğrafı ekle")}
-            class="group relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#38d9e8]"
+            class="group relative block rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {@render avatar()}
             <span
@@ -731,7 +730,7 @@
                 8,
                 Math.min(photoMenu.y, window.innerHeight - 92)
               )}px;"
-              class="fixed z-50 w-52 rounded-2xl bg-[#1e2026] p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+              class="fixed z-50 w-52 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
             >
               <button
                 type="button"
@@ -756,15 +755,15 @@
       {/if}
 
       <div class="min-w-0 flex-1 basis-64">
-        <div class="flex items-center gap-2 text-[11px] font-medium text-[#8e939f]">
+        <div class="flex items-center gap-2 text-[11px] font-medium text-mid">
           <span>{isOtherUser ? t("Kullanıcı Profili") : t("Profilin")}</span>
           {#if !isOtherUser && user?.product}
-            <span class="rounded-full bg-[#38d9e8]/15 px-2 py-0.5 text-[10.5px] capitalize text-[#5eead4]">
+            <span class="rounded-full bg-accent/15 px-2 py-0.5 text-[10.5px] capitalize text-accent-soft">
               {user.product}
             </span>
           {/if}
         </div>
-        <h1 class="spox-profile-name mt-1 truncate font-extrabold text-[#eceef2]" title={displayName}>
+        <h1 class="spox-profile-name mt-1 truncate font-extrabold text-ink" title={displayName}>
           {displayName}
         </h1>
 
@@ -775,8 +774,8 @@
               disabled={userFollowBusy}
               onclick={() => void toggleFollowUser()}
               class="inline-flex h-8 items-center gap-1.5 rounded-xl px-3.5 text-xs font-medium transition-colors disabled:opacity-50 {isTargetUserFollowed
-                ? 'bg-white/[0.08] text-[#eceef2] hover:bg-red-500/15 hover:text-red-300'
-                : 'bg-[#eceef2] text-[#111214] hover:bg-white'}"
+                ? 'bg-white/[0.08] text-ink hover:bg-red-500/15 hover:text-red-300'
+                : 'bg-ink text-inverse hover:bg-white'}"
             >
               <Icon name={isTargetUserFollowed ? "check" : "plus"} size={13} />
               <span>{isTargetUserFollowed ? t("Takip Ediliyor") : t("Takip Et")}</span>
@@ -785,7 +784,7 @@
             <button
               type="button"
               onclick={findPeople}
-              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#eceef2] px-3.5 text-xs font-medium text-[#111214] transition-colors hover:bg-white"
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ink px-3.5 text-xs font-medium text-inverse transition-colors hover:bg-white"
             >
               <Icon name="search" size={13} />
               <span>{t("Kişi Bul")}</span>
@@ -801,7 +800,7 @@
                   .writeText(`https://open.spotify.com/user/${pid}`)
                   .then(() => spotifyStore.showToast(t("Profil bağlantısı kopyalandı")));
               }}
-              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 text-xs text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+              class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 text-xs text-soft transition-colors hover:bg-white/[0.1]"
             >
               <Icon name="link" size={13} />
               <span>{t("Bağlantıyı Kopyala")}</span>
@@ -811,7 +810,7 @@
             type="button"
             disabled={loading}
             onclick={() => void loadProfile(true)}
-            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.06] text-[#d8dce3] transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+            class="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.06] text-soft transition-colors hover:bg-white/[0.1] disabled:opacity-50"
             title={t("Yenile")}
             aria-label={t("Profili yenile")}
           >
@@ -832,12 +831,12 @@
     <div class="mt-5">
       {#if profileError}
         <div class="px-5 py-10 text-center">
-          <p class="text-[13px] font-medium text-[#eceef2]">{t("Profil açılamadı")}</p>
-          <p class="mx-auto mt-1 max-w-md text-xs text-[#7d828e]">{profileError}</p>
+          <p class="text-[13px] font-medium text-ink">{t("Profil açılamadı")}</p>
+          <p class="mx-auto mt-1 max-w-md text-xs text-muted">{profileError}</p>
           <button
             type="button"
             onclick={() => void loadProfile(true)}
-            class="mt-3 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-[#eceef2] transition-colors hover:bg-white/[0.1]"
+            class="mt-3 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-ink transition-colors hover:bg-white/[0.1]"
           >
             {t("Tekrar Dene")}
           </button>
@@ -860,12 +859,12 @@
           aria-selected={active}
           onclick={() => openSection(section.id)}
           class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[12.5px] font-medium transition-colors {active
-            ? 'border-[#38d9e8] text-[#eceef2]'
-            : 'border-transparent text-[#8e939f] hover:text-white'}"
+            ? 'border-accent text-ink'
+            : 'border-transparent text-mid hover:text-white'}"
         >
           <span>{section.label}</span>
           {#if section.count !== null}
-            <span class="text-[11px] tabular-nums text-[#7d828e]">{section.count.toLocaleString(locale)}</span>
+            <span class="text-[11px] tabular-nums text-muted">{section.count.toLocaleString(locale)}</span>
           {/if}
         </button>
       {/each}
@@ -899,6 +898,7 @@
               type="button"
               onclick={() =>
                 tabsStore.openArtistTab({ id: artist.id, uri: artist.uri, name: artist.name })}
+              oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name })}
               class="spox-cv-card spox-cover-card group flex w-36 shrink-0 flex-col items-center text-center"
             >
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-full bg-white/[0.05]">
@@ -911,13 +911,13 @@
                     class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
                   />
                 {:else}
-                  <div class="flex h-full w-full items-center justify-center text-[#6d727e]">
+                  <div class="flex h-full w-full items-center justify-center text-faint">
                     <Icon name="music" size={24} />
                   </div>
                 {/if}
               </div>
-              <div class="w-full truncate text-[12.5px] font-medium text-[#eceef2]">{artist.name}</div>
-              <div class="mt-0.5 text-[10.5px] text-[#7d828e]">{t("Sanatçı")}</div>
+              <div class="w-full truncate text-[12.5px] font-medium text-ink">{artist.name}</div>
+              <div class="mt-0.5 text-[10.5px] text-muted">{t("Sanatçı")}</div>
             </button>
           {/each}
           </div>
@@ -937,9 +937,10 @@
               <button
                 type="button"
                 onclick={() => void spotifyStore.playTrack(track)}
+                oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
                 class="flex min-w-0 flex-1 items-center gap-3 text-left"
               >
-                <span class="w-5 text-right text-xs tabular-nums text-[#6d727e]">{idx + 1}</span>
+                <span class="w-5 text-right text-xs tabular-nums text-faint">{idx + 1}</span>
                 {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                   {#if track.albumImageUrl}
                     <img
@@ -950,19 +951,19 @@
                       class="h-9 w-9 shrink-0 rounded-lg object-cover"
                     />
                   {:else}
-                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-[#6d727e]">
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                       <Icon name="music" size={14} />
                     </div>
                   {/if}
                 {/if}
                 <div class="min-w-0 flex-1">
-                  <div class="truncate text-[13px] font-medium {active ? 'text-[#38d9e8]' : 'text-[#eceef2]'}">
+                  <div class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                     {track.name}
                   </div>
-                  <div class="truncate text-[11.5px] text-[#7d828e]">{track.artists.join(", ")}</div>
+                  <div class="truncate text-[11.5px] text-muted">{track.artists.join(", ")}</div>
                 </div>
               </button>
-              <span class="hidden max-w-44 truncate text-xs text-[#787d89] md:inline">
+              <span class="hidden max-w-44 truncate text-xs text-muted md:inline">
                 {track.albumName}
               </span>
               <div class="flex shrink-0 items-center gap-1">
@@ -975,16 +976,16 @@
                   type="button"
                   onclick={() => void spotifyStore.toggleLikeTrack(track)}
                   class="flex h-7 w-7 items-center justify-center rounded-lg transition-colors {liked
-                    ? 'text-[#38d9e8]'
-                    : 'text-[#7c818d] opacity-0 group-hover:opacity-100 hover:text-white'}"
+                    ? 'text-accent'
+                    : 'text-muted opacity-0 group-hover:opacity-100 hover:text-white'}"
                   title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
                   aria-label={t("Beğen")}
                 >
                   <Icon name={liked ? "heart-filled" : "heart"} size={14} />
                 </button>
               </div>
-              <span class="w-10 text-right text-xs tabular-nums text-[#6d727e]">
-                {formatDuration(track.durationMs)}
+              <span class="w-10 text-right text-xs tabular-nums text-faint">
+                {songTime(track.durationMs)}
               </span>
             </div>
           {/each}
@@ -1027,7 +1028,7 @@
       {/if}
     {:else if activeSection === "playlists"}
       <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11.5px] text-[#787d89]">
+        <span class="text-[11.5px] text-muted">
           {playlistsArePublic ? t("Profilde görünen herkese açık listeler") : t("Kitaplığındaki listeler")}
         </span>
         {@render filterField(t("Listelerde ara..."))}
@@ -1060,8 +1061,8 @@
               onclick={() => (followingFilter = option.id)}
               class="rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors {followingFilter ===
               option.id
-                ? 'bg-[#eceef2] text-[#111214]'
-                : 'bg-white/[0.06] text-[#c5c9d2] hover:bg-white/[0.1] hover:text-white'}"
+                ? 'bg-ink text-inverse'
+                : 'bg-white/[0.06] text-dim hover:bg-white/[0.1] hover:text-white'}"
             >
               {option.label} ({option.count})
             </button>
@@ -1085,7 +1086,7 @@
       {/if}
     {:else}
       <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11.5px] text-[#787d89]">
+        <span class="text-[11.5px] text-muted">
           {isOtherUser ? t("Bu profili takip edenler") : t("Seni takip edenler")}
         </span>
         {@render filterField(t("Takipçilerde ara..."))}

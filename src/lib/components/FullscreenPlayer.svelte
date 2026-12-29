@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { songTime } from "../format";
   import { untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { cachedCoverUrl, getLyrics, isTauriRuntime, type LyricsResult } from "../ipc/commands";
@@ -213,12 +214,6 @@
     void getCurrentWindow().toggleMaximize();
   }
 
-  function formatTime(ms: number): string {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const min = Math.floor(total / 60);
-    const sec = total % 60;
-    return `${min}:${sec.toString().padStart(2, "0")}`;
-  }
 </script>
 
 {#if open}
@@ -229,7 +224,7 @@
     onpointermove={wakeChrome}
     onpointerleave={hideChrome}
     onmouseleave={hideChrome}
-    class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between gap-4 overflow-hidden bg-[#0d0e11] p-5 text-[#eceef2] outline-none sm:p-8 lg:p-10"
+    class="spox-f11-root fixed inset-0 z-[70] flex flex-col justify-between gap-4 overflow-hidden bg-page p-5 text-ink outline-none sm:p-8 lg:p-10"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -255,11 +250,11 @@
     >
       <div
         data-tauri-drag-region
-        class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-[#989da8] uppercase {IS_MAC
+        class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-mid uppercase {IS_MAC
           ? 'pl-16'
           : ''}"
       >
-        <span class="h-2 w-2 rounded-full bg-[#38d9e8]"></span>
+        <span class="h-2 w-2 rounded-full bg-accent"></span>
         <span data-tauri-drag-region>{t("Spox • Şimdi Çalıyor")}</span>
       </div>
       <div class="flex items-center gap-2">
@@ -268,7 +263,7 @@
           onclick={() => (showCover = !showCover)}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {showCover
             ? 'bg-white/[0.1] text-white'
-            : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+            : 'bg-white/[0.05] text-mid hover:bg-white/[0.1] hover:text-white'}"
           title={withKeys(t("Albüm kapağını göster/gizle"), "fsCover")}
         >
           <Icon name="disc" size={13} />
@@ -279,7 +274,7 @@
           onclick={toggleLyrics}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {lyricsEnabled
             ? 'bg-white/[0.1] text-white'
-            : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+            : 'bg-white/[0.05] text-mid hover:bg-white/[0.1] hover:text-white'}"
           title={withKeys(t("Şarkı sözlerini göster/gizle"), "fsLyrics")}
         >
           <Icon name="lyrics" size={13} />
@@ -293,7 +288,7 @@
             onclick={() => (choosingBackground = !choosingBackground)}
             class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-40 {choosingBackground
               ? 'bg-white/[0.1] text-white'
-              : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+              : 'bg-white/[0.05] text-mid hover:bg-white/[0.1] hover:text-white'}"
             title={withKeys(t("Arka planı seç"), "fsBackground")}
           >
             <Icon name="image" size={13} />
@@ -307,7 +302,7 @@
               onclick={() => (choosingBackground = false)}
             ></button>
             <div
-              class="spox-pop-enter absolute top-[calc(100%+10px)] right-0 grid w-80 cursor-default grid-cols-2 gap-2.5 rounded-2xl bg-[#1a1c22] p-3 normal-case shadow-[0_22px_56px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.1]"
+              class="spox-pop-enter absolute top-[calc(100%+10px)] right-0 grid w-80 cursor-default grid-cols-2 gap-2.5 rounded-2xl bg-raised p-3 normal-case shadow-[0_22px_56px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.1]"
             >
               {#each FULLSCREEN_BACKGROUNDS as background (background.value)}
                 {@const active = appState.fullscreenBackground === background.value}
@@ -324,14 +319,14 @@
                     <FullscreenBackdrop kind={background.value} coverUrl={track?.albumImageUrl ?? null} moving={false} />
                     <span
                       class="absolute inset-0 rounded-xl ring-inset {active
-                        ? 'ring-2 ring-[#38d9e8]'
+                        ? 'ring-2 ring-accent'
                         : 'ring-1 ring-white/[0.1]'}"
                     ></span>
                   </span>
                   <span
                     class="mt-1.5 block text-[11.5px] font-medium {active
-                      ? 'text-[#eceef2]'
-                      : 'text-[#8e939f] group-hover:text-[#eceef2]'}"
+                      ? 'text-ink'
+                      : 'text-mid group-hover:text-ink'}"
                   >
                     {background.label}
                   </span>
@@ -344,8 +339,8 @@
           type="button"
           onclick={() => appState.toggleEcoMode()}
           class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs transition-colors {appState.ecoMode
-            ? 'bg-[#38d9e8]/18 text-[#5eead4] ring-1 ring-[#38d9e8]/30'
-            : 'bg-white/[0.05] text-[#989da8] hover:bg-white/[0.1] hover:text-white'}"
+            ? 'bg-accent/18 text-accent-soft ring-1 ring-accent/30'
+            : 'bg-white/[0.05] text-mid hover:bg-white/[0.1] hover:text-white'}"
           title={t("Eco Modunu Aç/Kapat")}
         >
           <Icon name="leaf" size={13} />
@@ -354,7 +349,7 @@
         <button
           type="button"
           onclick={onClose}
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-[#c5c9d2] transition-colors hover:bg-white/[0.12] hover:text-white"
+          class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.12] hover:text-white"
           title={t("Tam ekrandan çık ({0})", ["Esc", ...keysOf("fullscreen").slice(0, 1).map((k) => keyCaps(k).join("+"))].join(" / "))}
         >
           <Icon name="close" size={14} />
@@ -435,7 +430,7 @@
             {:else}
               <div
                 style="width: clamp(180px, min(56vh, 33vw), 640px);"
-                class="flex aspect-square max-w-full shrink-0 items-center justify-center rounded-3xl bg-[#1c1e24] text-[#6d727e]"
+                class="flex aspect-square max-w-full shrink-0 items-center justify-center rounded-3xl bg-raised text-faint"
               >
                 <Icon name="music" size={56} />
               </div>
@@ -486,8 +481,8 @@
         ? 'pointer-events-none opacity-0'
         : 'opacity-100'}"
     >
-      <div class="flex items-center gap-3 text-xs tabular-nums text-[#989da8]">
-        <span class="w-10 text-right">{formatTime(progressMs)}</span>
+      <div class="flex items-center gap-3 text-xs tabular-nums text-mid">
+        <span class="w-10 text-right">{songTime(progressMs)}</span>
         <input
           type="range"
           min="0"
@@ -506,7 +501,7 @@
           class="spox-slider flex-1"
           aria-label={t("Parça konumu")}
         />
-        <span class="w-10">{formatTime(durationMs)}</span>
+        <span class="w-10">{songTime(durationMs)}</span>
       </div>
 
       <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
@@ -528,8 +523,8 @@
             type="button"
             onclick={() => spotifyStore.toggleShuffle()}
             class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.shuffle
-              ? 'text-[#38d9e8]'
-              : 'text-[#989da8] hover:text-white'}"
+              ? 'text-accent'
+              : 'text-mid hover:text-white'}"
             title={t("Karıştır")}
             aria-label={t("Karıştır")}
           >
@@ -538,7 +533,7 @@
           <button
             type="button"
             onclick={() => spotifyStore.previous()}
-            class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
+            class="flex h-10 w-10 items-center justify-center rounded-full text-soft transition-colors hover:bg-white/[0.08] hover:text-white"
             title={t("Önceki")}
             aria-label={t("Önceki")}
           >
@@ -547,7 +542,7 @@
           <button
             type="button"
             onclick={() => spotifyStore.togglePlayPause()}
-            class="flex h-12 w-12 items-center justify-center rounded-full bg-[#eceef2] text-[#111214] transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-inverse transition-transform hover:scale-105 active:scale-95 {appState.ecoMode
               ? ''
               : 'shadow-lg'}"
             title={t("Oynat / Duraklat")}
@@ -558,7 +553,7 @@
           <button
             type="button"
             onclick={() => spotifyStore.next()}
-            class="flex h-10 w-10 items-center justify-center rounded-full text-[#d0d4dc] transition-colors hover:bg-white/[0.08] hover:text-white"
+            class="flex h-10 w-10 items-center justify-center rounded-full text-soft transition-colors hover:bg-white/[0.08] hover:text-white"
             title={t("Sonraki")}
             aria-label={t("Sonraki")}
           >
@@ -568,8 +563,8 @@
             type="button"
             onclick={() => spotifyStore.cycleRepeat()}
             class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {spotifyStore.repeatMode !== 'off'
-              ? 'text-[#38d9e8]'
-              : 'text-[#989da8] hover:text-white'}"
+              ? 'text-accent'
+              : 'text-mid hover:text-white'}"
             title={t("Tekrar")}
             aria-label={t("Tekrar")}
           >
@@ -580,8 +575,8 @@
               type="button"
               onclick={() => void spotifyStore.toggleLikeTrack(track)}
               class="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] {liked
-                ? 'text-[#2ec26b]'
-                : 'text-[#989da8] hover:text-white'}"
+                ? 'text-ok'
+                : 'text-mid hover:text-white'}"
               title={liked ? t("Beğenilenlerden çıkar") : t("Beğen")}
               aria-label={t("Beğen")}
             >
@@ -595,7 +590,7 @@
           <button
             type="button"
             onclick={() => void spotifyStore.toggleMute()}
-            class="flex h-8 w-8 items-center justify-center rounded-full text-[#989da8] transition-colors hover:bg-white/[0.08] hover:text-white"
+            class="flex h-8 w-8 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
             title={spotifyStore.muted ? t("Sesi aç") : t("Sesi kapat")}
             aria-label={t("Ses")}
           >

@@ -315,7 +315,7 @@ pub async fn link_smart_list(
     if state.songs_for(&list).await?.1.is_empty() {
         return Err("Bu kurala uyan şarkı henüz yok.".to_string());
     }
-    let playlist = crate::commands::new_playlist(&state, &name, "", None).await?;
+    let playlist = crate::commands::playlists::new_playlist(&state, &name, "", None).await?;
     let lists = state.change_smart_list(&id, |list| list.playlist_id = Some(playlist.id.clone()))?;
     state.write_smart_list(&SmartList { playlist_id: Some(playlist.id.clone()), ..list }).await?;
     Ok(Linked { lists, playlist })

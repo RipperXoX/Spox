@@ -2,9 +2,10 @@
 //! and songs behind them are looked up here.
 
 use super::{
-    encode_path_segment, fetch_episodes_batch, normalize_spotify_image_url, resolve_tracks_batch,
-    LocalAudioEngine,
+    encode_path_segment, fetch_episodes_batch, LocalAudioEngine, normalize_spotify_image_url,
+    resolve_tracks_batch,
 };
+use super::ask::access_token;
 use crate::spotify::{FriendActivityItem, TrackItem};
 use futures_util::future::join_all;
 use librespot_core::{Session, SpotifyUri};
@@ -82,7 +83,7 @@ fn context_of(song: &TrackItem, context: Option<&str>) -> (Option<String>, Optio
 
 impl LocalAudioEngine {
     pub async fn fetch_friend_activity(&self) -> Result<Vec<FriendActivityItem>, String> {
-        let session = self.session().await.ok_or("Yerel oturum aktif değil")?;
+        let session = self.open_session().await?;
         let answer: Value = self
             .listening_activity(&session, "feed", json!({ "unused": true, "resultLimit": MAX_FRIENDS }))
             .await
@@ -150,10 +151,10 @@ impl LocalAudioEngine {
         action: &str,
         body: Value,
     ) -> Result<reqwest::Response, String> {
-        let token = session.login5().auth_token().await.map_err(|e| e.to_string())?;
+        let token = access_token(session).await?;
         self.http
             .post(format!("{URL}/{action}"))
-            .bearer_auth(&token.access_token)
+            .bearer_auth(&token)
             .header("Accept", "application/json")
             .json(&body)
             .send()

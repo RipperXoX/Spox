@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { itemMenu } from "../itemMenu.svelte";
   import type { FriendActivityItem } from "../ipc/commands";
 
   let memFriends: FriendActivityItem[] = [];
@@ -19,10 +20,12 @@
     type TrackItem,
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
+  import { alongStore } from "../stores/along.svelte";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import Icon from "./Icon.svelte";
+  import JamMenu from "./JamMenu.svelte";
 
   let loading = $state(false);
   let items = $state<FriendActivityItem[]>(memFriends);
@@ -144,7 +147,8 @@
     <button
       type="button"
       onclick={() => void spotifyStore.playTrack(songOf(item))}
-      class="group/play relative block h-full w-full overflow-hidden rounded-xl bg-white/[0.06] text-[#727783] outline-none"
+      oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: songOf(item) })}
+      class="group/play relative block h-full w-full overflow-hidden rounded-xl bg-white/[0.06] text-muted outline-none"
       style={`mask-image: ${hole}; -webkit-mask-image: ${hole}`}
       title={t("Bu parçayı çal")}
       aria-label={t("{0} şarkısını çal", item.trackName)}
@@ -170,7 +174,7 @@
     <button
       type="button"
       onclick={() => openFriend(item)}
-      class="absolute overflow-hidden rounded-full bg-[#22262e] outline-none focus-visible:ring-2 focus-visible:ring-[#38d9e8]"
+      class="absolute overflow-hidden rounded-full bg-track outline-none focus-visible:ring-2 focus-visible:ring-accent"
       style={`width: ${face}px; height: ${face}px; right: ${-out}px; bottom: ${-out}px`}
       title={t("{0} profilini aç", item.userName)}
       aria-label={t("{0} profilini aç", item.userName)}
@@ -184,7 +188,7 @@
           class="h-full w-full object-cover"
         />
       {:else}
-        <span class="flex h-full w-full items-center justify-center text-[11px] font-semibold text-[#d8dce3]">
+        <span class="flex h-full w-full items-center justify-center text-[11px] font-semibold text-soft">
           {item.userName.slice(0, 1).toLocaleUpperCase(locale)}
         </span>
       {/if}
@@ -196,7 +200,7 @@
   <button
     type="button"
     onclick={() => openFriend(item)}
-    class="min-w-0 truncate text-[13px] font-semibold text-[#eceef2] hover:underline"
+    class="min-w-0 truncate text-[13px] font-semibold text-ink hover:underline"
   >
     {item.userName}
   </button>
@@ -208,7 +212,7 @@
     <button
       type="button"
       onclick={() => openContext(item.contextUri!, item.contextName!)}
-      class="min-w-0 truncate hover:text-[#eceef2] hover:underline"
+      class="min-w-0 truncate hover:text-ink hover:underline"
       title={t("{0} içinden çalıyor", item.contextName)}
     >
       {item.contextName}
@@ -222,7 +226,7 @@
   <button
     type="button"
     onclick={() => void spotifyStore.enqueueTracks([songOf(item)])}
-    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#b7bcc6] transition hover:bg-white/[0.1] hover:text-white {look}"
+    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-dim transition hover:bg-white/[0.1] hover:text-white {look}"
     title={t("Sıraya ekle")}
     aria-label={t("{0} şarkısını sıraya ekle", item.trackName)}
   >
@@ -230,32 +234,50 @@
   </button>
 {/snippet}
 
+{#snippet alongButton(item: FriendActivityItem)}
+  {@const on = alongStore.current?.userUri === item.userUri}
+  <button
+    type="button"
+    disabled={alongStore.starting !== null}
+    onclick={() => void (on ? alongStore.stop() : alongStore.start(item.userUri))}
+    class="h-7 shrink-0 rounded-lg px-2.5 text-[11.5px] font-medium transition-colors disabled:opacity-60 {on
+      ? 'bg-accent/20 text-ink hover:bg-accent/30'
+      : 'bg-white/[0.08] text-ink hover:bg-white/[0.14]'}"
+    title={on
+      ? t("Birlikte dinlemeyi bırak")
+      : t("{0} hangi şarkıya geçerse sende de o çalar. Ona bildirim gitmez.", item.userName)}
+  >
+    {alongStore.starting === item.userUri ? t("Bağlanıyor...") : on ? t("Bırak") : t("Eşlik et")}
+  </button>
+{/snippet}
+
 {#snippet heading(text: string)}
-  <h3 class="text-[13px] font-semibold text-[#eceef2]">{text}</h3>
+  <h3 class="text-[13px] font-semibold text-ink">{text}</h3>
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col">
   {#if items.length === 0}
+    <div class="flex h-7 shrink-0 justify-end"><JamMenu /></div>
     {#if loading}
-      <div class="flex flex-1 items-center justify-center text-xs text-[#727783]">
+      <div class="flex flex-1 items-center justify-center text-xs text-muted">
         {t("Arkadaş etkinliği yükleniyor...")}
       </div>
     {:else}
       <div class="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
-        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.06] text-[#8e939f]">
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-white/[0.06] text-mid">
           <Icon name="users" size={20} />
         </div>
-        <div class="text-[13px] font-semibold text-[#eceef2]">
+        <div class="text-[13px] font-semibold text-ink">
           {error ? t("Etkinlik alınamadı") : t("Şu an paylaşan yok")}
         </div>
-        <p class="text-[11.5px] leading-relaxed text-[#8e939f]">
+        <p class="text-[11.5px] leading-relaxed text-mid">
           {error ??
             t("Takip ettiğin kişiler Spotify ayarlarından dinleme etkinliğini paylaşırsa burada canlı görünür.")}
         </p>
         <button
           type="button"
           onclick={() => void refresh(true)}
-          class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-[#d8dce3] transition-colors hover:bg-white/[0.1]"
+          class="rounded-xl bg-white/[0.06] px-3 py-1.5 text-[11.5px] text-soft transition-colors hover:bg-white/[0.1]"
         >
           {t("Tekrar dene")}
         </button>
@@ -264,16 +286,19 @@
   {:else}
     <div class="mb-2 flex h-7 shrink-0 items-center justify-between">
       {@render heading(live.length > 0 ? t("Şimdi dinliyor") : t("Son dinledikleri"))}
-      <button
-        type="button"
-        onclick={() => void refresh(true)}
-        disabled={loading}
-        class="-mr-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#8e939f] transition-colors hover:bg-white/[0.06] hover:text-[#eceef2]"
-        title={t("Yenile")}
-        aria-label={t("Arkadaş etkinliğini yenile")}
-      >
-        <span class={loading ? "animate-spin" : ""}><Icon name="refresh" size={13} /></span>
-      </button>
+      <div class="-mr-1.5 flex items-center gap-1">
+        <JamMenu />
+        <button
+          type="button"
+          onclick={() => void refresh(true)}
+          disabled={loading}
+          class="flex h-7 w-7 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
+          title={t("Yenile")}
+          aria-label={t("Arkadaş etkinliğini yenile")}
+        >
+          <span class={loading ? "animate-spin" : ""}><Icon name="refresh" size={13} /></span>
+        </button>
+      </div>
     </div>
 
     <div class="no-scrollbar -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2">
@@ -292,16 +317,17 @@
                     {@render friendName(item)}
                     <span class="spox-live-bars" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
                   </div>
-                  <div class="mt-1 truncate text-[13px] text-[#eceef2]" title={item.trackName}>{item.trackName}</div>
-                  <div class="mt-0.5 truncate text-[11.5px] text-[#b7bcc6]" title={item.artistName}>{item.artistName}</div>
+                  <div class="mt-1 truncate text-[13px] text-ink" title={item.trackName}>{item.trackName}</div>
+                  <div class="mt-0.5 truncate text-[11.5px] text-dim" title={item.artistName}>{item.artistName}</div>
                 </div>
               </div>
-              <div class="mt-3 flex h-7 items-center gap-1.5 text-[11.5px] text-[#b7bcc6]">
+              <div class="mt-3 flex h-7 items-center gap-1.5 text-[11.5px] text-dim">
                 {#if item.contextName}
                   <Icon name="disc" size={13} class="shrink-0" />
                   {@render source(item)}
                 {/if}
                 <span class="flex-1"></span>
+                {@render alongButton(item)}
                 {@render queueButton(item, "-mr-1")}
               </div>
             </li>
@@ -321,11 +347,11 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline justify-between gap-2">
                 {@render friendName(item)}
-                <span class="shrink-0 text-[11px] text-[#8e939f]">{ago(item.timestampMs)}</span>
+                <span class="shrink-0 text-[11px] text-mid">{ago(item.timestampMs)}</span>
               </div>
               <div class="transition-[padding] duration-150 group-focus-within:pr-8 group-hover:pr-8">
-                <div class="mt-0.5 truncate text-[12.5px] text-[#d8dce3]" title={item.trackName}>{item.trackName}</div>
-                <div class="flex gap-1 text-[11.5px] text-[#8e939f]">
+                <div class="mt-0.5 truncate text-[12.5px] text-soft" title={item.trackName}>{item.trackName}</div>
+                <div class="flex gap-1 text-[11.5px] text-mid">
                   <span class="shrink-0 truncate {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
                     {item.artistName}
                   </span>
@@ -344,7 +370,7 @@
         {/each}
       </ul>
 
-      <p class="pt-3 text-center text-[11px] leading-relaxed text-[#8e939f]">
+      <p class="pt-3 text-center text-[11px] leading-relaxed text-mid">
         {error
           ? t("Yenilenemedi: {0}", error)
           : t("Yalnızca dinleme etkinliğini paylaşan kişiler görünür.")}
