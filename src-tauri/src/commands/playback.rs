@@ -202,9 +202,9 @@ pub(crate) async fn play_here(
         state.audio.play_when_connected(song.clone(), shuffle).await;
         match state.audio.connect_only(&state.auth, app).await {
             Ok(()) => state.audio.forget_pending(),
-            Err(AudioError::SignedOut) => {
+            Err(e @ (AudioError::SignedOut | AudioError::NotPremium)) => {
                 state.audio.forget_pending();
-                return Err(AudioError::SignedOut.to_string());
+                return Err(e.to_string());
             }
             Err(_) => return Ok(()),
         }

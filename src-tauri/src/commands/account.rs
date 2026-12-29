@@ -1,7 +1,7 @@
 //! Signing in and out, and the connection of the player on this computer.
 
 use super::AppState;
-use crate::audio::LocalEngineStatus;
+use crate::audio::{AudioError, LocalEngineStatus};
 use crate::auth::AuthStatus;
 use crate::cache::SETTING_SPOTIFY_CLIENT_ID;
 use crate::spotify::SpotifyUser;
@@ -86,8 +86,10 @@ pub async fn login_spotify(
     state.audio.shutdown().await;
     let _ = state.cache.clear_responses();
 
-    // Start local librespot engine automatically (non-fatal if account is not Premium).
-    let _ = state.audio.ensure_running(&state.auth, &app).await;
+    // Without a connection it is tried again later. An account that is not Premium is signed out.
+    if let Err(e @ AudioError::NotPremium) = state.audio.ensure_running(&state.auth, &app).await {
+        return Err(e.to_string());
+    }
 
     // Prefer internal SpClient profile (zero Web API rate limit), fall back to Web API.
     if let Ok(user) = state.audio.fetch_spclient_user().await {

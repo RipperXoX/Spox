@@ -144,6 +144,8 @@ class SpotifyStore {
   likedHasMore = $state(false);
   likedLoadingMore = $state(false);
   likedLoaded = $state(false);
+  /// Why the account was signed out. Unlike `errorMessage` it stays until the next try.
+  signInProblem = $state<string | null>(null);
   likedLoadedWithEngine = $state(false);
   likedError = $state<string | null>(null);
   private likedNextOffset = 0;
@@ -722,6 +724,11 @@ class SpotifyStore {
         this.syncVolumeState(payload.status.volumePercent);
       }
 
+      if (payload.eventType === "connection_changed" && payload.status.connection === "not_premium") {
+        if (!this.isMiniWindow) void this.leaveWithoutPremium();
+        return;
+      }
+
       // Starting another engine is left to the main window.
       if (
         payload.eventType === "audio_key_blocked" &&
@@ -970,6 +977,7 @@ class SpotifyStore {
         } else {
           if (!engine.running) {
             await this.startLocalAudio();
+            if (epoch !== this.sessionEpoch) return;
           }
           void this.openSoloist();
           const savedVol = this.muted ? 0 : this.lastVolume;
@@ -1034,6 +1042,7 @@ class SpotifyStore {
   async login(clientId?: string) {
     this.loginBusy = true;
     this.errorMessage = null;
+    this.signInProblem = null;
     try {
       const user = await loginSpotify(clientId);
       this.sessionEpoch += 1;
@@ -1075,6 +1084,13 @@ class SpotifyStore {
     this.lastRecordedTrackUri = null;
     this.lastContextUri = null;
     this.playback = null;
+  }
+
+  /// Rust has signed the account out already. Here everything of it goes from the screen.
+  private async leaveWithoutPremium() {
+    await this.logout();
+    this.bootstrapping = false;
+    this.signInProblem = t("Bu Spotify hesabı Premium değil. Spox yalnızca Premium hesaplarla çalışır, Premium bir hesapla giriş yap.");
   }
 
   async logout() {

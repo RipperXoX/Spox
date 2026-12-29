@@ -53,6 +53,8 @@ pub enum ConnectionPhase {
     Connected,
     Reconnecting,
     WaitingNetwork,
+    /// Signed out, because Spotify only lets Premium accounts play.
+    NotPremium,
     Failed,
 }
 
@@ -507,6 +509,11 @@ pub async fn supervise(audio: Arc<LocalAudioEngine>, auth: Arc<AuthManager>, app
                 Err(AudioError::SignedOut) => {
                     recovery.clear();
                     audio.set_phase(ConnectionPhase::Stopped, Some(&app)).await;
+                    break;
+                }
+                Err(AudioError::NotPremium) => {
+                    recovery.clear();
+                    audio.set_phase(ConnectionPhase::NotPremium, Some(&app)).await;
                     break;
                 }
                 Err(AudioError::Rejected(reason)) => {

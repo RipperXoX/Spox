@@ -225,5 +225,6 @@
  "Bu komut bilinmiyor.": "This command is unknown.",
  "Jam başlatmak için Spotify Premium gerekir.": "Starting a Jam needs Spotify Premium.",
  "Yalnızca şarkılar ve sanatçılar engellenebilir.": "Only songs and artists can be blocked.",
- "Alarmın saati ya da müziği eksik.": "The alarm is missing its time or its music."
+ "Alarmın saati ya da müziği eksik.": "The alarm is missing its time or its music.",
+ "Bu Spotify hesabı Premium değil. Spox yalnızca Premium hesaplarla çalışır, Premium bir hesapla giriş yap.": "This Spotify account does not have Premium. Spox only works with Premium accounts, so sign in with one that has it."
 }

@@ -13,6 +13,7 @@ export type ConnectionPhase =
   | "connected"
   | "reconnecting"
   | "waiting_network"
+  | "not_premium"
   | "failed";
 
 export interface LocalEngineStatus {

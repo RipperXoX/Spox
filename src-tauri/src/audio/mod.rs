@@ -115,6 +115,8 @@ pub enum AudioError {
     Rejected(String),
     #[error("Oturum açılmadı")]
     SignedOut,
+    #[error("Bu Spotify hesabı Premium değil. Spox yalnızca Premium hesaplarla çalışır, Premium bir hesapla giriş yap.")]
+    NotPremium,
     #[error("Yerel ses motoru şu anda çalışmıyor")]
     NotRunning,
     #[error("Oynatma komutu başarısız: {0}")]
@@ -180,6 +182,19 @@ struct PlaybackTracking {
     active_play_request_id: Option<u64>,
 }
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
+const ACCOUNT_LOOK_EVERY: Duration = Duration::from_millis(50);
+const ACCOUNT_TOLD_WITHIN: Duration = Duration::from_secs(2);
+
+/// Not known until Spotify has told what kind of account it is.
+fn is_premium(session: &Session) -> Option<bool> {
+    session.get_user_attribute("type").map(|kind| kind == "premium")
+}
+
+async fn until_not_premium(session: &Session) {
+    while is_premium(session) != Some(false) {
+        tokio::time::sleep(ACCOUNT_LOOK_EVERY).await;
+    }
+}
 /// How long a dead session gets to wind down before it is dropped.
 const SESSION_END_GRACE: Duration = Duration::from_secs(3);
 const RESUME_CHECK_EVERY: Duration = Duration::from_millis(200);
@@ -422,6 +437,9 @@ impl LocalAudioEngine {
             if let Err(e) = self.connect(auth, app, false).await {
                 if matches!(e, AudioError::SignedOut) {
                     self.set_phase(ConnectionPhase::Stopped, Some(app)).await;
+                } else if matches!(e, AudioError::NotPremium) {
+                    self.recovery.clear();
+                    self.set_phase(ConnectionPhase::NotPremium, Some(app)).await;
                 } else {
                     self.set_phase(ConnectionPhase::Reconnecting, Some(app)).await;
                     self.recovery.set_pending(true);
@@ -461,9 +479,12 @@ impl LocalAudioEngine {
             Err(AuthError::NotAuthenticated) => return Err(AudioError::SignedOut),
             Err(e) => return Err(AudioError::ConnectInit(e.to_string())),
         };
-        self.start(&token, Some(app.clone()), only_if_pending)
-            .await
-            .map(|_| ())
+        let started = self.start(&token, Some(app.clone()), only_if_pending).await;
+        if matches!(started, Err(AudioError::NotPremium)) {
+            // Kept, it would be refused again at each start.
+            let _ = auth.logout().await;
+        }
+        started.map(|_| ())
     }
 
     pub async fn set_phase(&self, phase: ConnectionPhase, app: Option<&AppHandle>) {
@@ -788,7 +809,28 @@ impl LocalAudioEngine {
         let credentials = Credentials::with_access_token(access_token);
         let player_for_spirc = Arc::clone(&player);
         let connecting = Spirc::new(connect_config, session.clone(), credentials, player, mixer);
-        let (spirc, spirc_task) = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
+        let connected = tokio::select! {
+            biased;
+            () = until_not_premium(&session) => {
+                session.shutdown();
+                return Err(AudioError::NotPremium);
+            }
+            connected = tokio::time::timeout(CONNECT_TIMEOUT, connecting) => connected,
+        };
+        if matches!(connected, Ok(Ok(_))) {
+            // Spotify tells the kind of account on its own, mostly before this point.
+            let told = async {
+                while is_premium(&session).is_none() {
+                    tokio::time::sleep(ACCOUNT_LOOK_EVERY).await;
+                }
+            };
+            let _ = tokio::time::timeout(ACCOUNT_TOLD_WITHIN, told).await;
+        }
+        if is_premium(&session) == Some(false) {
+            session.shutdown();
+            return Err(AudioError::NotPremium);
+        }
+        let (spirc, spirc_task) = match connected {
             Ok(Ok(connected)) => connected,
             Ok(Err(e)) => {
                 session.shutdown();
@@ -1217,7 +1259,25 @@ fn encode_path_segment(input: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::playback_kbps;
+    use super::{is_premium, playback_kbps, until_not_premium};
+    use librespot_core::{Session, SessionConfig};
+    use std::time::Duration;
+
+    /// librespot itself ends the whole program here, so this also tests `librespot.patch`.
+    #[tokio::test]
+    async fn an_account_without_premium_ends_only_the_session() {
+        let session = Session::new(SessionConfig::default(), None);
+        assert_eq!(is_premium(&session), None);
+        session.set_user_attribute("type", "premium");
+        assert_eq!(is_premium(&session), Some(true));
+        assert!(!session.is_invalid());
+
+        session.set_user_attribute("type", "free");
+        assert_eq!(is_premium(&session), Some(false));
+        assert!(session.is_invalid());
+        let seen = tokio::time::timeout(Duration::from_secs(1), until_not_premium(&session));
+        assert!(seen.await.is_ok());
+    }
 
     #[test]
     fn eco_lowers_the_quality_only_without_downloads() {
