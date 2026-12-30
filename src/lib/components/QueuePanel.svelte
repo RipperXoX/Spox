@@ -285,7 +285,7 @@
         if (!justDragged) void play(track, idx);
       }}
       title={drag || remoteQueue.length === 0 ? undefined : t("Taşımak için sürükle ya da Alt + ↑ / ↓ kullan")}
-      class="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left {drag ? 'cursor-grabbing' : ''}"
+      class="flex h-full min-w-0 flex-1 items-center gap-2.5 text-start {drag ? 'cursor-grabbing' : ''}"
     >
       {#if !ecoHideCovers}
         {#if track.albumImageUrl}
@@ -307,8 +307,8 @@
         </span>
       {/if}
       <div class="min-w-0">
-        <div class="truncate text-xs text-ink">{track.name}</div>
-        <div class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
+        <div dir="auto" class="truncate text-xs text-ink">{track.name}</div>
+        <div dir="auto" class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
       </div>
     </button>
 
@@ -365,8 +365,8 @@
           </div>
         {/if}
         <div class="min-w-0">
-          <div class="truncate text-xs font-medium text-ok">{cur.name}</div>
-          <div class="truncate text-[11px] text-mid">{cur.artists.join(", ")}</div>
+          <div dir="auto" class="truncate text-xs font-medium text-ok">{cur.name}</div>
+          <div dir="auto" class="truncate text-[11px] text-mid">{cur.artists.join(", ")}</div>
         </div>
       </div>
     </div>
@@ -445,18 +445,18 @@
     use:portal
     bind:offsetWidth={ghostWidth}
     style="transform: translate3d({Math.min(pointer.x + 12, window.innerWidth - ghostWidth - 8)}px, {pointer.y - 22}px, 0);"
-    class="pointer-events-none fixed top-0 left-0 z-[60]"
+    class="pointer-events-none fixed top-0 start-0 z-[60]"
   >
     <div
       in:scale={{ start: 0.92, duration: motionMs / 2 }}
-      class="flex max-w-64 items-center gap-2.5 rounded-xl bg-raised p-1.5 pr-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
+      class="flex max-w-64 items-center gap-2.5 rounded-xl bg-raised p-1.5 pe-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
     >
       {#if track.albumImageUrl && !ecoHideCovers}
         <img src={cachedCoverUrl(track.albumImageUrl, 32)} alt="" class="h-8 w-8 shrink-0 rounded-lg object-cover" />
       {/if}
       <div class="min-w-0">
-        <div class="truncate text-xs text-ink">{track.name}</div>
-        <div class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
+        <div dir="auto" class="truncate text-xs text-ink">{track.name}</div>
+        <div dir="auto" class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
       </div>
     </div>
   </div>

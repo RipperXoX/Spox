@@ -173,7 +173,7 @@
             disabled={!songTrack}
             onclick={() => songTrack && void spotifyStore.playTrack(songTrack, `spotify:playlist:${playlistId}`)}
             title={songTrack ? t("{0} şarkısını çal", song) : undefined}
-            class="group -ml-1.5 mt-1.5 flex max-w-full items-center gap-2.5 rounded-xl p-1.5 pr-3 text-left transition-colors enabled:hover:bg-white/[0.08]"
+            class="group -ms-1.5 mt-1.5 flex max-w-full items-center gap-2.5 rounded-xl p-1.5 pe-3 text-start transition-colors enabled:hover:bg-white/[0.08]"
           >
             <span
               class="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-accent/20 text-accent-soft"
@@ -191,8 +191,8 @@
               {/if}
             </span>
             <span class="min-w-0">
-              <span class="block truncate text-[11.5px] text-dim">{t("Sizi buluşturan şarkı")}</span>
-              <span class="block truncate text-[13px] font-semibold text-ink">{song}</span>
+              <span dir="auto" class="block truncate text-[11.5px] text-dim">{t("Sizi buluşturan şarkı")}</span>
+              <span dir="auto" class="block truncate text-[13px] font-semibold text-ink">{song}</span>
             </span>
           </button>
         {:else}

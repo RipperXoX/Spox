@@ -21,7 +21,7 @@
       {t("Düşük güç tüketen, sade ve hızlı Spotify masaüstü deneyimi.")}
     </p>
 
-    <div class="mt-5 w-full divide-y divide-white/[0.06] rounded-xl bg-panel text-left ring-1 ring-white/[0.06]">
+    <div class="mt-5 w-full divide-y divide-white/[0.06] rounded-xl bg-panel text-start ring-1 ring-white/[0.06]">
       <div class="flex items-start gap-2.5 px-3.5 py-2.5">
         <Icon name="device" size={14} class="mt-0.5 shrink-0 text-mid" />
         <div class="text-[11.5px] leading-relaxed text-mid">
@@ -37,7 +37,7 @@
     </div>
 
     {#if problem}
-      <div class="mt-4 w-full rounded-xl bg-red-500/10 px-3.5 py-2.5 text-left text-xs text-red-300 ring-1 ring-red-400/20">
+      <div class="mt-4 w-full rounded-xl bg-red-500/10 px-3.5 py-2.5 text-start text-xs text-red-300 ring-1 ring-red-400/20">
         {problem}
       </div>
     {/if}

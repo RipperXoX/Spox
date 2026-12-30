@@ -62,6 +62,9 @@
   }
 
   let { name, size = 15, class: className = "" }: Props = $props();
+
+  /** They say where something is, so they turn around in Arabic. */
+  const sided = $derived(name === "chevron-left" || name === "chevron-right" || name === "list-plus" || name === "queue");
 </script>
 
 <svg
@@ -73,7 +76,7 @@
   stroke-width="1.7"
   stroke-linecap="round"
   stroke-linejoin="round"
-  class={className}
+  class="{sided ? 'spox-sided' : ''} {className}"
   aria-hidden="true"
 >
   {#if name === "home"}

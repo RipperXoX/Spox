@@ -22,7 +22,7 @@
 >
   <span
     class="inline-block h-4.5 w-4.5 rounded-full shadow-sm transition duration-200 {checked
-      ? 'translate-x-[22px] bg-[var(--spox-on-accent)]'
-      : 'translate-x-[3px] bg-white'}"
+      ? 'translate-x-[22px] rtl:-translate-x-[22px] bg-[var(--spox-on-accent)]'
+      : 'translate-x-[3px] rtl:-translate-x-[3px] bg-white'}"
   ></span>
 </button>

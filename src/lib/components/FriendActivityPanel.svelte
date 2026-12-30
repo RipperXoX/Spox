@@ -200,6 +200,7 @@
   <button
     type="button"
     onclick={() => openFriend(item)}
+    dir="auto"
     class="min-w-0 truncate text-[13px] font-semibold text-ink hover:underline"
   >
     {item.userName}
@@ -212,13 +213,14 @@
     <button
       type="button"
       onclick={() => openContext(item.contextUri!, item.contextName!)}
+      dir="auto"
       class="min-w-0 truncate hover:text-ink hover:underline"
       title={t("{0} içinden çalıyor", item.contextName)}
     >
       {item.contextName}
     </button>
   {:else}
-    <span class="min-w-0 truncate">{item.contextName}</span>
+    <span dir="auto" class="min-w-0 truncate">{item.contextName}</span>
   {/if}
 {/snippet}
 
@@ -286,7 +288,7 @@
   {:else}
     <div class="mb-2 flex h-7 shrink-0 items-center justify-between">
       {@render heading(live.length > 0 ? t("Şimdi dinliyor") : t("Son dinledikleri"))}
-      <div class="-mr-1.5 flex items-center gap-1">
+      <div class="-me-1.5 flex items-center gap-1">
         <JamMenu />
         <button
           type="button"
@@ -317,8 +319,8 @@
                     {@render friendName(item)}
                     <span class="spox-live-bars" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
                   </div>
-                  <div class="mt-1 truncate text-[13px] text-ink" title={item.trackName}>{item.trackName}</div>
-                  <div class="mt-0.5 truncate text-[11.5px] text-dim" title={item.artistName}>{item.artistName}</div>
+                  <div dir="auto" class="mt-1 truncate text-[13px] text-ink" title={item.trackName}>{item.trackName}</div>
+                  <div dir="auto" class="mt-0.5 truncate text-[11.5px] text-dim" title={item.artistName}>{item.artistName}</div>
                 </div>
               </div>
               <div class="mt-3 flex h-7 items-center gap-1.5 text-[11.5px] text-dim">
@@ -328,7 +330,7 @@
                 {/if}
                 <span class="flex-1"></span>
                 {@render alongButton(item)}
-                {@render queueButton(item, "-mr-1")}
+                {@render queueButton(item, "-me-1")}
               </div>
             </li>
           {/each}
@@ -349,10 +351,10 @@
                 {@render friendName(item)}
                 <span class="shrink-0 text-[11px] text-mid">{ago(item.timestampMs)}</span>
               </div>
-              <div class="transition-[padding] duration-150 group-focus-within:pr-8 group-hover:pr-8">
-                <div class="mt-0.5 truncate text-[12.5px] text-soft" title={item.trackName}>{item.trackName}</div>
+              <div class="transition-[padding] duration-150 group-focus-within:pe-8 group-hover:pe-8">
+                <div dir="auto" class="mt-0.5 truncate text-[12.5px] text-soft" title={item.trackName}>{item.trackName}</div>
                 <div class="flex gap-1 text-[11.5px] text-mid">
-                  <span class="shrink-0 truncate {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
+                  <span dir="auto" class="shrink-0 truncate {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
                     {item.artistName}
                   </span>
                   {#if item.contextName && item.contextName !== item.artistName}
@@ -364,7 +366,7 @@
             </div>
             {@render queueButton(
               item,
-              "absolute right-1.5 bottom-2.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              "absolute end-1.5 bottom-2.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             )}
           </li>
         {/each}

@@ -160,7 +160,7 @@
 
       <div class="min-w-0 flex-1">
         <div class="text-[11px] font-medium text-muted">{t("Sanatçı")}</div>
-        <h1 class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-ink">
+        <h1 dir="auto" class="mt-0.5 truncate text-3xl font-semibold tracking-tight text-ink">
           {artist.name}
         </h1>
 
@@ -255,12 +255,12 @@
               type="button"
               onclick={() => tabsStore.openPlaylistTab(playlist)}
               oncontextmenu={(e) => itemMenu.show(e, { ...playlist, kind: "playlist" })}
-              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-start"
             >
               <PlaylistCover imageUrl={playlist.imageUrl} alt={playlist.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-ink">{playlist.name}</div>
-                <div class="truncate text-[11px] text-muted">{playlist.ownerName}</div>
+                <div dir="auto" class="truncate text-xs font-medium text-ink">{playlist.name}</div>
+                <div dir="auto" class="truncate text-[11px] text-muted">{playlist.ownerName}</div>
               </div>
             </button>
           {/each}
@@ -277,11 +277,11 @@
               type="button"
               onclick={() => tabsStore.openAlbumTab(album)}
               oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: album.uri, name: album.name })}
-              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-start"
             >
               <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-ink">{album.name}</div>
+                <div dir="auto" class="truncate text-xs font-medium text-ink">{album.name}</div>
                 <div class="text-[11px] text-muted">{album.releaseDate.slice(0, 4) || t("Albüm")}</div>
               </div>
             </button>
@@ -299,11 +299,11 @@
               type="button"
               onclick={() => tabsStore.openAlbumTab(single)}
               oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: single.uri, name: single.name })}
-              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-left"
+              class="spox-cover-card group flex min-w-0 flex-col gap-2.5 text-start"
             >
               <PlaylistCover imageUrl={single.imageUrl} alt={single.name} sizeClass="aspect-square w-full" />
               <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-ink">{single.name}</div>
+                <div dir="auto" class="truncate text-xs font-medium text-ink">{single.name}</div>
                 <div class="text-[11px] text-muted">{single.releaseDate.slice(0, 4) || t("Tekli")}</div>
               </div>
             </button>
@@ -321,7 +321,7 @@
               type="button"
               onclick={() => tabsStore.openArtistTab(rel)}
               oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: rel.uri, name: rel.name })}
-              class="flex items-center gap-2.5 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]"
+              class="flex items-center gap-2.5 rounded-xl p-2 text-start transition-colors hover:bg-white/[0.06]"
             >
               {#if rel.imageUrl}
                 <img
@@ -336,7 +336,7 @@
                   <Icon name="music" size={13} />
                 </div>
               {/if}
-              <span class="truncate text-xs font-medium text-ink">{rel.name}</span>
+              <span dir="auto" class="truncate text-xs font-medium text-ink">{rel.name}</span>
             </button>
           {/each}
         </div>

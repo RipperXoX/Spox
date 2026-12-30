@@ -140,11 +140,11 @@
         <span class="text-accent-soft">{t("• İndirildi")}</span>
       {/if}
     </div>
-    <h1 class="mt-0.5 truncate text-3xl font-bold tracking-tight text-ink">
+    <h1 dir="auto" class="mt-0.5 truncate text-3xl font-bold tracking-tight text-ink">
       {tab.title}
     </h1>
     {#if summary?.description && !blends.of(pid)}
-      <p class="mt-1 line-clamp-1 text-xs text-mid">{summary.description}</p>
+      <p dir="auto" class="mt-1 line-clamp-1 text-xs text-mid">{summary.description}</p>
     {/if}
     <PlaylistPeople
       playlistId={pid}
@@ -267,7 +267,7 @@
             onclick={() => (menuOpen = false)}
           ></div>
           <div
-            class="absolute top-10 left-0 z-50 w-52 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+            class="absolute top-10 start-0 z-50 w-52 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
             role="menu"
           >
             {#if canEdit}
@@ -282,7 +282,7 @@
                     coverUrl: summary?.imageUrl ?? null,
                   });
                 }}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
               >
                 <Icon name="settings" size={13} />
                 <span>{t("Düzenle / Gizlilik")}</span>
@@ -294,7 +294,7 @@
                   menuOpen = false;
                   coverInput?.click();
                 }}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
               >
                 <Icon name="image" size={13} />
                 <span>{t("Kapak Fotoğrafı Seç")}</span>
@@ -312,7 +312,7 @@
                     t("Katkı davet")
                   );
                 }}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
               >
                 <Icon name="users" size={13} />
                 <span>{t("Katkıya Davet Et")}</span>
@@ -325,7 +325,7 @@
                     menuOpen = false;
                     void playlistEdits.setCollaborative(pid, false);
                   }}
-                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-amber-300 hover:bg-white/[0.07]"
+                  class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-amber-300 hover:bg-white/[0.07]"
                 >
                   <Icon name="close" size={13} />
                   <span>{t("Ortak Listeyi Kapat")}</span>
@@ -339,7 +339,7 @@
                 menuOpen = false;
                 void spotifyStore.enqueuePlaylist(pid, `spotify:playlist:${pid}`);
               }}
-              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
             >
               <Icon name="queue" size={13} />
               <span>{t("Sıraya Ekle")}</span>
@@ -354,7 +354,7 @@
                   pinnedNow ? t("Liste üstte sabitlendi") : t("Sabitleme kaldırıldı")
                 );
               }}
-              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
             >
               <Icon name="pin" size={13} class={appState.isPlaylistPinned(pid) ? "text-accent-soft" : ""} />
               <span>{appState.isPlaylistPinned(pid) ? t("Sabitlemeyi Kaldır") : t("Listeyi Sabitle")}</span>
@@ -369,7 +369,7 @@
                   t("Çalma listesi")
                 );
               }}
-              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
             >
               <Icon name="link" size={13} />
               <span>{t("Bağlantıyı Paylaş")}</span>
@@ -381,7 +381,7 @@
                 menuOpen = false;
                 void spotifyStore.loadPlaylistTracks(pid, true);
               }}
-              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
             >
               <Icon name="refresh" size={13} />
               <span>{t("Listeyi Yenile")}</span>
@@ -399,7 +399,7 @@
                     page,
                   };
                 }}
-                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft hover:bg-white/[0.07] hover:text-white"
+                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft hover:bg-white/[0.07] hover:text-white"
               >
                 <Icon name={page === "copies" ? "copy" : "leaf"} size={13} />
                 <span>{page === "copies" ? t("Yedekle ve Dışa Aktar") : t("Listeyi Temizle")}</span>
@@ -417,7 +417,7 @@
                   menuOpen = false;
                 }
               }}
-              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors {askedToRemove
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start transition-colors {askedToRemove
                 ? 'bg-red-500/20 text-red-200'
                 : 'text-red-300 hover:bg-red-500/12'}"
             >

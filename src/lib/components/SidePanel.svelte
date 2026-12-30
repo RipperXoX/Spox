@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { onward, t } from "../i18n";
   import { isOwnPlaylist } from "../playlistOwner";
   import { appState, type RightPaneMode } from "../stores/app.svelte";
   import { jamStore } from "../stores/jam.svelte";
@@ -32,7 +32,7 @@
     e.preventDefault();
     const startX = e.clientX;
     const startW = appState.splitWidth;
-    const onMove = (ev: MouseEvent) => appState.setSplitWidth(startW - (ev.clientX - startX));
+    const onMove = (ev: MouseEvent) => appState.setSplitWidth(startW - (ev.clientX - startX) * onward);
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -55,7 +55,7 @@
 >
   <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
     {#if (split.kind === "now-playing" || split.kind === "lyrics") && appState.rightPaneMode === "info"}
-      <h2 class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
+      <h2 dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
     {:else if split.kind === "now-playing" || split.kind === "lyrics"}
       <div class="flex min-w-0 items-center gap-4">
         {#each tabs as tab (tab.id)}
@@ -71,26 +71,26 @@
               ? 'font-semibold text-ink'
               : 'font-medium text-muted hover:text-dim'}"
           >
-            <span class="truncate">{tab.label}</span>
+            <span dir="auto" class="truncate">{tab.label}</span>
             {#if tab.id === "jam"}
-              <span class="ml-1.5 h-1.5 w-1.5 self-center rounded-full bg-accent"></span>
+              <span class="ms-1.5 h-1.5 w-1.5 self-center rounded-full bg-accent"></span>
             {/if}
             {#if tab.id === "queue" && songRequestsStore.list.length > 0}
               <span
-                class="ml-1 rounded-full bg-violet-500/25 px-1.5 text-[10px] leading-4 font-semibold text-violet-200"
+                class="ms-1 rounded-full bg-violet-500/25 px-1.5 text-[10px] leading-4 font-semibold text-violet-200"
                 title={t("Şarkı istekleri")}
               >
                 {songRequestsStore.list.length}
               </span>
             {/if}
             {#if active}
-              <span class="absolute right-0 -bottom-[9px] left-0 h-[2px] rounded-full bg-accent"></span>
+              <span class="absolute end-0 -bottom-[9px] start-0 h-[2px] rounded-full bg-accent"></span>
             {/if}
           </button>
         {/each}
       </div>
     {:else}
-      <h2 class="truncate text-[13px] font-medium text-ink">{split.title}</h2>
+      <h2 dir="auto" class="truncate text-[13px] font-medium text-ink">{split.title}</h2>
     {/if}
     <button
       type="button"

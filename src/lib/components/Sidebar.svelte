@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { onward, t } from "../i18n";
   import { appState, type LayoutProfile } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -29,7 +29,7 @@
     e.preventDefault();
     const startX = e.clientX;
     const startW = appState.sidebarWidth;
-    const onMove = (ev: MouseEvent) => appState.setSidebarWidth(startW + (ev.clientX - startX));
+    const onMove = (ev: MouseEvent) => appState.setSidebarWidth(startW + (ev.clientX - startX) * onward);
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
@@ -62,7 +62,7 @@
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: item.id, title: item.title, kind: item.kind })}
-        class="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[12.5px] transition-colors {active
+        class="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-start text-[12.5px] transition-colors {active
           ? 'bg-white/[0.08] text-ink'
           : 'text-mid hover:bg-white/[0.04] hover:text-soft'} {appState.layout === 'compact'
           ? 'justify-center px-0'
@@ -71,7 +71,7 @@
       >
         <Icon name={NAV_ICONS[item.kind]} size={15} class="shrink-0" />
         {#if appState.layout !== "compact"}
-          <span class="truncate">{item.title}</span>
+          <span dir="auto" class="truncate">{item.title}</span>
         {/if}
       </button>
     {/each}

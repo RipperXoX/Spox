@@ -9,7 +9,7 @@
       : 'pointer-events-none'}"
     role="status"
   >
-    <span class="min-w-0 truncate">{spotifyStore.toastMessage}</span>
+    <span dir="auto" class="min-w-0 truncate">{spotifyStore.toastMessage}</span>
     {#if spotifyStore.toastAction}
       {@const action = spotifyStore.toastAction}
       <button

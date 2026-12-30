@@ -325,6 +325,7 @@ pub fn run() {
             commands::integrations::set_obs_overlay_enabled,
             commands::integrations::set_obs_widget_options,
             commands::integrations::put_card_into_obs,
+            i18n::get_system_language,
             i18n::set_language,
             system::alarm::get_alarm,
             system::alarm::set_alarm,

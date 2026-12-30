@@ -184,7 +184,7 @@
     <Icon name="bell" size={14} />
     {#if unseen > 0 && !open}
       <span
-        class="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-semibold tabular-nums text-inverse"
+        class="absolute -top-0.5 -end-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-semibold tabular-nums text-inverse"
       >
         {unseen > 9 ? "9+" : unseen}
       </span>
@@ -193,7 +193,7 @@
 
   {#if open}
     <div
-      class="spox-pop-enter absolute right-0 top-[calc(100%+8px)] z-50 w-[340px] overflow-hidden rounded-2xl bg-raised shadow-[0_22px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
+      class="spox-pop-enter absolute end-0 top-[calc(100%+8px)] z-50 w-[340px] overflow-hidden rounded-2xl bg-raised shadow-[0_22px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
     >
       <div class="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
         <div>
@@ -273,7 +273,7 @@
             <button
               type="button"
               onclick={() => openNews(news)}
-              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07]"
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.07]"
             >
               {#if news.imageUrl}
                 <img
@@ -288,7 +288,7 @@
                 </div>
               {/if}
               <div class="min-w-0 flex-1">
-                <div class="line-clamp-2 text-[12px] leading-snug text-dim">
+                <div dir="auto" class="line-clamp-2 text-[12px] leading-snug text-dim">
                   <span class="font-medium text-ink">{newsName(news)}</span>
                   {newsText(news)}
                 </div>
@@ -302,7 +302,7 @@
           <button
             type="button"
             onclick={() => openItem(item)}
-            class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07]"
+            class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.07]"
           >
             {#if item.imageUrl}
               <img
@@ -317,9 +317,9 @@
               </div>
             {/if}
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[12.5px] font-medium text-ink">{item.title}</div>
-              <div class="truncate text-[11px] text-mid">{item.subtitle}</div>
-              <div class="mt-0.5 truncate text-[10.5px] text-muted">
+              <div dir="auto" class="truncate text-[12.5px] font-medium text-ink">{item.title}</div>
+              <div dir="auto" class="truncate text-[11px] text-mid">{item.subtitle}</div>
+              <div dir="auto" class="mt-0.5 truncate text-[10.5px] text-muted">
                 {item.kind}{item.releaseDate ? ` • ${formatDate(item.releaseDate)}` : ""}
               </div>
             </div>

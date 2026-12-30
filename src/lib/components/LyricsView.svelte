@@ -192,7 +192,7 @@
           </button>
         {/if}
         <div class="min-w-0">
-          <h1 class="truncate text-lg font-semibold tracking-tight text-ink" title={track.name}>{track.name}</h1>
+          <h1 dir="auto" class="truncate text-lg font-semibold tracking-tight text-ink" title={track.name}>{track.name}</h1>
           <div class="mt-0.5 flex items-center gap-1.5 text-xs text-mid">
             {#if track.artistUris?.[0]}
               <button
@@ -201,12 +201,13 @@
                   const uri = track.artistUris?.[0];
                   if (uri) tabsStore.openArtistTab({ uri, name: track.artists[0] ?? t("Sanatçı") });
                 }}
+                dir="auto"
                 class="truncate hover:text-ink hover:underline"
               >
                 {track.artists.join(", ")}
               </button>
             {:else}
-              <span class="truncate">{track.artists.join(", ")}</span>
+              <span dir="auto" class="truncate">{track.artists.join(", ")}</span>
             {/if}
             {#if track.albumName}
               <span class="opacity-40">•</span>
@@ -215,12 +216,13 @@
                   type="button"
                   onclick={() =>
                     tabsStore.openAlbumTab({ uri: track.albumUri!, name: track.albumName })}
+                  dir="auto"
                   class="truncate hover:text-ink hover:underline"
                 >
                   {track.albumName}
                 </button>
               {:else}
-                <span class="truncate">{track.albumName}</span>
+                <span dir="auto" class="truncate">{track.albumName}</span>
               {/if}
             {/if}
           </div>
@@ -434,7 +436,8 @@
             bind:this={lineEls[idx]}
             style:--line-opacity={opacity}
             onclick={() => handleSeekLine(line.timeMs)}
-            class="block w-full origin-left rounded-2xl px-3 py-2 text-left text-[clamp(26px,5.4cqi,42px)] font-semibold leading-[1.3] tracking-tight text-white opacity-(--line-opacity) transition-all duration-500 ease-out hover:opacity-80 focus-visible:opacity-80 {isCurrent
+            dir="auto"
+            class="spox-big-lyric block w-full rounded-2xl px-3 py-2 text-start text-[clamp(26px,5.4cqi,42px)] font-semibold leading-[1.3] tracking-tight text-white opacity-(--line-opacity) transition-all duration-500 ease-out hover:opacity-80 focus-visible:opacity-80 {isCurrent
               ? 'hover:opacity-100'
               : opacity === 0
                 ? 'pointer-events-none scale-[0.88]'

@@ -1,0 +1,47 @@
+name: Something does not work
+description: Report a problem in Spox
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: English is best, Turkish is fine too. Please try the latest release first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open …
+        2. Click …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Spox
+      description: You find it in the settings.
+      placeholder: 0.4.3
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or messages
+      description: Remove names, e-mail addresses and tokens before you add them.

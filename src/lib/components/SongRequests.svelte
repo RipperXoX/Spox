@@ -34,8 +34,8 @@
             />
           {/if}
           <div class="min-w-0 flex-1">
-            <div class="truncate text-xs text-ink">{track.name}</div>
-            <div class="truncate text-[11px] text-muted">
+            <div dir="auto" class="truncate text-xs text-ink">{track.name}</div>
+            <div dir="auto" class="truncate text-[11px] text-muted">
               {track.artists.join(", ")} · <span class={source === "kick" ? "text-emerald-300" : "text-violet-300"}>{user}</span>
             </div>
           </div>

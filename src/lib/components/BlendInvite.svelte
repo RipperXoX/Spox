@@ -53,7 +53,7 @@
     <Faces {people} size={60} />
     <div class="min-w-0 flex-1">
       <div class="text-[11px] font-medium text-muted">{t("Blend daveti")}</div>
-      <div class="truncate text-[15px] font-semibold text-ink">{invitation.title}</div>
+      <div dir="auto" class="truncate text-[15px] font-semibold text-ink">{invitation.title}</div>
     </div>
   </div>
   <p class="mt-3 text-xs leading-relaxed text-dim">{note}</p>

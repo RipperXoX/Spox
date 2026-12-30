@@ -96,9 +96,9 @@
               type="button"
               onclick={() =>
                 (appState.playlistCare = { id: list.playlistId, name: list.name, canEdit: false, gone })}
-              class="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-white/[0.06]"
+              class="flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-start text-[12px] transition-colors hover:bg-white/[0.06]"
             >
-              <span class="min-w-0 flex-1 truncate text-soft">{list.name}</span>
+              <span dir="auto" class="min-w-0 flex-1 truncate text-soft">{list.name}</span>
               {#if gone}<span class="shrink-0 text-amber-300">{t("Silinmiş")}</span>{/if}
               <span class="shrink-0 text-muted">
                 {t("{0} şarkı · {1}", list.count, new Date(list.takenAt * 1000).toLocaleDateString(locale))}

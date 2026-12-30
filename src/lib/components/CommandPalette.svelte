@@ -193,7 +193,7 @@
               type="button"
               onmouseenter={() => (selectedIndex = idx)}
               onclick={() => execute(action.run)}
-              class="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] transition-colors {selectedIndex ===
+              class="flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-[13px] transition-colors {selectedIndex ===
               idx
                 ? 'bg-white/[0.08] text-ink'
                 : 'text-dim'}"

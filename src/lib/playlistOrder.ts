@@ -7,7 +7,7 @@ export type PlaylistSortMode = "default" | "manual" | "alpha" | "tracks";
 export const PLAYLIST_SORTS: { id: PlaylistSortMode; label: string; short: string }[] = [
   { id: "default", label: t("Son çalınan üstte"), short: t("Son") },
   { id: "manual", label: t("Elle"), short: t("Elle") },
-  { id: "alpha", label: "A-Z", short: "A-Z" },
+  { id: "alpha", label: t("A-Z"), short: t("A-Z") },
   { id: "tracks", label: t("Parça sayısı"), short: t("Parça") },
 ];
 

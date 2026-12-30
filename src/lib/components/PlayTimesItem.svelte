@@ -15,7 +15,7 @@
   type="button"
   aria-expanded={open}
   onclick={() => (open = !open)}
-  class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+  class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
 >
   <span class="flex items-center gap-2.5">
     <Icon name="repeat" size={13} />

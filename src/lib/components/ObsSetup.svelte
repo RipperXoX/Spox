@@ -83,7 +83,7 @@
 {/snippet}
 
 {#snippet linkField()}
-  <div class="mt-2 ml-7.5 flex flex-wrap items-center gap-1.5">
+  <div class="mt-2 ms-7.5 flex flex-wrap items-center gap-1.5">
     <input
       type="text"
       readonly
@@ -270,7 +270,7 @@
 
     <div class="rounded-xl bg-white/[0.04] px-3.5 py-3">
       <div class="text-[12px] font-medium text-soft">{t("Kart görünmüyorsa")}</div>
-      <ul class="mt-1 list-disc space-y-0.5 pl-4 text-[11.5px] leading-snug text-mid">
+      <ul class="mt-1 list-disc space-y-0.5 ps-4 text-[11.5px] leading-snug text-mid">
         <li>{t("Spox açık ve bir şarkı çalıyor olmalı.")}</li>
         <li>{t("Kaynaklar listesinde Spox en üstte ve göz simgesi açık olmalı.")}</li>
         <li>{t("Kaynağın özelliklerinde \"Geçerli sayfanın önbelleğini yenile\" düğmesine bas.")}</li>

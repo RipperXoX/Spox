@@ -13,7 +13,7 @@
   onclick={onClose}
 >
   <div
-    class="spox-pop-enter fixed right-4 {appState.playerPosition === 'bottom'
+    class="spox-pop-enter fixed end-4 {appState.playerPosition === 'bottom'
       ? 'bottom-22'
       : 'top-28'} w-64 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
     role="menu"
@@ -38,7 +38,7 @@
         void spotifyStore.activateLocalAudio();
         onClose();
       }}
-      class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[12.5px] text-ink transition-colors hover:bg-white/[0.07]"
+      class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-start text-[12.5px] text-ink transition-colors hover:bg-white/[0.07]"
     >
       <div class="flex items-center gap-2.5">
         <Icon name="device" size={14} class="text-ok" />
@@ -63,12 +63,12 @@
             if (dev.id) void spotifyStore.selectDevice(dev.id);
             onClose();
           }}
-          class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-white/[0.07] {dev.isActive
+          class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-start text-[12.5px] transition-colors hover:bg-white/[0.07] {dev.isActive
             ? 'text-ink'
             : 'text-mid'}"
         >
           <div class="min-w-0">
-            <div class="truncate">{dev.name}</div>
+            <div dir="auto" class="truncate">{dev.name}</div>
             <div class="text-[10.5px] text-faint">{dev.deviceType}</div>
           </div>
           {#if dev.isActive}

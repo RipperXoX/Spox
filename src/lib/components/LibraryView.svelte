@@ -206,7 +206,7 @@
   {@const playing = spotifyStore.isFrom(playlist.uri)}
   <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-ok' : 'text-ink'}">
     {#if playing}<PlayingBars />{/if}
-    <span class="truncate">{playlist.name}</span>
+    <span dir="auto" class="truncate">{playlist.name}</span>
   </div>
 {/snippet}
 
@@ -279,8 +279,8 @@
           <Icon name="heart-filled" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-ink">{t("Beğenilenler")}</div>
-          <div class="truncate text-[11px] text-muted">
+          <div dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Beğenilenler")}</div>
+          <div dir="auto" class="truncate text-[11px] text-muted">
             {spotifyStore.likedTracks.length > 0
               ? t("{0}{1} parça", spotifyStore.likedTracks.length, spotifyStore.likedHasMore ? "+" : "")
               : t("Beğendiğin parçalar")}
@@ -316,8 +316,8 @@
           <Icon name="download" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-ink">{t("İndirilenler")}</div>
-          <div class="truncate text-[11px] text-muted">
+          <div dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("İndirilenler")}</div>
+          <div dir="auto" class="truncate text-[11px] text-muted">
             {downloadsState
               ? t("{0} parça • {1}", downloadsState.items.length, fileSize(downloadsState.totalBytes))
               : t("Çevrimdışı önbellek")}
@@ -342,8 +342,8 @@
           <Icon name="podcast" size={18} />
         </div>
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[13px] font-semibold text-ink">{t("Podcastler")}</div>
-          <div class="truncate text-[11px] text-muted">{t("Takip edilen yayınlar")}</div>
+          <div dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Podcastler")}</div>
+          <div dir="auto" class="line-clamp-2 text-[11px] text-muted">{t("Takip edilen yayınlar")}</div>
         </div>
         <Icon name="chevron-right" size={14} class="shrink-0 text-faint group-hover:text-white" />
       </div>
@@ -351,14 +351,14 @@
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: "smart", title: t("Akıllı Listeler"), kind: "smart" })}
-        class="group flex items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.05]"
+        class="group flex items-center gap-3 rounded-xl p-3 text-start transition-colors hover:bg-white/[0.05]"
       >
         <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
           <Icon name="waves" size={18} />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-[13px] font-semibold text-ink">{t("Akıllı Listeler")}</span>
-          <span class="block truncate text-[11px] text-muted">{t("Dinledikçe kendini güncelleyen listeler")}</span>
+          <span dir="auto" class="line-clamp-2 text-[13px] font-semibold text-ink">{t("Akıllı Listeler")}</span>
+          <span dir="auto" class="line-clamp-2 text-[11px] text-muted">{t("Dinledikçe kendini güncelleyen listeler")}</span>
         </span>
         <Icon name="chevron-right" size={14} class="shrink-0 text-faint group-hover:text-white" />
       </button>
@@ -434,7 +434,7 @@
                   tabsStore.openPlaylistTab(pl);
                 }
               }}
-              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
+              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-start"
             >
               <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
@@ -451,7 +451,7 @@
                     e.stopPropagation();
                     void spotifyStore.playOrPauseContext(pl.uri);
                   }}
-                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
                   title={playing ? t("Duraklat") : t("Listeyi çal")}
                   aria-label={playing ? t("Duraklat") : t("{0} listesini çal", pl.name)}
                 >
@@ -460,7 +460,7 @@
               </div>
               {@render playlistName(pl, "text-[12.5px]")}
               <div class="mt-0.5 flex items-center justify-between gap-1.5 text-[11px] text-muted">
-                <span class="truncate">
+                <span dir="auto" class="truncate">
                   {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.ownerName}
                 </span>
                 {#if downloadsStore.isPlaylistFullyDownloaded(pl.id)}
@@ -512,7 +512,7 @@
                   tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name });
                 }
               }}
-              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
+              class="spox-cover-card group flex min-w-0 cursor-pointer flex-col text-start"
             >
               <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
                 {#if alb.imageUrl}
@@ -534,15 +534,15 @@
                     e.stopPropagation();
                     void spotifyStore.playContext(alb.uri, false);
                   }}
-                  class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
+                  class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105"
                   title={t("Albümü çal")}
                   aria-label={t("{0} albümünü çal", alb.name)}
                 >
                   <Icon name="play" size={15} />
                 </button>
               </div>
-              <div class="truncate text-[12.5px] font-medium text-ink">{alb.name}</div>
-              <div class="mt-0.5 truncate text-[11px] text-muted">
+              <div dir="auto" class="truncate text-[12.5px] font-medium text-ink">{alb.name}</div>
+              <div dir="auto" class="mt-0.5 truncate text-[11px] text-muted">
                 {alb.artists.join(", ")}{alb.releaseDate ? ` • ${alb.releaseDate.slice(0, 4)}` : ""}
               </div>
             </div>
@@ -573,7 +573,7 @@
                   ownerName: pl.ownerName,
                 })}
               oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
-              class="spox-cover-card group flex min-w-0 flex-col text-left"
+              class="spox-cover-card group flex min-w-0 flex-col text-start"
             >
               <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
                 <PlaylistCover
@@ -586,7 +586,7 @@
                 />
               </div>
               {@render playlistName(pl, "text-[12.5px]")}
-              <div class="mt-0.5 truncate text-[11px] text-accent-soft">
+              <div dir="auto" class="mt-0.5 truncate text-[11px] text-accent-soft">
                 {t("{0} parça", pl.complete ? pl.readyCount : `${pl.readyCount} / ${pl.total}`)}
               </div>
             </button>
@@ -621,7 +621,7 @@
               type="button"
               onclick={() => void spotifyStore.playTrack(item.track)}
               oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: item.track })}
-              class="spox-cv-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+              class="spox-cv-row flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.05]"
             >
               {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                 {#if item.track.albumImageUrl}
@@ -640,7 +640,7 @@
               {/if}
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
+                  <span dir="auto" class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                     {item.track.name}
                   </span>
                   {#if item.hasLyrics}
@@ -649,7 +649,7 @@
                     </span>
                   {/if}
                 </div>
-                <div class="truncate text-[11.5px] text-muted">
+                <div dir="auto" class="truncate text-[11.5px] text-muted">
                   {item.track.artists.join(", ")} • {item.track.albumName}
                 </div>
               </div>
@@ -683,7 +683,7 @@
         <div class="flex flex-wrap gap-1.5">
           {#each localFolders as folder (folder)}
             <span class="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-dim">
-              <span class="max-w-72 truncate">{folder}</span>
+              <span dir="auto" class="max-w-72 truncate">{folder}</span>
               <button
                 type="button"
                 onclick={() => void removeLocalFolder(folder)}
@@ -719,7 +719,7 @@
           <div class="mb-2 flex items-center justify-between gap-2 text-xs">
             <div class="min-w-0">
               <span class="font-medium text-accent-soft">{activeLocalFile.title}</span>
-              <span class="ml-1.5 text-muted">• {activeLocalFile.artist}</span>
+              <span class="ms-1.5 text-muted">• {activeLocalFile.artist}</span>
             </div>
             <span class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-mid">
               {activeLocalFile.ext}
@@ -742,16 +742,16 @@
             <button
               type="button"
               onclick={() => playLocalFile(file)}
-              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.05]"
             >
               <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] {isPlayingLocal ? 'text-accent-soft' : 'text-faint'}">
                 <Icon name="music" size={14} />
               </div>
               <div class="min-w-0 flex-1">
-                <div class="truncate text-[13px] font-medium {isPlayingLocal ? 'text-accent-soft' : 'text-ink'}">
+                <div dir="auto" class="truncate text-[13px] font-medium {isPlayingLocal ? 'text-accent-soft' : 'text-ink'}">
                   {file.title}
                 </div>
-                <div class="truncate text-[11.5px] text-muted">{file.artist}</div>
+                <div dir="auto" class="truncate text-[11.5px] text-muted">{file.artist}</div>
               </div>
               <span class="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-mid">
                 {file.ext}
@@ -789,7 +789,7 @@
               oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track }, {
                 play: () => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined),
               })}
-              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+              class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.05]"
             >
               {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                 {#if entry.track.albumImageUrl}
@@ -807,10 +807,10 @@
                 {/if}
               {/if}
               <div class="min-w-0 flex-1">
-                <div class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
+                <div dir="auto" class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                   {entry.track.name}
                 </div>
-                <div class="truncate text-[11.5px] text-muted">
+                <div dir="auto" class="truncate text-[11.5px] text-muted">
                   {entry.track.artists.join(", ")} • {entry.track.albumName}
                 </div>
               </div>
@@ -868,7 +868,7 @@
                   </div>
                 {/if}
               </div>
-              <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">
+              <div dir="auto" class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">
                 {artist.name}
               </div>
               <span class="mt-0.5 text-[11px] text-muted">

@@ -99,9 +99,9 @@
                   : 'bg-white/[0.05]'} {i > 0 && i === news.length - 1 && i % 2 === 1 ? 'sm:col-span-2' : ''}"
               >
                 {#if item.title}
-                  <div class="font-semibold text-ink {i === 0 ? 'text-[14.5px]' : 'text-[13.5px]'}">{item.title}</div>
+                  <div class="font-semibold text-ink {i === 0 ? 'text-[14.5px]' : 'text-[13.5px]'}" dir="auto">{item.title}</div>
                 {/if}
-                <p class="mt-0.5 text-[12.5px] leading-normal text-dim">{item.text}</p>
+                <p class="mt-0.5 text-[12.5px] leading-normal text-dim" dir="auto">{item.text}</p>
               </li>
             {/each}
           </ul>
@@ -115,7 +115,7 @@
             {#each fixes as item, i (i)}
               <li class="flex gap-2.5 text-[12.5px] leading-normal text-mid">
                 <Icon name="check" size={13} class="mt-[3px] shrink-0 text-mid" />
-                <span>
+                <span class="min-w-0 flex-1" dir="auto">
                   {#if item.title}<span class="font-medium text-soft">{item.title}:</span>{/if}
                   {item.text}
                 </span>

@@ -20,7 +20,7 @@
 
 <!-- Those who ask on Discord to join the Jam. They wait until the user answers. -->
 <div
-  class={floating ? "pointer-events-none fixed top-14 right-4 z-40 w-72" : "shrink-0"}
+  class={floating ? "pointer-events-none fixed top-14 end-4 z-40 w-72" : "shrink-0"}
   aria-live="polite"
 >
   {#each discordStore.requests.slice(0, 3) as request (request.id)}
@@ -33,7 +33,7 @@
         <div class="flex items-center gap-3">
           <Faces people={[request]} size={36} />
           <div class="min-w-0 flex-1">
-            <div class="truncate text-[13px] font-semibold text-ink">{request.name}</div>
+            <div dir="auto" class="truncate text-[13px] font-semibold text-ink">{request.name}</div>
             <div class="text-[11.5px] text-dim">{t("Discord'dan Jam'ine katılmak istiyor")}</div>
           </div>
         </div>

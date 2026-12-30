@@ -10,7 +10,7 @@
 {#if along}
   <section
     aria-label={t("Eşlik et")}
-    class="mx-2 mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-xl bg-accent/10 pr-1.5 pl-3 text-[12.5px]"
+    class="mx-2 mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-xl bg-accent/10 pe-1.5 ps-3 text-[12.5px]"
   >
     <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-track text-mid">
       {#if along.userImageUrl}
@@ -19,9 +19,9 @@
         <Icon name="user" size={12} />
       {/if}
     </span>
-    <span class="min-w-0 truncate font-medium text-ink">{t("{0} ile dinliyorsun", along.userName)}</span>
+    <span dir="auto" class="min-w-0 truncate font-medium text-ink">{t("{0} ile dinliyorsun", along.userName)}</span>
     {#if along.waiting}
-      <span class="min-w-0 truncate text-dim">{t("Sıradaki şarkısı bekleniyor")}</span>
+      <span dir="auto" class="min-w-0 truncate text-dim">{t("Sıradaki şarkısı bekleniyor")}</span>
     {/if}
     <span class="flex-1"></span>
     <button

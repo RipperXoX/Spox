@@ -139,7 +139,7 @@
           />
           <span>{t("Onaylamadan sıraya al")}</span>
         </div>
-        <button type="button" disabled={busy} onclick={() => void change(disconnectKick)} class="{BUTTON} ml-auto">
+        <button type="button" disabled={busy} onclick={() => void change(disconnectKick)} class="{BUTTON} ms-auto">
           {t("Bağlantıyı kes")}
         </button>
       </div>
@@ -151,7 +151,7 @@
           void connect();
         }}
       >
-        <ol class="list-decimal space-y-3 pl-4 marker:font-semibold marker:text-dim">
+        <ol class="list-decimal space-y-3 ps-4 marker:font-semibold marker:text-dim">
           <li>
             {t("Kick'te Ayarlar > Developer sayfasını aç ve yeni bir uygulama oluştur. Kick bunun için iki adımlı doğrulama ister.")}
             <button

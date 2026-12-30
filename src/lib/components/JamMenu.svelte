@@ -8,7 +8,7 @@
   let root = $state<HTMLElement | null>(null);
 
   const ITEM =
-    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] text-ink transition-colors hover:bg-white/[0.08]";
+    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-[12.5px] text-ink transition-colors hover:bg-white/[0.08]";
 
   function choose(action: () => void) {
     open = false;
@@ -46,7 +46,7 @@
       <div
         role="menu"
         aria-label="Jam"
-        class="absolute top-full right-0 z-30 mt-1 w-52 rounded-xl bg-raised p-1 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.1]"
+        class="absolute top-full end-0 z-30 mt-1 w-52 rounded-xl bg-raised p-1 shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.1]"
       >
         <button type="button" role="menuitem" class={ITEM} onclick={() => choose(() => void jamStore.start())}>
           <Icon name="plus" size={14} class="shrink-0 text-dim" />

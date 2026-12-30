@@ -160,7 +160,7 @@
           <button
             type="button"
             onclick={() => void pickPlaylist(pl.id, pl.name)}
-            class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.08]"
+            class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-white/[0.08]"
           >
             <PlaylistCover
               playlistId={pl.id} imageUrl={pl.imageUrl}
@@ -171,7 +171,7 @@
               iconSize={12}
             />
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[12px] font-medium text-ink">{pl.name}</div>
+              <div dir="auto" class="truncate text-[12px] font-medium text-ink">{pl.name}</div>
               <div class="text-[10px] text-muted">{t("{0} parça", pl.trackCount)}</div>
             </div>
             <Icon name="plus" size={12} class="shrink-0 text-muted" />

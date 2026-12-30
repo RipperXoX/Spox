@@ -10,7 +10,7 @@
 <div class="spox-cover-wall" aria-hidden="true">
   <div class="spox-cover-wall-rows">
     {#each ROWS as start, row (row)}
-      <div class="flex gap-3" style={`margin-left: ${row % 2 ? -64 : 0}px`}>
+      <div dir="ltr" class="flex gap-3" style={`margin-left: ${row % 2 ? -64 : 0}px`}>
         {#each covers as _, i (i)}
           <img
             src={cachedCoverUrl(covers[(start + i) % covers.length], 128)}

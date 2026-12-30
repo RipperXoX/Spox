@@ -18,7 +18,7 @@
 </script>
 
 <script lang="ts">
-  import { locale, t } from "../i18n";
+  import { locale, onward, t } from "../i18n";
   import { songTime } from "../format";
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
@@ -283,7 +283,7 @@
 
   const PREVIEW_COUNT = 6;
   const PHOTO_MENU_ITEM =
-    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]";
+    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]";
   const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-6";
 
   // Deterministic subtle ambient hue per account name (pure CSS, zero network/GPU cost).
@@ -457,7 +457,7 @@
   function scrollRow(el: HTMLDivElement | null, dir: -1 | 1) {
     if (!el) return;
     const step = Math.max(320, Math.round(el.clientWidth * 0.72));
-    el.scrollBy({ left: dir * step, behavior: "smooth" });
+    el.scrollBy({ left: dir * onward * step, behavior: "smooth" });
   }
 
   function handleRowWheel(e: WheelEvent, el: HTMLDivElement | null) {
@@ -465,7 +465,7 @@
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     if (e.shiftKey && e.deltaY !== 0) {
       e.preventDefault();
-      el.scrollLeft += e.deltaY;
+      el.scrollLeft += e.deltaY * onward;
     }
   }
 
@@ -536,7 +536,7 @@
         </div>
       {/if}
     </div>
-    <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">{person.name}</div>
+    <div dir="auto" class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink">{person.name}</div>
     <div class="mt-0.5 text-[10.5px] text-muted">{person.isArtist ? t("Sanatçı") : t("Kullanıcı")}</div>
   </button>
 {/snippet}
@@ -553,7 +553,7 @@
         tabsStore.openPlaylistTab(pl);
       }
     }}
-    class="spox-cv-card spox-cover-card group flex min-w-0 cursor-pointer flex-col text-left"
+    class="spox-cv-card spox-cover-card group flex min-w-0 cursor-pointer flex-col text-start"
   >
     <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
       <PlaylistCover
@@ -570,16 +570,16 @@
           e.stopPropagation();
           void spotifyStore.playContext(pl.uri, false);
         }}
-        class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
+        class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
         title={t("Listeyi çal")}
         aria-label={t("{0} listesini çal", pl.name)}
       >
         <Icon name="play" size={15} />
       </button>
     </div>
-    <div class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
+    <div dir="auto" class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
     <div class="mt-0.5 flex h-6 items-center justify-between gap-1.5">
-      <span class="truncate text-[11px] text-muted">
+      <span dir="auto" class="truncate text-[11px] text-muted">
         {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : pl.description || pl.ownerName}
       </span>
       {#if isOtherUser}
@@ -763,7 +763,7 @@
             </span>
           {/if}
         </div>
-        <h1 class="spox-profile-name mt-1 truncate font-extrabold text-ink" title={displayName}>
+        <h1 dir="auto" class="spox-profile-name mt-1 truncate font-extrabold text-ink" title={displayName}>
           {displayName}
         </h1>
 
@@ -891,7 +891,7 @@
           <div
             bind:this={topArtistsRowEl}
             onwheel={(e) => handleRowWheel(e, topArtistsRowEl)}
-            class="no-scrollbar -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+            class="no-scrollbar -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
           >
           {#each topArtists as artist (artist.id)}
             <button
@@ -916,7 +916,7 @@
                   </div>
                 {/if}
               </div>
-              <div class="w-full truncate text-[12.5px] font-medium text-ink">{artist.name}</div>
+              <div dir="auto" class="w-full truncate text-[12.5px] font-medium text-ink">{artist.name}</div>
               <div class="mt-0.5 text-[10.5px] text-muted">{t("Sanatçı")}</div>
             </button>
           {/each}
@@ -938,9 +938,9 @@
                 type="button"
                 onclick={() => void spotifyStore.playTrack(track)}
                 oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
-                class="flex min-w-0 flex-1 items-center gap-3 text-left"
+                class="flex min-w-0 flex-1 items-center gap-3 text-start"
               >
-                <span class="w-5 text-right text-xs tabular-nums text-faint">{idx + 1}</span>
+                <span class="w-5 text-end text-xs tabular-nums text-faint">{idx + 1}</span>
                 {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
                   {#if track.albumImageUrl}
                     <img
@@ -957,13 +957,13 @@
                   {/if}
                 {/if}
                 <div class="min-w-0 flex-1">
-                  <div class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
+                  <div dir="auto" class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                     {track.name}
                   </div>
-                  <div class="truncate text-[11.5px] text-muted">{track.artists.join(", ")}</div>
+                  <div dir="auto" class="truncate text-[11.5px] text-muted">{track.artists.join(", ")}</div>
                 </div>
               </button>
-              <span class="hidden max-w-44 truncate text-xs text-muted md:inline">
+              <span dir="auto" class="hidden max-w-44 truncate text-xs text-muted md:inline">
                 {track.albumName}
               </span>
               <div class="flex shrink-0 items-center gap-1">
@@ -984,7 +984,7 @@
                   <Icon name={liked ? "heart-filled" : "heart"} size={14} />
                 </button>
               </div>
-              <span class="w-10 text-right text-xs tabular-nums text-faint">
+              <span class="w-10 text-end text-xs tabular-nums text-faint">
                 {songTime(track.durationMs)}
               </span>
             </div>

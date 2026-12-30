@@ -137,6 +137,8 @@
 
   .label { font-size: 10.5px; line-height: 1.35; font-weight: 700; letter-spacing: 0.07em; color: var(--accent); white-space: nowrap; }
   .compact .label { font-size: 9.5px; }
+  /* Joined letters must not be pulled apart. */
+  .label:lang(ar), .label:lang(hi), .label:lang(bn) { letter-spacing: 0; }
 
   /* Layouts */
   .compact .widget { width: calc(310px * var(--wide)); gap: 11px; padding: 8px 15px 8px 8px; }
@@ -322,7 +324,21 @@
   /** These are not there unless asked for, all the others are. */
   const EXTRAS = ["album", "label"];
   const FONTS = ["default", "modern", "serif", "mono", "hand", "poster"];
-  const LABELS = { tr: "ŞU AN ÇALIYOR", en: "NOW PLAYING" };
+  const LABELS = {
+    tr: "ŞU AN ÇALIYOR",
+    en: "NOW PLAYING",
+    zh: "正在播放",
+    hi: "अभी चल रहा है",
+    es: "ESTÁ SONANDO",
+    ar: "قيد التشغيل الآن",
+    fr: "EN COURS DE LECTURE",
+    bn: "এখন বাজছে",
+    pt: "TOCANDO AGORA",
+    ru: "СЕЙЧАС ИГРАЕТ",
+    id: "SEDANG DIPUTAR",
+    de: "LÄUFT GERADE",
+    ja: "再生中",
+  };
   /** The least free space on each side of the card: its shadow needs that much, and grows with it. */
   const ROOM = 10;
   const roomAt = (zoom) => ROOM * Math.max(1, zoom);
@@ -394,7 +410,9 @@
     };
     root.style.setProperty("--out", outs[anim] || "none");
     root.style.setProperty("--wide", numberIn(params.get("wide"), 70, 180, 100) / 100);
-    el("label").textContent = LABELS[pick("lang", Object.keys(LABELS), "tr")];
+    const lang = pick("lang", Object.keys(LABELS), "en");
+    el("label").lang = lang;
+    el("label").textContent = LABELS[lang];
 
     accent = isColour(params.get("accent")) ? params.get("accent") : "38d9e8";
     accentFromCover = params.get("accentFrom") === "cover";

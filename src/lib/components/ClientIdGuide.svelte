@@ -68,20 +68,20 @@
   </div>
 {/snippet}
 
-<div class="space-y-4 rounded-xl bg-page p-4 text-left text-[11.5px] leading-relaxed text-mid ring-1 ring-white/[0.06]">
+<div class="space-y-4 rounded-xl bg-page p-4 text-start text-[11.5px] leading-relaxed text-mid ring-1 ring-white/[0.06]">
   <p>
     {t("Resmi DRM motoru, sana ait ücretsiz bir Spotify kimliğiyle çalışır. Bunu bir kez yapman yeterli. Spotify Premium gerekir.")}
   </p>
 
   <section class="space-y-2.5">
     {@render heading(1, t("Spotify'da uygulama oluştur"))}
-    <div class="space-y-2.5 pl-[30px]">
+    <div class="space-y-2.5 ps-[30px]">
       <p>{t("Açılan sayfada giriş yap ve formu şu bilgilerle doldur:")}</p>
       <dl class="divide-y divide-white/[0.05] rounded-lg bg-white/[0.03] ring-1 ring-white/[0.06]">
         {#each formFields as field (field.label)}
-          <div class="flex items-center gap-3 py-1 pr-1.5 pl-3">
+          <div class="flex items-center gap-3 py-1 pe-1.5 ps-3">
             <dt class="w-28 shrink-0 text-mid">{field.label}</dt>
-            <dd class="min-w-0 flex-1 truncate font-mono text-[11px] text-soft">{field.value}</dd>
+            <dd dir="auto" class="min-w-0 flex-1 truncate font-mono text-[11px] text-soft">{field.value}</dd>
             <button
               type="button"
               onclick={() => void copyField(field)}
@@ -114,7 +114,7 @@
 
   <section class="space-y-2.5">
     {@render heading(2, t("Client ID'yi kopyala ve Spox'a dön"))}
-    <div class="space-y-2 pl-[30px]">
+    <div class="space-y-2 ps-[30px]">
       <p>
         {t("Kaydedince açılan sayfada")} <strong class="font-medium text-soft">Client ID</strong> {t("yazar. Kopyalayıp Spox'a dön, buraya kendiliğinden gelir. Client secret gerekmez, onu kimseyle paylaşma.")}
       </p>
@@ -138,7 +138,7 @@
 
   <section class="space-y-2.5">
     {@render heading(3, t("Hesabını bağla"))}
-    <div class="space-y-2 pl-[30px]">
+    <div class="space-y-2 ps-[30px]">
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"

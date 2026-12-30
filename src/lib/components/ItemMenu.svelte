@@ -12,7 +12,7 @@
 
   type IconName = import("svelte").ComponentProps<typeof Icon>["name"];
 
-  const ROW = "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/[0.07]";
+  const ROW = "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start hover:bg-white/[0.07]";
 
   let width = $state(0);
   let height = $state(0);
@@ -51,7 +51,7 @@
 {#snippet row(icon: IconName, label: string, action: () => void, look = "text-soft")}
   <button type="button" role="menuitem" onclick={action} class="{ROW} {look}">
     <Icon name={icon} size={13} />
-    <span class="min-w-0 truncate">{label}</span>
+    <span dir="auto" class="min-w-0 truncate">{label}</span>
   </button>
 {/snippet}
 
@@ -79,7 +79,7 @@
       onclick={(e) => e.stopPropagation()}
       onkeydown={() => {}}
     >
-      <div class="truncate px-2.5 py-1.5 text-[11px] font-medium text-muted">
+      <div dir="auto" class="truncate px-2.5 py-1.5 text-[11px] font-medium text-muted">
         {target.kind === "track" ? target.track.name : target.name}
       </div>
 
@@ -116,7 +116,8 @@
               <button
                 type="button"
                 onclick={() => run(() => void playlistEdits.addSongs(pl.id, pl.name, [track]))}
-                class="block w-full truncate rounded-lg px-2 py-1.5 text-left text-[11.5px] text-dim hover:bg-white/[0.08] hover:text-white"
+                dir="auto"
+                class="block w-full truncate rounded-lg px-2 py-1.5 text-start text-[11.5px] text-dim hover:bg-white/[0.08] hover:text-white"
               >
                 {pl.name}
               </button>

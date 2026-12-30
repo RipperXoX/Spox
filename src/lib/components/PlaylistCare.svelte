@@ -142,11 +142,11 @@
 {#snippet found(song: FoundSong)}
   <label class="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-white/[0.04]">
     <input type="checkbox" class="h-3.5 w-3.5 accent-accent" bind:checked={picked[song.at]} />
-    <span class="min-w-0 flex-1 truncate">
+    <span dir="auto" class="min-w-0 flex-1 truncate">
       <span class="text-ink">{song.name || t("Adı bilinmeyen şarkı")}</span>
       {#if song.artists.length}<span class="text-mid"> · {song.artists.join(", ")}</span>{/if}
     </span>
-    <span class="hidden max-w-40 shrink-0 truncate text-[11.5px] text-muted sm:block">{song.album}</span>
+    <span dir="auto" class="hidden max-w-40 shrink-0 truncate text-[11.5px] text-muted sm:block">{song.album}</span>
     <span class="shrink-0 text-[11.5px] tabular-nums text-muted">
       {t("{0}. sıra{1}", song.at + 1, song.durationMs ? ` · ${length(song.durationMs)}` : "")}
     </span>
@@ -171,7 +171,7 @@
 
 {#snippet names(sign: string, colour: string, list: ListedSong[])}
   {#each list.slice(0, 100) as song, i (i)}
-    <div class="truncate">
+    <div dir="auto" class="truncate">
       <span class="inline-block w-4 font-semibold {colour}">{sign}</span>
       <span class="text-soft">{song.name || song.uri}</span>
       <span class="text-muted"> · {song.artists.join(", ")}</span>
@@ -196,7 +196,7 @@
     class="spox-pop-enter flex max-h-[min(44rem,88vh)] w-full max-w-2xl flex-col rounded-2xl bg-raised shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
   >
     <header class="flex items-center gap-4 px-5 pt-5 pb-4">
-      <h2 id="playlist-care-title" class="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
+      <h2 id="playlist-care-title" dir="auto" class="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">
         {name}
       </h2>
       {#if canEdit && !gone}
@@ -262,17 +262,17 @@
                   disabled={!details}
                   aria-expanded={details ? open : undefined}
                   onclick={() => (opened = open ? null : snapshot.id)}
-                  class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  class="flex min-w-0 flex-1 items-center gap-2.5 text-start"
                 >
                   <Icon
                     name="chevron-right"
                     size={12}
-                    class="shrink-0 text-muted transition-transform {open ? 'rotate-90' : ''} {details
+                    class="shrink-0 text-muted transition-transform {open ? 'rotate-90 rtl:-rotate-90' : ''} {details
                       ? ''
                       : 'invisible'}"
                   />
                   <span class="min-w-0">
-                    <span class="block truncate text-ink">
+                    <span dir="auto" class="block truncate text-ink">
                       {when(snapshot.takenAt)}{i === 0 && !gone ? t(" (şimdiki hali)") : ""}
                     </span>
                     <span class="block text-[11.5px] text-mid">

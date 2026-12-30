@@ -188,7 +188,7 @@
       {/each}
     </div>
     <div class="flex items-center justify-between gap-3">
-      <span class="truncate text-[13px] font-semibold opacity-80">Blend · {name}</span>
+      <span dir="auto" class="truncate text-[13px] font-semibold opacity-80">Blend · {name}</span>
       <span class="flex shrink-0 gap-2">
         {#if hasSound}
           {@const label = sound ? t("Sesi kapat") : t("Sesi aç")}
@@ -276,7 +276,7 @@
             <li class="rise" style="--wait: {350 + i * 220}ms">
               <Faces people={[share.person]} size={60} />
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-[17px] font-semibold">{share.person.name}</span>
+                <span dir="auto" class="block truncate text-[17px] font-semibold">{share.person.name}</span>
                 <span class="track">
                   <span class="grow" style="width: {(share.songs / shares[0].songs) * 100}%; --wait: {600 + i * 220}ms"></span>
                 </span>
@@ -295,7 +295,7 @@
                 {#if artist.imageUrl}<img src={cachedCoverUrl(artist.imageUrl, 60)} alt="" />{:else}<Icon name="music" size={20} />{/if}
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-[17px] font-semibold">{artist.name}</span>
+                <span dir="auto" class="block truncate text-[17px] font-semibold">{artist.name}</span>
                 <span class="track">
                   <span class="grow" style="width: {(artist.songs / topArtists[0].songs) * 100}%; --wait: {600 + i * 220}ms"></span>
                 </span>

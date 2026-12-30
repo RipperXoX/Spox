@@ -112,7 +112,8 @@
         type="button"
         bind:this={lineEls[idx]}
         onclick={() => spotifyStore.seekTo(line.timeMs)}
-        class="block w-full rounded-lg px-2 py-1 text-left text-[13.5px] leading-snug transition-colors hover:bg-white/[0.04] {isCurrent
+        dir="auto"
+        class="block w-full rounded-lg px-2 py-1 text-start text-[13.5px] leading-snug transition-colors hover:bg-white/[0.04] {isCurrent
           ? 'font-medium text-ink'
           : isPast
             ? 'text-faint'

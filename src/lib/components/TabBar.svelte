@@ -395,7 +395,7 @@
       onmouseenter={() => (activeIdx = navIdx)}
       onclick={() => openQuickProfile(person)}
       oncontextmenu={(e) => itemMenu.show(e, { kind: "user", uri: person.uri, name: person.name }, { onLeave: closeDropdown })}
-      class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+      class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors {activeIdx === navIdx
         ? 'bg-white/[0.08]'
         : 'hover:bg-white/[0.06]'}"
     >
@@ -411,8 +411,8 @@
         </div>
       {/if}
       <div class="min-w-0 flex-1">
-        <div class="truncate text-[13px] font-medium text-ink">{person.name}</div>
-        <div class="truncate text-[11.5px] text-mid">{t("Profil")}</div>
+        <div dir="auto" class="truncate text-[13px] font-medium text-ink">{person.name}</div>
+        <div dir="auto" class="truncate text-[11.5px] text-mid">{t("Profil")}</div>
       </div>
     </button>
   {/each}
@@ -432,7 +432,7 @@
 
 <!-- On macOS the system draws its own window buttons over the left end of this bar. -->
 <header
-  class="spox-clear relative z-30 flex h-12 shrink-0 items-center bg-page {IS_MAC ? 'pl-[84px]' : 'pl-3'}"
+  class="spox-clear relative z-30 flex h-12 shrink-0 items-center bg-page {IS_MAC ? 'ps-[84px]' : 'ps-3'}"
 >
   <!-- Left: Brand + Back/Forward history -->
   <div class="flex shrink-0 items-center gap-2">
@@ -520,7 +520,7 @@
 
       {#if dropdownOpen && quickQuery.trim().length === 0 && recentSearches.length > 0}
         <div
-          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute start-0 end-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           <div class="flex items-center justify-between px-3.5 pt-2.5 pb-1">
             <span class="text-[10.5px] font-medium text-faint">{t("Son Aramalar")}</span>
@@ -548,7 +548,7 @@
                 <button
                   type="button"
                   onclick={() => void playQuickTrack(item.track)}
-                  class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-left"
+                  class="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-2 text-start"
                 >
                   <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
                     {#if item.track.albumImageUrl}
@@ -564,8 +564,8 @@
                     {/if}
                   </div>
                   <div class="min-w-0 flex-1">
-                    <div class="truncate text-[13px] font-medium text-ink">{item.track.name}</div>
-                    <div class="truncate text-[11px] text-mid">
+                    <div dir="auto" class="truncate text-[13px] font-medium text-ink">{item.track.name}</div>
+                    <div dir="auto" class="truncate text-[11px] text-mid">
                       {t("Şarkı • {0}", item.track.artists.join(", "))}
                     </div>
                   </div>
@@ -587,7 +587,7 @@
         </div>
       {:else if dropdownOpen && quickQuery.trim().length > 0}
         <div
-          class="spox-pop-enter absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
+          class="spox-pop-enter absolute start-0 end-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-2xl bg-raised shadow-[0_20px_56px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.09]"
         >
           {#if (quickLoading || quickPeopleLoading) && !hasQuickResults}
             <div class="px-4 py-5 text-center text-xs text-muted">{t("Aranıyor...")}</div>
@@ -614,14 +614,14 @@
                         play: () => void playQuickTrack(track),
                         onLeave: closeDropdown,
                       })}
-                    class="group flex items-center rounded-xl pr-2 transition-colors {activeIdx === navIdx
+                    class="group flex items-center rounded-xl pe-2 transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
                   >
                   <button
                     type="button"
                     onclick={() => void playQuickTrack(track)}
-                    class="flex min-w-0 flex-1 items-center gap-3 py-2 pr-2 pl-2.5 text-left"
+                    class="flex min-w-0 flex-1 items-center gap-3 py-2 pe-2 ps-2.5 text-start"
                   >
                     <div class="relative h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
                       {#if track.albumImageUrl}
@@ -643,8 +643,8 @@
                     </div>
 
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-ink">{track.name}</div>
-                      <div class="truncate text-[11.5px] text-mid">
+                      <div dir="auto" class="truncate text-[13px] font-medium text-ink">{track.name}</div>
+                      <div dir="auto" class="truncate text-[11.5px] text-mid">
                         {track.artists.join(", ")}
                       </div>
                     </div>
@@ -669,7 +669,7 @@
                     onmouseenter={() => (activeIdx = navIdx)}
                     onclick={() => openQuickPlaylist(pl)}
                     oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" }, { onLeave: closeDropdown })}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
                   >
@@ -682,8 +682,8 @@
                       iconSize={14}
                     />
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-ink">{pl.name}</div>
-                      <div class="truncate text-[11.5px] text-mid">
+                      <div dir="auto" class="truncate text-[13px] font-medium text-ink">{pl.name}</div>
+                      <div dir="auto" class="truncate text-[11.5px] text-mid">
                         {t("Çalma Listesi • {0}", pl.ownerName)}
                       </div>
                     </div>
@@ -702,7 +702,7 @@
                     onmouseenter={() => (activeIdx = navIdx)}
                     onclick={() => openQuickArtist(artist)}
                     oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name }, { onLeave: closeDropdown })}
-                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors {activeIdx === navIdx
+                    class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors {activeIdx === navIdx
                       ? 'bg-white/[0.08]'
                       : 'hover:bg-white/[0.06]'}"
                   >
@@ -718,8 +718,8 @@
                       </div>
                     {/if}
                     <div class="min-w-0 flex-1">
-                      <div class="truncate text-[13px] font-medium text-ink">{artist.name}</div>
-                      <div class="truncate text-[11.5px] text-mid">{t("Sanatçı")}</div>
+                      <div dir="auto" class="truncate text-[13px] font-medium text-ink">{artist.name}</div>
+                      <div dir="auto" class="truncate text-[11.5px] text-mid">{t("Sanatçı")}</div>
                     </div>
                   </button>
                 {/each}
@@ -734,10 +734,10 @@
           <button
             type="button"
             onclick={openFullSearch}
-            class="flex w-full items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5 text-left text-xs text-dim transition-colors hover:bg-white/[0.06] hover:text-white"
+            class="flex w-full items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5 text-start text-xs text-dim transition-colors hover:bg-white/[0.06] hover:text-white"
           >
-            <span class="truncate">{t("“{0}” için tüm sonuçları gör", quickQuery.trim())}</span>
-            <span class="ml-2 shrink-0 text-[11px] text-muted">Enter ↵</span>
+            <span dir="auto" class="truncate">{t("“{0}” için tüm sonuçları gör", quickQuery.trim())}</span>
+            <span class="ms-2 shrink-0 text-[11px] text-muted">Enter ↵</span>
           </button>
         </div>
       {/if}
@@ -753,7 +753,7 @@
   ></div>
 
   <!-- Right actions -->
-  <div class="flex shrink-0 items-center gap-1 pr-2">
+  <div class="flex shrink-0 items-center gap-1 pe-2">
     {#if spotifyStore.isAuthenticated}
       <button
         type="button"
@@ -779,7 +779,7 @@
       <button
         type="button"
         onclick={() => tabsStore.openTab({ id: "profile", title: t("Profil"), kind: "profile" })}
-        class="flex h-8 items-center gap-2 rounded-full pl-1 pr-2.5 text-[12px] font-medium transition-colors {tabsStore.activeTab?.kind === 'profile'
+        class="flex h-8 items-center gap-2 rounded-full ps-1 pe-2.5 text-[12px] font-medium transition-colors {tabsStore.activeTab?.kind === 'profile'
           ? 'bg-white/[0.1] text-ink'
           : 'bg-white/[0.045] text-dim ring-1 ring-white/[0.06] hover:bg-white/[0.09] hover:text-white'}"
         title={spotifyStore.user?.displayName ? t("Profil ({0})", spotifyStore.user.displayName) : t("Profil")}
@@ -796,7 +796,7 @@
             <Icon name="user" size={14} />
           </span>
         {/if}
-        <span class="hidden max-w-24 truncate sm:inline">
+        <span dir="auto" class="hidden max-w-24 truncate sm:inline">
           {spotifyStore.user?.displayName ?? t("Profil")}
         </span>
       </button>
@@ -837,13 +837,13 @@
   </div>
 
   <!-- Integrated native window controls -->
-  <div class="{IS_MAC ? 'hidden' : 'flex'} h-full shrink-0 items-stretch border-l border-white/[0.05]">
+  <div class="{IS_MAC ? 'hidden' : 'flex'} h-full shrink-0 items-stretch border-s border-white/[0.05]">
     <button
       type="button"
       onclick={minimizeWin}
       class="flex w-11 items-center justify-center text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
       title={t("Simge durumuna küçült")}
-      aria-label={t("Küçült")}
+      aria-label={t("Simge durumuna küçült")}
     >
       <Icon name="win-min" size={13} />
     </button>

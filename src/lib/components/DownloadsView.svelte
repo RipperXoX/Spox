@@ -262,7 +262,7 @@
   {#if progress}
     <div class="mb-5 rounded-2xl bg-accent/10 p-3.5 ring-1 ring-accent/30">
       <div class="flex items-center justify-between gap-3 text-xs text-ink">
-        <span class="min-w-0 flex-1 truncate">{t("İndiriliyor:")} <strong>{progress.trackName}</strong></span>
+        <span dir="auto" class="min-w-0 flex-1 truncate">{t("İndiriliyor:")} <strong>{progress.trackName}</strong></span>
         <span class="shrink-0 tabular-nums text-accent-soft">{progress.current} / {progress.total}</span>
         <button
           type="button"
@@ -301,7 +301,7 @@
                 ownerName: pl.ownerName,
               })}
             oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
-            class="spox-cover-card group flex min-w-0 flex-col text-left"
+            class="spox-cover-card group flex min-w-0 flex-col text-start"
           >
             <div class="mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
@@ -313,8 +313,8 @@
                 iconSize={22}
               />
             </div>
-            <div class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
-            <div class="mt-0.5 truncate text-[11px] text-accent-soft">
+            <div dir="auto" class="truncate text-[12.5px] font-medium text-ink">{pl.name}</div>
+            <div dir="auto" class="mt-0.5 truncate text-[11px] text-accent-soft">
               {t("{0} parça", pl.complete ? pl.readyCount : `${pl.readyCount} / ${pl.total}`)}
             </div>
           </button>
@@ -345,7 +345,7 @@
             type="button"
             onclick={() => void spotifyStore.playTrack(item.track)}
             oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: item.track })}
-            class="flex min-w-0 flex-1 items-center gap-3 text-left"
+            class="flex min-w-0 flex-1 items-center gap-3 text-start"
           >
             {#if appState.ecoMode && appState.ecoHideRowCovers}
               <!-- Eco draws no row covers -->
@@ -364,7 +364,7 @@
             {/if}
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
+                <span dir="auto" class="truncate text-[13px] font-medium {active ? 'text-accent' : 'text-ink'}">
                   {item.track.name}
                 </span>
                 {#if isMissing(item)}
@@ -378,7 +378,7 @@
                   </span>
                 {/if}
               </div>
-              <div class="truncate text-[11.5px] text-muted">
+              <div dir="auto" class="truncate text-[11.5px] text-muted">
                 {item.track.artists.join(", ")}
                 {#if item.track.albumName}
                   <span class="opacity-50"> • </span>{item.track.albumName}

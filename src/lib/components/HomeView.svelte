@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-  import { t } from "../i18n";
+  import { onward, t } from "../i18n";
   import { timeAgo } from "../format";
   import { untrack } from "svelte";
   import {
@@ -197,7 +197,7 @@
   function scrollRow(el: HTMLDivElement | null, dir: -1 | 1) {
     if (!el) return;
     const step = Math.max(320, Math.round(el.clientWidth * 0.72));
-    el.scrollBy({ left: dir * step, behavior: "smooth" });
+    el.scrollBy({ left: dir * onward * step, behavior: "smooth" });
   }
 
   function handleRowWheel(e: WheelEvent, el: HTMLDivElement | null) {
@@ -205,7 +205,7 @@
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     if (e.shiftKey && e.deltaY !== 0) {
       e.preventDefault();
-      el.scrollLeft += e.deltaY;
+      el.scrollLeft += e.deltaY * onward;
     }
   }
 
@@ -220,7 +220,7 @@
   {@const playing = spotifyStore.isFrom(playlist.uri)}
   <div class="flex w-full min-w-0 items-center gap-1.5 {size} font-medium {playing ? 'text-ok' : 'text-ink'}">
     {#if playing}<PlayingBars />{/if}
-    <span class="truncate">{playlist.name}</span>
+    <span dir="auto" class="truncate">{playlist.name}</span>
   </div>
 {/snippet}
 
@@ -351,7 +351,7 @@
       <div
         bind:this={topRowEl}
         onwheel={(e) => handleRowWheel(e, topRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each mostPlayedPlaylists as pl (pl.id)}
           <div
@@ -360,7 +360,7 @@
             onclick={() => tabsStore.openPlaylistTab(pl)}
             oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
             onkeydown={(e) => e.key === "Enter" && tabsStore.openPlaylistTab(pl)}
-            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-left sm:w-44"
+            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-start sm:w-44"
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
@@ -374,7 +374,7 @@
               <button
                 type="button"
                 onclick={(e) => playPlaylistNow(e, pl)}
-                class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-accent-soft"
+                class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-accent-soft"
                 title={t("Hemen Oynat")}
                 aria-label={t("{0} oynat", pl.name)}
               >
@@ -383,7 +383,7 @@
             </div>
             {@render playlistName(pl, "text-[13px]")}
             <div class="mt-0.5 flex w-full min-w-0 items-center justify-between gap-1.5 text-[11.5px] text-muted">
-              <span class="truncate">
+              <span dir="auto" class="truncate">
                 {pl.trackCount > 0 ? t("{0} parça", pl.trackCount) : (pl.ownerName || t("Çalma Listesi"))}
               </span>
               {#if downloadsStore.isPlaylistFullyDownloaded(pl.id)}
@@ -455,13 +455,13 @@
       <div
         bind:this={mixesRowEl}
         onwheel={(e) => handleRowWheel(e, mixesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#if withFriends}
           <button
             type="button"
             onclick={() => (appState.blendModal = true)}
-            class="spox-cover-card group flex w-40 shrink-0 flex-col text-left sm:w-44"
+            class="spox-cover-card group flex w-40 shrink-0 flex-col text-start sm:w-44"
           >
             <span
               class="spox-blend mb-2.5 flex aspect-square w-full items-center justify-center rounded-2xl"
@@ -472,14 +472,14 @@
                   size={82}
                 />
                 <span
-                  class="z-10 -ml-5 flex h-[82px] w-[82px] items-center justify-center rounded-full border-2 border-dashed border-mid bg-white/[0.08] text-ink backdrop-blur-sm"
+                  class="z-10 -ms-5 flex h-[82px] w-[82px] items-center justify-center rounded-full border-2 border-dashed border-mid bg-white/[0.08] text-ink backdrop-blur-sm"
                 >
                   <Icon name="plus" size={26} />
                 </span>
               </span>
             </span>
-            <span class="w-full truncate text-[13px] font-medium text-ink">{t("Blend Oluştur")}</span>
-            <span class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">
+            <span dir="auto" class="w-full truncate text-[13px] font-medium text-ink">{t("Blend Oluştur")}</span>
+            <span dir="auto" class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">
               {t("Arkadaşınla zevkinizi tek listede birleştir")}
             </span>
           </button>
@@ -495,7 +495,7 @@
             oncontextmenu={(e) => itemMenu.show(e, { ...mix, kind: "playlist" })}
             onkeydown={(e) =>
               e.target === e.currentTarget && e.key === "Enter" && tabsStore.openPlaylistTab(mix)}
-            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-left sm:w-44"
+            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-start sm:w-44"
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl">
               <PlaylistCover
@@ -508,7 +508,7 @@
               <button
                 type="button"
                 onclick={(e) => playPlaylistNow(e, mix)}
-                class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
+                class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
                 title={t("Hemen Oynat")}
                 aria-label={t("{0} oynat", mix.name)}
               >
@@ -516,7 +516,7 @@
               </button>
             </div>
             {@render playlistName(mix, "text-[13px]")}
-            <div class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">{mix.description}</div>
+            <div dir="auto" class="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted">{mix.description}</div>
           </div>
           {/if}
         {:else}
@@ -524,7 +524,7 @@
             <button
               type="button"
               onclick={() => void spotifyStore.startRadioForSeed(artist.uri, artist.name)}
-              class="spox-cover-card group flex w-40 shrink-0 flex-col text-left sm:w-44"
+              class="spox-cover-card group flex w-40 shrink-0 flex-col text-start sm:w-44"
             >
               <PlaylistCover
                 imageUrl={artist.imageUrl}
@@ -533,10 +533,10 @@
                 roundedClass="rounded-xl"
                 iconSize={26}
               />
-              <div class="mt-2.5 w-full min-w-0 truncate text-[13px] font-medium text-ink">
+              <div dir="auto" class="mt-2.5 w-full min-w-0 truncate text-[13px] font-medium text-ink">
                 {t("{0} Radyosu", artist.name)}
               </div>
-              <div class="mt-0.5 w-full min-w-0 truncate text-[11px] text-muted">
+              <div dir="auto" class="mt-0.5 w-full min-w-0 truncate text-[11px] text-muted">
                 {t("{0} ve benzerleri", artist.name)}
               </div>
             </button>
@@ -577,7 +577,7 @@
       <div
         bind:this={recentRowEl}
         onwheel={(e) => handleRowWheel(e, recentRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each spotifyStore.recentTracks.slice(0, 16) as entry (entry.track.id + ":" + entry.playedAt)}
           {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
@@ -587,7 +587,7 @@
             oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track }, {
               play: () => void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined),
             })}
-            class="spox-cover-card group flex w-36 shrink-0 flex-col text-left sm:w-40"
+            class="spox-cover-card group flex w-36 shrink-0 flex-col text-start sm:w-40"
           >
             <div class="relative mb-2 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
               {#if entry.track.albumImageUrl}
@@ -603,15 +603,15 @@
                   <Icon name="music" size={22} />
                 </div>
               {/if}
-              <span class="absolute right-2 bottom-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
+              <span class="absolute end-2 bottom-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100">
                 <Icon name="play" size={13} />
               </span>
             </div>
-            <div class="w-full truncate text-[12.5px] font-medium {isCur ? 'text-accent-soft' : 'text-ink'}">
+            <div dir="auto" class="w-full truncate text-[12.5px] font-medium {isCur ? 'text-accent-soft' : 'text-ink'}">
               {entry.track.name}
             </div>
             <div class="mt-0.5 flex w-full items-center justify-between gap-1 text-[11px] text-muted">
-              <span class="truncate">{entry.track.artists.join(", ")}</span>
+              <span dir="auto" class="truncate">{entry.track.artists.join(", ")}</span>
               <span class="shrink-0 text-[10px] text-faint">{timeAgo(entry.playedAt)}</span>
             </div>
           </button>
@@ -662,7 +662,7 @@
       <div
         bind:this={artistRowEl}
         onwheel={(e) => handleRowWheel(e, artistRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each topArtists as artist (artist.id)}
           <button
@@ -687,7 +687,7 @@
                 </div>
               {/if}
             </div>
-            <div class="w-full truncate text-[13px] font-medium text-ink">{artist.name}</div>
+            <div dir="auto" class="w-full truncate text-[13px] font-medium text-ink">{artist.name}</div>
             <div class="mt-0.5 text-[11px] text-muted">{t("Sanatçı")}</div>
           </button>
         {/each}
@@ -731,14 +731,14 @@
       <div
         bind:this={allRowEl}
         onwheel={(e) => handleRowWheel(e, allRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -ml-2 flex gap-1 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pr-8"
+        class="no-scrollbar spox-scroll-x-mask -ms-2 flex gap-1 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pe-8"
       >
         {#each spotifyStore.playlists as pl (pl.id)}
           <button
             type="button"
             onclick={() => tabsStore.openPlaylistTab(pl)}
             oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
-            class="flex w-56 shrink-0 items-center gap-3 overflow-hidden rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]"
+            class="flex w-56 shrink-0 items-center gap-3 overflow-hidden rounded-xl p-2 text-start transition-colors hover:bg-white/[0.06]"
           >
             <PlaylistCover
               playlistId={pl.id} imageUrl={pl.imageUrl}
@@ -749,7 +749,7 @@
             />
             <div class="min-w-0 flex-1">
               {@render playlistName(pl, "text-[13px]")}
-              <div class="truncate text-[11.5px] text-muted">{t("{0} parça", pl.trackCount)}</div>
+              <div dir="auto" class="truncate text-[11.5px] text-muted">{t("{0} parça", pl.trackCount)}</div>
             </div>
           </button>
         {/each}
@@ -788,7 +788,7 @@
       <div
         bind:this={releasesRowEl}
         onwheel={(e) => handleRowWheel(e, releasesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth mr-[calc(-1*var(--page-x,0px))] pt-1 pl-px pr-8 pb-1"
+        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each newReleases as alb (alb.id)}
           <div
@@ -798,7 +798,7 @@
             oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: alb.uri, name: alb.name })}
             onkeydown={(e) =>
               e.key === "Enter" && tabsStore.openAlbumTab({ id: alb.id, uri: alb.uri, name: alb.name })}
-            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-left sm:w-44"
+            class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-start sm:w-44"
           >
             <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-xl bg-white/[0.05]">
               {#if alb.imageUrl}
@@ -820,15 +820,15 @@
                   e.stopPropagation();
                   void spotifyStore.playContext(alb.uri, false);
                 }}
-                class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-accent-soft"
+                class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 hover:bg-accent-soft"
                 title={t("Albümü Oynat")}
                 aria-label={t("{0} oynat", alb.name)}
               >
                 <Icon name="play" size={14} />
               </button>
             </div>
-            <div class="w-full min-w-0 truncate text-[13px] font-medium text-ink">{alb.name}</div>
-            <div class="mt-0.5 w-full min-w-0 truncate text-[11.5px] text-muted">
+            <div dir="auto" class="w-full min-w-0 truncate text-[13px] font-medium text-ink">{alb.name}</div>
+            <div dir="auto" class="mt-0.5 w-full min-w-0 truncate text-[11.5px] text-muted">
               {alb.artists.join(", ")}{alb.releaseDate ? ` • ${alb.releaseDate.slice(0, 4)}` : ""}
             </div>
           </div>

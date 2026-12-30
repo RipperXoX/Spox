@@ -27,7 +27,7 @@
   {#each people.slice(0, most) as person, i (i)}
     <span
       class="flex items-center justify-center overflow-hidden rounded-full bg-track text-mid ring-1 ring-black/20"
-      style={`width: ${size}px; height: ${size}px; margin-left: ${i ? -size / 4 : 0}px`}
+      style={`width: ${size}px; height: ${size}px; margin-inline-start: ${i ? -size / 4 : 0}px`}
       title={person.name}
     >
       {#if person.imageUrl}
@@ -54,7 +54,7 @@
   {#if more > 0}
     <span
       class="flex items-center justify-center rounded-full bg-track text-[11px] font-semibold text-soft ring-1 ring-black/20"
-      style={`width: ${size}px; height: ${size}px; margin-left: ${-size / 4}px`}
+      style={`width: ${size}px; height: ${size}px; margin-inline-start: ${-size / 4}px`}
     >
       +{more}
     </span>

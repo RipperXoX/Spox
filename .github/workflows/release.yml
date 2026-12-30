@@ -54,11 +54,10 @@ jobs:
         id: notes
         shell: pwsh
         run: |
-          if (Test-Path "RELEASE_NOTES.md") {
-            $body = Get-Content -Raw -Encoding UTF8 "RELEASE_NOTES.md"
-          } else {
-            $body = "## Spox v__VERSION__`n`nYeni güncelleme yayınlandı."
-          }
+          # English first, the Turkish text folded under it. `releaseNotes.ts` takes the two apart.
+          $english = (Get-Content -Raw -Encoding UTF8 "RELEASE_NOTES.md").Trim()
+          $turkish = (Get-Content -Raw -Encoding UTF8 "RELEASE_NOTES.tr.md").Trim()
+          $body = "$english`n`n<details>`n<summary>Türkçe</summary>`n`n$turkish`n`n</details>"
           $delim = "SPOX_RELEASE_NOTES_EOF"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "body<<$delim"
           Add-Content -Path $env:GITHUB_OUTPUT -Value $body

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { percent, t } from "../i18n";
+  import { onward, percent, t } from "../i18n";
   import { fileSize } from "../format";
+  import { notesInLanguage, readReleaseNotes } from "../releaseNotes";
   import { onMount } from "svelte";
   import {
     listenUpdateProgress,
@@ -18,6 +19,12 @@
   }
 
   let { open, update, installing, errorText = null, onInstall, onClose }: Props = $props();
+
+  const notes = $derived(update?.notes ? notesInLanguage(update.notes) : "");
+  const changes = $derived.by(() => {
+    const { news, fixes } = readReleaseNotes(notes);
+    return [...news, ...fixes];
+  });
 
   let progress = $state<UpdateProgressPayload>({
     downloaded: 0,
@@ -93,11 +100,22 @@
             : t("Performans, kararlılık ve yeni özellikler için güncellemeniz önerilir.")}
         </p>
 
-        {#if update.notes && !installing}
+        {#if notes && !installing}
           <div
-            class="mt-4 max-h-36 w-full overflow-y-auto rounded-2xl bg-page/90 p-3.5 text-left text-[11.5px] leading-relaxed whitespace-pre-line text-dim ring-1 ring-white/[0.06]"
+            class="mt-4 max-h-36 w-full overflow-y-auto rounded-2xl bg-page/90 p-3.5 text-start text-[11.5px] leading-relaxed text-dim ring-1 ring-white/[0.06]"
           >
-            {update.notes}
+            {#if changes.length > 0}
+              <ul class="space-y-2">
+                {#each changes as item, i (i)}
+                  <li dir="auto">
+                    {#if item.title}<span class="font-semibold text-soft">{item.title}:</span>{/if}
+                    {item.text}
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="whitespace-pre-line" dir="auto">{notes}</p>
+            {/if}
           </div>
         {/if}
 
@@ -116,7 +134,7 @@
             <div class="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
                 class="h-full rounded-full transition-all duration-300 ease-out"
-                style="width: {pct}%; background: linear-gradient(90deg, var(--spox-accent, #38d9e8), var(--spox-accent-soft, #5eead4));"
+                style="width: {pct}%; background: linear-gradient({onward > 0 ? 90 : 270}deg, var(--spox-accent, #38d9e8), var(--spox-accent-soft, #5eead4));"
               ></div>
             </div>
           </div>

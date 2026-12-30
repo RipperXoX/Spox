@@ -179,7 +179,7 @@
     <Faces people={[who]} {size} />
     {#if who.isHost && size > 40}
       <span
-        class="absolute -right-0.5 -bottom-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-accent text-inverse"
+        class="absolute -end-0.5 -bottom-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-accent text-inverse"
         title={t("Jam'i başlattı")}
       >
         <Icon name="music" size={10} />
@@ -193,7 +193,7 @@
   <div class="relative shrink-0">
     {@render cover(song, size)}
     {#if by}
-      <span class="absolute -right-2 -bottom-1.5 rounded-full" title={addedBy(by)}>
+      <span class="absolute -end-2 -bottom-1.5 rounded-full" title={addedBy(by)}>
         <Faces people={[by]} size={Math.round(size * 0.5)} />
         <span class="sr-only">{addedBy(by)}</span>
       </span>
@@ -280,11 +280,11 @@
         <div class="mt-3 mb-2 flex shrink-0 items-center gap-4 px-1">
           {@render coverBy(playing, 56, adder)}
           <div class="min-w-0 flex-1">
-            <div class="truncate text-[13px] font-medium text-ink" title={playing.name}>{playing.name}</div>
-            <div class="truncate text-[11.5px] text-dim">{playing.artists.join(", ")}</div>
+            <div dir="auto" class="truncate text-[13px] font-medium text-ink" title={playing.name}>{playing.name}</div>
+            <div dir="auto" class="truncate text-[11.5px] text-dim">{playing.artists.join(", ")}</div>
           </div>
           {#if !jam.isHost && !jam.songsOnly}
-            <div class="-mr-1 flex shrink-0">
+            <div class="-me-1 flex shrink-0">
               {@render control("prev", t("Önceki"), "prev")}
               {@render control(
                 isPlaying ? "pause" : "play",
@@ -312,6 +312,7 @@
               role="tab"
               aria-selected={view === id}
               onclick={() => (view = id as View)}
+              dir="auto"
               class="h-7 min-w-0 flex-1 truncate rounded-lg px-1.5 text-[12px] font-medium transition-colors {view === id
                 ? 'bg-white/[0.12] text-ink'
                 : 'text-dim hover:text-white'}"
@@ -334,14 +335,14 @@
               <div class="flex items-center gap-3.5 rounded-xl px-2 py-1.5">
                 {@render coverBy(song, 40, by)}
                 <div class="min-w-0 flex-1">
-                  <div class="truncate text-[12.5px] text-ink" title={song.name}>{song.name}</div>
-                  <div class="truncate text-[11.5px] text-mid">{song.artists.join(", ")}</div>
+                  <div dir="auto" class="truncate text-[12.5px] text-ink" title={song.name}>{song.name}</div>
+                  <div dir="auto" class="truncate text-[11.5px] text-mid">{song.artists.join(", ")}</div>
                 </div>
                 {#if jam.isHost || !jam.songsOnly}
                   <button
                     type="button"
                     onclick={() => void jamStore.removeSong(i)}
-                    class="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.09] hover:text-red-300"
+                    class="-me-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-mid transition-colors hover:bg-white/[0.09] hover:text-red-300"
                     title={t("Sıradan kaldır")}
                     aria-label={t("{0} şarkısını sıradan kaldır", song.name)}
                   >
@@ -368,9 +369,9 @@
               <div class="min-w-0 flex-1">
                 <span class="sr-only">{nameOf(act.who)}</span>
                 {#if act.song}
-                  <div class="truncate text-[12.5px] font-medium text-ink" title={act.song}>{act.song}</div>
+                  <div dir="auto" class="truncate text-[12.5px] font-medium text-ink" title={act.song}>{act.song}</div>
                 {/if}
-                <div class="truncate first-letter:uppercase {act.song ? 'text-[11.5px] text-mid' : 'text-[12.5px] text-soft'}">
+                <div dir="auto" class="truncate first-letter:uppercase {act.song ? 'text-[11.5px] text-mid' : 'text-[12.5px] text-soft'}">
                   {said(act)}
                 </div>
               </div>
@@ -387,7 +388,7 @@
                 class="group relative flex flex-col items-center rounded-2xl bg-white/[0.04] px-2 pt-4 pb-3 text-center"
               >
                 {@render profile(member, 64)}
-                <div class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink" title={member.name}>
+                <div dir="auto" class="mt-2.5 w-full truncate text-[12.5px] font-medium text-ink" title={member.name}>
                   {member.isMe ? t("Sen") : member.name}
                 </div>
                 <div class="text-[11px] text-mid">{member.isHost ? t("Jam'i başlattı") : t("Katıldı")}</div>
@@ -396,7 +397,7 @@
                     type="button"
                     disabled={jamStore.busy}
                     onclick={() => void jamStore.remove(member)}
-                    class="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-lg text-mid opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-red-300 disabled:opacity-50"
+                    class="absolute top-1.5 end-1.5 flex h-6 w-6 items-center justify-center rounded-lg text-mid opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-white/[0.1] hover:text-red-300 disabled:opacity-50"
                     title={t("Çıkar")}
                     aria-label={t("{0} kişisini Jam'den çıkar", member.name)}
                   >
@@ -426,7 +427,7 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2 border-t border-white/[0.06] pt-3">
-      <button type="button" disabled={jamStore.busy} class="{DANGER} min-w-0 flex-1 truncate" onclick={leave}>
+      <button type="button" disabled={jamStore.busy} dir="auto" class="{DANGER} min-w-0 flex-1 truncate" onclick={leave}>
         {asking ? t("Herkes için bitsin mi?") : jam.isHost ? t("Jam'i Bitir") : t("Jam'den Ayrıl")}
       </button>
       {#if asking}

@@ -221,7 +221,7 @@
           <!-- Time per day -->
           <section class="flex min-w-0 flex-col">
             <h2 class="text-base font-semibold tracking-tight text-ink">{t("Günlere göre")}</h2>
-            <p class="mt-0.5 h-5 truncate text-xs text-mid" aria-live="polite">
+            <p dir="auto" class="mt-0.5 h-5 truncate text-xs text-mid" aria-live="polite">
               {#if shownDay}
                 {t("{0}{1}, {2}, {3} şarkı", pointedDay ? "" : t("En çok: "), dayName(dateOf(shownDay)), duration(shownDay.minutes), shownDay.count)}
               {/if}
@@ -274,15 +274,15 @@
                     type="button"
                     onclick={() => void spotifyStore.playTrack(top.track)}
                     oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: top.track })}
-                    class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.05]"
+                    class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.05]"
                   >
                     <span class="w-4 shrink-0 text-center text-[13px] font-semibold tabular-nums text-mid">{i + 1}</span>
                     {@render cover(top.track.albumImageUrl, 44, "h-11 w-11 rounded-lg")}
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-accent' : 'text-ink'}">
+                      <span dir="auto" class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-accent' : 'text-ink'}">
                         {top.track.name}
                       </span>
-                      <span class="block truncate text-[11.5px] text-mid">{top.track.artists.join(", ")}</span>
+                      <span dir="auto" class="block truncate text-[11.5px] text-mid">{top.track.artists.join(", ")}</span>
                     </span>
                     <span class="shrink-0 text-[11.5px] tabular-nums text-mid">{t("{0} kez", top.plays)}</span>
                   </button>
@@ -301,11 +301,11 @@
                 type="button"
                 disabled={!top.uri}
                 onclick={() => openArtist(top.uri, top.name)}
-                class="spox-cover-card min-w-0 text-left disabled:cursor-default"
+                class="spox-cover-card min-w-0 text-start disabled:cursor-default"
               >
                 {@render cover(top.imageUrl, 176, "aspect-square w-full rounded-2xl")}
-                <span class="mt-2.5 block truncate text-[13px] font-semibold text-ink">{top.name}</span>
-                <span class="block truncate text-[11.5px] text-mid">{t("{0} kez, {1}", top.plays, duration(top.minutes))}</span>
+                <span dir="auto" class="mt-2.5 block truncate text-[13px] font-semibold text-ink">{top.name}</span>
+                <span dir="auto" class="block truncate text-[11.5px] text-mid">{t("{0} kez, {1}", top.plays, duration(top.minutes))}</span>
               </button>
             {/each}
           </div>
@@ -328,17 +328,17 @@
                   type="button"
                   onclick={() => void spotifyStore.playTrack(entry.track)}
                   oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track })}
-                  class="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  class="flex min-w-0 flex-1 items-center gap-3 text-start"
                 >
                   <span class="w-10 shrink-0 text-[11.5px] tabular-nums text-muted">
                     {CLOCK.format(entry.playedAt * 1000)}
                   </span>
                   {@render cover(entry.track.albumImageUrl, 40, "h-10 w-10 rounded-lg")}
                   <span class="min-w-0 flex-1">
-                    <span class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-accent' : 'text-ink'}">
+                    <span dir="auto" class="block truncate text-[13px] font-medium {isPlayingThis ? 'text-accent' : 'text-ink'}">
                       {entry.track.name}
                     </span>
-                    <span class="block truncate text-[11.5px] text-mid">{entry.track.artists.join(", ")}</span>
+                    <span dir="auto" class="block truncate text-[11.5px] text-mid">{entry.track.artists.join(", ")}</span>
                   </span>
                 </button>
 

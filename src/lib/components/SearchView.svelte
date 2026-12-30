@@ -166,7 +166,7 @@
           type="button"
           onclick={() => tabsStore.openUserProfileTab({ id: person.uri, name: person.name })}
           oncontextmenu={(e) => itemMenu.show(e, { kind: "user", uri: person.uri, name: person.name })}
-          class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
+          class="flex items-center gap-3 rounded-xl p-2.5 text-start transition-colors hover:bg-white/[0.06]"
         >
           {#if person.imageUrl}
             <img
@@ -182,8 +182,8 @@
             </div>
           {/if}
           <div class="min-w-0">
-            <div class="truncate text-xs font-medium text-ink">{person.name}</div>
-            <div class="truncate text-[11px] text-muted">
+            <div dir="auto" class="truncate text-xs font-medium text-ink">{person.name}</div>
+            <div dir="auto" class="truncate text-[11px] text-muted">
               {personHandle(person.uri)}
             </div>
           </div>
@@ -374,12 +374,12 @@
                 type="button"
                 onclick={() => tabsStore.openPlaylistTab(pl)}
                 oncontextmenu={(e) => itemMenu.show(e, { ...pl, kind: "playlist" })}
-                class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
+                class="flex items-center gap-3 rounded-xl p-2.5 text-start transition-colors hover:bg-white/[0.06]"
               >
                 <PlaylistCover playlistId={pl.id} imageUrl={pl.imageUrl} mosaicUrls={pl.mosaicUrls} alt={pl.name} sizeClass="h-10 w-10" />
                 <div class="min-w-0">
-                  <div class="truncate text-xs font-medium text-ink">{pl.name}</div>
-                  <div class="truncate text-[11px] text-muted">{pl.ownerName}</div>
+                  <div dir="auto" class="truncate text-xs font-medium text-ink">{pl.name}</div>
+                  <div dir="auto" class="truncate text-[11px] text-muted">{pl.ownerName}</div>
                 </div>
               </button>
             {/each}
@@ -396,7 +396,7 @@
                 type="button"
                 onclick={() => tabsStore.openArtistTab(artist)}
                 oncontextmenu={(e) => itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name })}
-                class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
+                class="flex items-center gap-3 rounded-xl p-2.5 text-start transition-colors hover:bg-white/[0.06]"
                 title={t("Sanatçı sayfasını aç")}
               >
                 {#if artist.imageUrl}
@@ -413,7 +413,7 @@
                   </div>
                 {/if}
                 <div class="min-w-0">
-                  <div class="truncate text-xs font-medium text-ink">{artist.name}</div>
+                  <div dir="auto" class="truncate text-xs font-medium text-ink">{artist.name}</div>
                   <div class="text-[11px] text-muted">{t("Sanatçı")}</div>
                 </div>
               </button>
@@ -431,13 +431,13 @@
                 type="button"
                 onclick={() => tabsStore.openAlbumTab(album)}
                 oncontextmenu={(e) => itemMenu.show(e, { kind: "album", uri: album.uri, name: album.name })}
-                class="flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-white/[0.06]"
+                class="flex items-center gap-3 rounded-xl p-2.5 text-start transition-colors hover:bg-white/[0.06]"
                 title={t("Albüm sayfasını aç")}
               >
                 <PlaylistCover imageUrl={album.imageUrl} alt={album.name} sizeClass="h-10 w-10" />
                 <div class="min-w-0">
-                  <div class="truncate text-xs font-medium text-ink">{album.name}</div>
-                  <div class="truncate text-[11px] text-muted">
+                  <div dir="auto" class="truncate text-xs font-medium text-ink">{album.name}</div>
+                  <div dir="auto" class="truncate text-[11px] text-muted">
                     {album.artists.join(", ")}{album.releaseDate ? ` • ${album.releaseDate.slice(0, 4)}` : ""}
                   </div>
                 </div>

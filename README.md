@@ -1,114 +1,163 @@
 <div align="center">
-  <img src="public/spox-icon.png" alt="Spox Logo" width="84" height="84" />
+  <img src="public/spox-icon.png" alt="Spox logo" width="84" height="84" />
   <h1>Spox</h1>
   <p>
-    Ultra-hafif, düşük güç, düşük RAM ve CPU tüketimli açık kaynaklı <strong>Spotify masaüstü istemcisi</strong>.
+    A light, open-source <strong>Spotify desktop client</strong> for Windows and macOS.<br />
+    Low memory, low power, its own audio engine.
   </p>
   <p>
-    <a href="https://github.com/RipperXoX/Spox/releases/latest">
-      <img src="https://img.shields.io/github/v/release/RipperXoX/Spox?style=flat-square&color=38d9e8&label=S%C3%BCr%C3%BCm" alt="Latest Release" />
-    </a>
-    <a href="LICENSE">
-      <img src="https://img.shields.io/badge/Lisans-MIT-2ec26b?style=flat-square" alt="MIT License" />
-    </a>
+    <a href="https://github.com/RipperXoX/Spox/releases/latest"><img src="https://img.shields.io/github/v/release/RipperXoX/Spox?style=flat-square&color=38d9e8&label=release" alt="Latest release" /></a>
+    <a href="https://github.com/RipperXoX/Spox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/RipperXoX/Spox/ci.yml?branch=main&style=flat-square&label=checks" alt="Checks" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ec26b?style=flat-square" alt="MIT license" /></a>
     <img src="https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square" alt="Tauri v2" />
-    <img src="https://img.shields.io/badge/Rust-librespot%200.8-dea584?style=flat-square" alt="Rust" />
+    <img src="https://img.shields.io/badge/Rust-librespot%200.8-dea584?style=flat-square" alt="Rust, librespot 0.8" />
     <img src="https://img.shields.io/badge/Svelte-5-ff3e00?style=flat-square" alt="Svelte 5" />
   </p>
   <p>
-    <a href="https://github.com/RipperXoX/Spox/releases/latest"><strong>Windows Kurulumunu İndir (.exe)</strong></a>
+    <a href="https://github.com/RipperXoX/Spox/releases/latest"><strong>Download for Windows</strong></a>
     &nbsp;•&nbsp;
-    <a href="#macos-kurulumu"><strong>macOS Kurulumu</strong></a>
+    <a href="#macos"><strong>Install on macOS</strong></a>
   </p>
+  <p><strong>English</strong> • <a href="README.tr.md">Türkçe</a></p>
+  <img src="docs/images/home.webp" alt="The Spox home page, with what friends are listening to on the right" width="900" />
 </div>
 
----
+> [!NOTE]
+> Playing music needs **Spotify Premium**. The songs and covers in the pictures are made up.
 
-## Öne Çıkan Özellikler
+## Contents
 
-- **Ultra Düşük RAM & Güç Tüketimi:** Aktif kullanımda düşük bellek ayak izi; **Eco Tray Mode** (pencere kapatıldığında WebView'ı sonlandırma) ile arka planda müzik çalarken **~15–25 MB RAM** ve **<%0.5 CPU**. Ayarlar içindeki canlı RAM monitörü Windows Görev Yöneticisi ile birebir ölçüm sunar.
-- **Bağımsız Yerel Ses Motoru (`librespot 0.8`):** Resmi Spotify uygulaması kapalıyken bile doğrudan çalar; **96 / 160 / 320 kbps** akış kalitesi ve **10-band Rust Ekolayzer (EQ)** destekler *(Spotify Premium gerektirir)*.
-- **12 Tema & Özel Vurgu Rengi:** Koyu temalar (**Koyu, Gece, Grafit, Okyanus, Kutup, Orman, Mor Gece, Şarap, Kahve**) ve açık temalar (**Açık, Krem, Lavanta**), katmanlı geçiş animasyonu ve özel vurgu rengi seçici.
-- **Yenilenen Boyutlandırılabilir Mini Oynatıcı:** Kenarlardan serbestçe büyütüp küçültme veya tek tıkla **Kompakt Çubuk**, **Orta Mod** ve **Albüm Kartı** görünümleri arasında geçiş, her zaman üstte sabitleme ve canlı beğeni senkronu.
-- **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı. 4 düzen (**Kart, Şerit, Dikey, Plak**), 8 tema, renk, boyut, köşe ve gösterilecek bilgi seçenekleri; hepsi ayarlarda canlı önizlemeyle. Değişiklikler OBS'e kendiliğinden yansır.
-- **Spotify Mixleri, Arkadaşlar & Yenilikler:** Hesabına özel mixler, takip ettiğin kişilerin dinledikleri ve sanatçılarının yeni çıkanları. Spotify bağlantısı yapıştırarak ekleme ve kişi arama.
-- **4 Katmanlı Şarkı Sözü Motoru:** Büyük ekran senkronize şarkı sözleri, albüm rengine uyumlu arka plan ve Türkçe/nadir parçalarda yüksek kapsama oranı.
-- **Masaüstü & Sosyal Entegrasyonlar:** Gerçek **"Spox dinliyor"** Discord Rich Presence, Windows SMTC medya kontrolleri, global kısayollar, dinleme etkinliği istatistikleri, podcast desteği ve otomatik uygulama güncellemesi.
-- **Spox Özeti & Akıllı Listeler:** Haftalık, aylık ve yıllık dinleme özeti, paylaşılacak kart ve dinleme geçmişine göre kendini güncelleyen listeler.
-- **Liste Araçları:** Toplu seçim ve sıralama, klasörler, otomatik liste yedeği, tekrar eden ve çalınamayan şarkıları temizleme.
-- **Yayıncılar İçin:** Twitch sohbetinden ve Kick sadakat puanıyla şarkı isteği, OBS kartında canlı sözler.
-- **Birlikte Dinleme:** **Jam** başlatma ve katılma (QR kod, bağlantı ya da Discord üzerinden), **Blend** ortak listeleri ve bir arkadaşının dinlediği şarkılara **Eşlik et**.
-- **Türkçe ve İngilizce arayüz, Last.fm, oyun modu ve terminal komutu** (`spox next`, `spox volume 40`).
-- **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).
+[Features](#features) • [Install](#install) • [Keyboard shortcuts](#keyboard-shortcuts) • [Terminal commands](#terminal-commands) • [Development](#development) • [Contributing](#contributing) • [License](#license)
 
----
+## Features
 
-## macOS Kurulumu
+### Light
 
-macOS 13.3 veya üzeri gerekir. Aynı paket hem Apple Silicon (M1 ve sonrası) hem Intel Mac'lerde çalışır.
+- **Eco Tray Mode** ends the web view when you close the window. Music goes on in the background with about **15–25 MB of RAM** and **less than 0.5% CPU**.
+- **Its own audio engine** (librespot) plays without the official Spotify app, at **96, 160 or 320 kbps**, with a **10-band equalizer**.
+- A local cache opens pages and covers you have seen before right away.
 
-### Tek komutla (önerilen)
+### Yours
 
-**Terminal** uygulamasını aç, şu satırı yapıştır ve Enter'a bas:
+- **13 themes**, dark and light, and any accent color you like.
+- **13 languages**. Spox picks the language of your computer by itself, and in Arabic the whole interface runs from right to left.
+- A **mini player** you can resize freely, from a thin bar to an album card.
+- Interface size from 90% to 140%, and shortcuts you can change.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/lyrics.webp" alt="Synced lyrics in full screen" /></td>
+    <td width="50%"><img src="docs/images/playlist.webp" alt="A playlist in the Purple Night theme" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/light.webp" alt="The same playlist in the Lavender theme" /></td>
+    <td width="50%"><img src="docs/images/arabic.webp" alt="The interface in Arabic, from right to left" /></td>
+  </tr>
+</table>
+
+### Listening
+
+- **Synced lyrics** in the side panel and in full screen.
+- **Your Spotify mixes**, new releases from your artists, and podcasts.
+- **Spox recap:** your week, month and year in music, with a card to share, and smart playlists that keep themselves up to date.
+- **Playlist tools:** select and sort many songs at once, folders, automatic backups, and removing songs that are there twice or can no longer be played.
+
+### Together
+
+- **Jam:** listen together through a QR code, a link or Discord.
+- **Blend** playlists, and **Listen along** with what a friend is playing.
+- **Discord Rich Presence** and **Last.fm**.
+
+### For streamers
+
+- A **song card for OBS** with a transparent background and no plugin: 5 layouts, 8 themes, live lyrics, and a live preview in the settings.
+- **Song requests** from Twitch chat and with Kick channel points.
+
+## Install
+
+### Windows
+
+Download the file ending in `x64-setup.exe` from the [latest release](https://github.com/RipperXoX/Spox/releases/latest) and run it. It needs no administrator rights. Spox updates itself after that.
+
+### macOS
+
+macOS 13.3 or later, on Apple Silicon and Intel. Open **Terminal**, paste this line and press Enter:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/RipperXoX/Spox/main/scripts/install-macos.sh | bash
 ```
 
-Komut son sürümü indirir, dosyanın SHA-256 özetini sürümdeki listeyle karşılaştırır ve Spox'u Uygulamalar klasörüne koyar. Güncellemek için aynı komutu yeniden çalıştırabilirsin. Ne yaptığını önce görmek istersen: [`scripts/install-macos.sh`](scripts/install-macos.sh).
+It downloads the latest release, checks its SHA-256 checksum against the list in that release and puts Spox into your Applications folder. Run it again to update. You can read it first: [`scripts/install-macos.sh`](scripts/install-macos.sh).
 
-### `.dmg` ile
+<details>
+<summary>Install with the <code>.dmg</code> instead</summary>
 
-1. [Son sürümden](https://github.com/RipperXoX/Spox/releases/latest) `universal.dmg` ile biten dosyayı indir, aç ve Spox'u Uygulamalar klasörüne sürükle.
-2. Spox'u bir kez aç. macOS geliştiriciyi doğrulayamadığını söyleyip uygulamayı engeller, pencereyi kapat.
-3. Elma menüsü > **Sistem Ayarları** > **Gizlilik ve Güvenlik** bölümüne gir ve aşağıdaki **Güvenlik** başlığına in.
-4. Spox'un yanındaki **Yine de Aç** düğmesine bas, Mac parolanı gir ve onayla. Düğme, uygulamayı açmayı denedikten sonra yaklaşık bir saat görünür.
+1. Download the file ending in `universal.dmg` from the [latest release](https://github.com/RipperXoX/Spox/releases/latest), open it and drag Spox into Applications.
+2. Open Spox once. macOS says that it cannot verify the developer and blocks it. Close that window.
+3. Go to Apple menu > **System Settings** > **Privacy & Security** and scroll down to **Security**.
+4. Click **Open Anyway** next to Spox, enter your Mac password and confirm. The button is there for about an hour after you tried to open the app.
 
-Bu adım yalnızca ilk açılışta gerekir. Apple'ın kendi anlatımı: [Mac'inizde uygulamaları güvenle açma](https://support.apple.com/tr-tr/102445).
+This is needed only the first time. Apple explains it here: [Open apps safely on your Mac](https://support.apple.com/en-us/102445).
 
-### Bilmen gerekenler
+</details>
 
-- Spox, Apple'ın ücretli geliştirici sertifikasıyla imzalı değildir. Terminal komutuyla kurulumda macOS bu uyarıyı göstermez; bu yüzden komutu yalnızca bu sayfadan kopyala.
-- Bir güncellemeden sonra macOS, Spox'un Anahtar Zinciri'ndeki oturum bilgisine erişmesi için parolanı sorabilir. **Her Zaman İzin Ver**'i seç.
-- **Uyumlu (Resmi DRM)** ses modu macOS'ta yoktur. Müzik yerel motorla, Apple Silicon Mac'lerde istersen **Soloist** ile de çalar.
+<details>
+<summary>Good to know on a Mac</summary>
 
----
+- Spox is not signed with a paid Apple developer certificate. Installed with the Terminal command, macOS does not show the warning about that, so copy the command only from this page.
+- After an update, macOS may ask for your password so that Spox can read its sign-in from the Keychain. Choose **Always Allow**.
+- The **Compatible (official DRM)** sound mode is not available on macOS. Music plays with the local engine or, on Apple Silicon, with **Soloist** if you like.
 
-## Klavye Kısayolları
+</details>
 
-Mac'te `Ctrl` yerine `⌘` kullanılır (global kısayollar hariç). Tam ekran oynatıcı Windows'ta `F11`, Mac'te `⌘ + Shift + F` ile açılır.
+## Keyboard shortcuts
 
-| Kısayol | İşlev |
+On a Mac, use `⌘` instead of `Ctrl`, except for global shortcuts. Press `?` in Spox to see all of them.
+
+| Shortcut | What it does |
 | :--- | :--- |
-| `Space` | Oynat / Duraklat |
-| `Ctrl + K` | Komut Paleti |
-| `Ctrl + \` | Sağ Bölünmüş Paneli Aç / Kapat |
-| `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` | Arayüz Ölçeğini Büyüt / Küçült / Sıfırla |
-| `Ctrl + Alt + M` | Mini Oynatıcıyı Aç / Kapat *(Global Kısayollar açıkken)* |
+| `Space` | Play or pause |
+| `Ctrl + K` | Quick commands |
+| `Ctrl + \` | Show or hide the right panel |
+| `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` | Make the interface larger, smaller or reset it |
+| `F11` (Mac: `⌘ + Shift + F`) | Full screen player |
+| `Ctrl + Alt + M` | Show or hide the mini player *(when global shortcuts are on)* |
 
----
+## Terminal commands
 
-## Geliştirme Ortamı
+While Spox is open you can control it from a terminal:
 
-### Gereksinimler
-- [Node.js](https://nodejs.org/) (v20+) ve [pnpm](https://pnpm.io/)
-- [Rust](https://rustup.rs/) (stable toolchain) + Windows'ta Visual Studio C++ Build Tools & WebView2
+```text
+spox play-pause        spox volume 40         spox like
+spox next              spox volume +5         spox now-playing
+spox previous          spox mute              spox <Spotify link>
+```
 
-### Çalıştırma
+## Development
+
+You need [Node.js](https://nodejs.org/) 20 or later, [pnpm](https://pnpm.io/) and stable [Rust](https://rustup.rs/). On Windows you also need the Visual Studio C++ Build Tools and WebView2.
+
 ```bash
 pnpm install
-pnpm dev          # Yalnızca Svelte 5 arayüz önizlemesi
-pnpm tauri dev    # Tam Tauri v2 masaüstü uygulaması
+pnpm dev          # only the interface, in a browser
+pnpm tauri dev    # the whole app
+pnpm check        # types and translations
 ```
 
-Spox, librespot 0.8.0'ı birkaç küçük değişiklikle (`src-tauri/librespot.patch`) kullanır. `pnpm tauri` bunu kendisi hazırlar; doğrudan `cargo` çalıştıracaksan önce bir kez `node scripts/librespot.mjs` de.
+Spox uses librespot 0.8.0 with a few small changes ([`src-tauri/librespot.patch`](src-tauri/librespot.patch)). `pnpm tauri` prepares it by itself. If you run `cargo` directly, run `node scripts/librespot.mjs` once before.
 
-### Kontroller
-```bash
-pnpm check        # Svelte + TypeScript tip kontrolü
-pnpm build        # Üretim ön yüz derlemesi
-```
+| Folder | What is in it |
+| :--- | :--- |
+| `src/` | The interface: Svelte 5 and TypeScript |
+| `src/lib/i18n/` | The languages |
+| `src-tauri/src/audio/` | The audio engine and what comes from Spotify |
+| `src-tauri/src/extras/` | OBS, Discord, Last.fm, Twitch, Kick and lyrics |
+| `src-tauri/src/system/` | Shortcuts, terminal commands, alarm, sleep timer |
 
-## Lisans
+## Contributing
 
-[MIT](LICENSE)
+Bug reports, ideas and better translations are welcome: [open an issue](https://github.com/RipperXoX/Spox/issues/new/choose). To send code, read [CONTRIBUTING.md](CONTRIBUTING.md) first. Please report security problems [privately](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Spox is an independent project. It is not affiliated with or endorsed by Spotify.

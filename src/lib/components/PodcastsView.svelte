@@ -263,7 +263,7 @@
           <button
             type="button"
             onclick={() => playEpisode(ep)}
-            class="flex w-full items-start gap-3.5 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.06]"
+            class="flex w-full items-start gap-3.5 rounded-xl p-3 text-start transition-colors hover:bg-white/[0.06]"
           >
             {#if ep.imageUrl}
               <img
@@ -280,8 +280,8 @@
             {/if}
 
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[13px] font-medium text-ink">{ep.name}</div>
-              <p class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-mid">
+              <div dir="auto" class="truncate text-[13px] font-medium text-ink">{ep.name}</div>
+              <p dir="auto" class="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-mid">
                 {ep.description}
               </p>
               <div class="mt-1.5 text-[11px] text-faint">
@@ -337,7 +337,7 @@
           <button
             type="button"
             onclick={() => openShow(show)}
-            class="flex items-center gap-3 rounded-xl p-3 text-left transition-colors hover:bg-white/[0.06]"
+            class="flex items-center gap-3 rounded-xl p-3 text-start transition-colors hover:bg-white/[0.06]"
           >
             {#if show.imageUrl}
               <img
@@ -353,8 +353,8 @@
               </div>
             {/if}
             <div class="min-w-0">
-              <div class="truncate text-[13px] font-medium text-ink">{show.name}</div>
-              <div class="truncate text-[11.5px] text-muted">
+              <div dir="auto" class="truncate text-[13px] font-medium text-ink">{show.name}</div>
+              <div dir="auto" class="truncate text-[11.5px] text-muted">
                 {t("{0} • {1} bölüm", show.publisher, show.totalEpisodes)}
               </div>
             </div>

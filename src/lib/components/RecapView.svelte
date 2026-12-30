@@ -144,12 +144,12 @@
                   onclick={() => void spotifyStore.playTrack(track)}
                   oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
                   title={t("Çal")}
-                  class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
+                  class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-white/[0.05]"
                 >
                   {@render picture(track.albumImageUrl, "rounded-lg")}
                   <span class="min-w-0 flex-1">
-                    <span class="block truncate text-[13px] text-ink">{track.name}</span>
-                    <span class="block truncate text-[11.5px] text-mid">{track.artists.join(", ")}</span>
+                    <span dir="auto" class="block truncate text-[13px] text-ink">{track.name}</span>
+                    <span dir="auto" class="block truncate text-[11.5px] text-mid">{track.artists.join(", ")}</span>
                   </span>
                   <span class="shrink-0 text-[11.5px] tabular-nums text-mid">{t("{0} kez", plays)}</span>
                 </button>
@@ -168,10 +168,10 @@
                   disabled={!artist.uri}
                   onclick={() => artist.uri && tabsStore.openArtistTab({ uri: artist.uri, name: artist.name })}
                   oncontextmenu={(e) => artist.uri && itemMenu.show(e, { kind: "artist", uri: artist.uri, name: artist.name })}
-                  class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors enabled:hover:bg-white/[0.05]"
+                  class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors enabled:hover:bg-white/[0.05]"
                 >
                   {@render picture(artist.imageUrl, "rounded-full")}
-                  <span class="min-w-0 flex-1 truncate text-[13px] text-ink">{artist.name}</span>
+                  <span dir="auto" class="min-w-0 flex-1 truncate text-[13px] text-ink">{artist.name}</span>
                   <span class="shrink-0 text-[11.5px] tabular-nums text-mid">{listenedTime(artist.minutes)}</span>
                 </button>
               </li>

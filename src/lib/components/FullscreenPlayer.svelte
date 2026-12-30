@@ -251,7 +251,7 @@
       <div
         data-tauri-drag-region
         class="flex items-center gap-2.5 text-xs font-medium tracking-wider text-mid uppercase {IS_MAC
-          ? 'pl-16'
+          ? 'ps-16'
           : ''}"
       >
         <span class="h-2 w-2 rounded-full bg-accent"></span>
@@ -302,7 +302,7 @@
               onclick={() => (choosingBackground = false)}
             ></button>
             <div
-              class="spox-pop-enter absolute top-[calc(100%+10px)] right-0 grid w-80 cursor-default grid-cols-2 gap-2.5 rounded-2xl bg-raised p-3 normal-case shadow-[0_22px_56px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.1]"
+              class="spox-pop-enter absolute top-[calc(100%+10px)] end-0 grid w-80 cursor-default grid-cols-2 gap-2.5 rounded-2xl bg-raised p-3 normal-case shadow-[0_22px_56px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.1]"
             >
               {#each FULLSCREEN_BACKGROUNDS as background (background.value)}
                 {@const active = appState.fullscreenBackground === background.value}
@@ -310,7 +310,8 @@
                   type="button"
                   aria-pressed={active}
                   onclick={() => appState.setFullscreenBackground(background.value)}
-                  class="group cursor-pointer text-left"
+                  dir="auto"
+                  class="group cursor-pointer text-start"
                 >
                   <span
                     class="relative block h-20 overflow-hidden rounded-xl"
@@ -368,7 +369,7 @@
             onclick={() => void spotifyStore.seekTo(Math.max(0, line.timeMs - shiftMs))}
             class="spox-cv-lyric spox-f11-line block w-full cursor-pointer {centered
               ? 'text-center'
-              : 'text-left'} {distance === 0
+              : 'text-start'} {distance === 0
               ? 'is-active'
               : activeLineIndex >= 0 && Math.abs(distance) === 1
                 ? 'is-near'
@@ -413,7 +414,7 @@
           : 'grid-cols-1 justify-items-center'}"
       >
         <div
-          class="flex min-h-0 min-w-0 flex-col items-center text-center {beside ? 'md:items-start md:text-left' : ''}"
+          class="flex min-h-0 min-w-0 flex-col items-center text-center {beside ? 'md:items-start md:text-start' : ''}"
           style="width: {beside ? 'clamp(180px, min(56vh, 33vw), 640px)' : 'min(100%, 900px)'};"
         >
           {#if showCover}
@@ -439,13 +440,13 @@
 
           <div class="w-full {showCover ? 'mt-6' : ''}">
             <h1
-              class="line-clamp-2 leading-[1.15] font-bold tracking-tight text-balance text-white {showCover
+              dir="auto" class="line-clamp-2 leading-[1.15] font-bold tracking-tight text-balance text-white {showCover
                 ? 'text-[clamp(1.35rem,2.1vw,2.6rem)]'
                 : 'text-[clamp(2rem,5vw,5.5rem)]'}"
             >
               {track?.name ?? t("Çalan parça yok")}
             </h1>
-            <p class="mt-1.5 truncate text-[clamp(0.9rem,1.15vw,1.35rem)] text-white/75">
+            <p dir="auto" class="mt-1.5 truncate text-[clamp(0.9rem,1.15vw,1.35rem)] text-white/75">
               {track ? track.artists.join(", ") : t("Bir parça seçin")}
             </p>
             {#if track && lyricsEnabled && lyricsMissing}
@@ -481,8 +482,8 @@
         ? 'pointer-events-none opacity-0'
         : 'opacity-100'}"
     >
-      <div class="flex items-center gap-3 text-xs tabular-nums text-mid">
-        <span class="w-10 text-right">{songTime(progressMs)}</span>
+      <div dir="ltr" class="flex items-center gap-3 text-xs tabular-nums text-mid">
+        <span class="w-10 text-end">{songTime(progressMs)}</span>
         <input
           type="range"
           min="0"
@@ -512,13 +513,13 @@
               <img src={cachedCoverUrl(track.albumImageUrl, 48)} alt="" class="h-12 w-12 shrink-0 rounded-lg object-cover" />
             {/if}
             <div class="min-w-0">
-              <div class="truncate text-sm font-semibold text-white">{track.name}</div>
-              <div class="truncate text-xs text-white/75">{track.artists.join(", ")}</div>
+              <div dir="auto" class="truncate text-sm font-semibold text-white">{track.name}</div>
+              <div dir="auto" class="truncate text-xs text-white/75">{track.artists.join(", ")}</div>
             </div>
           {/if}
         </div>
 
-        <div class="flex items-center justify-center gap-3 sm:gap-4">
+        <div dir="ltr" class="flex items-center justify-center gap-3 sm:gap-4">
           <button
             type="button"
             onclick={() => spotifyStore.toggleShuffle()}

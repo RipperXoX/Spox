@@ -76,6 +76,34 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The letters of each script from a font that is made for them. Songs in other scripts still find
+   theirs, but Chinese and Japanese share characters that look different in each. */
+html:lang(zh) body {
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+}
+
+html:lang(ja) body {
+  font-family: "Inter", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
+
+html:lang(ar) body {
+  font-family: "Segoe UI", "SF Arabic", "Geeza Pro", "Noto Sans Arabic", system-ui, sans-serif;
+}
+
+html:is(:lang(hi), :lang(bn)) body {
+  font-family: "Inter", "Segoe UI", "Nirmala UI", "Kohinoor Devanagari", "Kohinoor Bangla", system-ui, sans-serif;
+}
+
+/* Joined letters come apart when they are moved closer or further. */
+html:is(:lang(ar), :lang(hi), :lang(bn)) * {
+  letter-spacing: normal !important;
+}
+
+/* These scripts reach higher and lower than Latin letters and would be cut off. */
+html:is(:lang(ar), :lang(hi), :lang(bn)) :is(.truncate, .leading-tight, .leading-none, .leading-snug) {
+  line-height: 1.5;
+}
+
 /* Soft thin scrollbars */
 *::-webkit-scrollbar {
   width: 6px;
@@ -166,10 +194,11 @@ body {
   overflow: hidden;
   pointer-events: none;
   opacity: 0.7;
-  -webkit-mask-image: linear-gradient(to right, transparent 22%, black 82%),
+  --wall-side: right;
+  -webkit-mask-image: linear-gradient(to var(--wall-side), transparent 22%, black 82%),
     linear-gradient(to bottom, var(--wall-top, transparent), black 30%, black 45%, transparent);
   -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent 22%, black 82%),
+  mask-image: linear-gradient(to var(--wall-side), transparent 22%, black 82%),
     linear-gradient(to bottom, var(--wall-top, transparent), black 30%, black 45%, transparent);
   mask-composite: intersect;
 }
@@ -200,7 +229,7 @@ body {
 .spox-cover-wall-rows {
   position: absolute;
   top: -96px;
-  right: -72px;
+  inset-inline-end: -72px;
   display: grid;
   gap: 12px;
   transform: rotate(-10deg);
@@ -415,14 +444,37 @@ body {
   mask-image: linear-gradient(to bottom, transparent, black 14px, black calc(100% - 22px), transparent);
 }
 .spox-scroll-x-mask {
-  -webkit-mask-image: linear-gradient(to right, black 0%, black 93%, transparent 100%);
-  mask-image: linear-gradient(to right, black 0%, black 93%, transparent 100%);
+  --mask-side: right;
+  -webkit-mask-image: linear-gradient(to var(--mask-side), black 0%, black 93%, transparent 100%);
+  mask-image: linear-gradient(to var(--mask-side), black 0%, black 93%, transparent 100%);
+}
+
+[dir="rtl"] .spox-scroll-x-mask {
+  --mask-side: left;
+}
+
+[dir="rtl"] .spox-cover-wall {
+  --wall-side: left;
+}
+
+[dir="rtl"] .spox-sided {
+  transform: scaleX(-1);
+}
+
+/* A name keeps its own direction, so that brackets and dots stay where they belong, but it lines up
+   with the page around it. */
+@layer base {
+  [dir="auto"]:not(input, textarea) {
+    text-align: -webkit-match-parent;
+  }
 }
 
 /* Clean custom sliders with dynamic accent filled progress track */
 input[type="range"].spox-slider {
   -webkit-appearance: none;
   appearance: none;
+  /* Music and volume grow to the right in every language. */
+  direction: ltr;
   background: linear-gradient(
     to right,
     var(--spox-accent, #38d9e8) 0%,
@@ -678,6 +730,18 @@ html.light *::-webkit-scrollbar-thumb {
     opacity 420ms ease;
 }
 
+.spox-f11-lyrics:not(.is-cinema) .spox-f11-line:dir(rtl) {
+  transform-origin: right center;
+}
+
+.spox-big-lyric {
+  transform-origin: left center;
+}
+
+.spox-big-lyric:dir(rtl) {
+  transform-origin: right center;
+}
+
 .spox-f11-line:hover {
   opacity: 0.72;
 }
@@ -767,5 +831,20 @@ html.light *::-webkit-scrollbar-thumb {
   to {
     -webkit-mask-position: 0 0;
     mask-position: 0 0;
+  }
+}
+
+.spox-sung-line .spox-word:dir(rtl) {
+  -webkit-mask-image: linear-gradient(270deg, #000 47%, rgb(0 0 0 / var(--spox-unsung)) 53%);
+  mask-image: linear-gradient(270deg, #000 47%, rgb(0 0 0 / var(--spox-unsung)) 53%);
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+  animation-name: spox-word-fill-rtl;
+}
+
+@keyframes spox-word-fill-rtl {
+  to {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
   }
 }

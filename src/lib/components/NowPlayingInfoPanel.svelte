@@ -177,7 +177,7 @@
     <!-- Track Title + Like -->
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex-1">
-        <div class="truncate text-base font-semibold tracking-tight text-ink">
+        <div dir="auto" class="truncate text-base font-semibold tracking-tight text-ink">
           {track.name}
         </div>
         <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-mid">
@@ -279,7 +279,7 @@
         {/if}
         <div>
           <div class="text-faint">{t("Ses Çıkışı")}</div>
-          <div class="mt-0.5 truncate text-dim">
+          <div dir="auto" class="mt-0.5 truncate text-dim">
             {isLocal
               ? `Spox • ${spotifyStore.localEngine?.bitrateKbps ?? 320} kbps`
               : [activeDevice?.name ?? "Spotify Connect", spotifyStore.soloistQuality].filter(Boolean).join(" • ")}
@@ -288,7 +288,7 @@
         {#if albumDetail?.label}
           <div class="col-span-2">
             <div class="text-faint">{t("Plak Şirketi")}</div>
-            <div class="mt-0.5 truncate text-dim">{albumDetail.label}</div>
+            <div dir="auto" class="mt-0.5 truncate text-dim">{albumDetail.label}</div>
           </div>
         {/if}
       </div>
@@ -303,7 +303,7 @@
       <button
         type="button"
         onclick={() => (appState.rightPaneMode = "queue")}
-        class="w-full rounded-2xl bg-white/[0.03] p-3 text-left ring-1 ring-white/[0.05] transition-colors hover:bg-white/[0.06]"
+        class="w-full rounded-2xl bg-white/[0.03] p-3 text-start ring-1 ring-white/[0.05] transition-colors hover:bg-white/[0.06]"
       >
         <div class="mb-2 flex items-center justify-between text-[11px] font-medium text-muted">
           <span>{t("Sıradaki Parça")}</span>
@@ -322,8 +322,8 @@
             </div>
           {/if}
           <div class="min-w-0 flex-1">
-            <div class="truncate text-[12.5px] font-medium text-ink">{nextUpTrack.name}</div>
-            <div class="truncate text-[11px] text-mid">{nextUpTrack.artists.join(", ")}</div>
+            <div dir="auto" class="truncate text-[12.5px] font-medium text-ink">{nextUpTrack.name}</div>
+            <div dir="auto" class="truncate text-[11px] text-mid">{nextUpTrack.artists.join(", ")}</div>
           </div>
         </div>
       </button>

@@ -133,9 +133,9 @@
 
   <div class="min-w-0 flex-1 basis-48">
     <div class="text-[11px] font-medium text-muted">{KIND_LABEL[target.kind]}</div>
-    <div class="truncate text-[15px] font-semibold text-ink">{target.name}</div>
+    <div dir="auto" class="truncate text-[15px] font-semibold text-ink">{target.name}</div>
     {#if target.subtitle}
-      <div class="truncate text-xs text-mid">{target.subtitle}</div>
+      <div dir="auto" class="truncate text-xs text-mid">{target.subtitle}</div>
     {/if}
     <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
       {#if playable}

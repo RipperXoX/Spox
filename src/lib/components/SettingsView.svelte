@@ -103,7 +103,7 @@
   ];
   const QUALITIES = [
     { value: 96, label: t("Düşük") },
-    { value: 160, label: "Normal" },
+    { value: 160, label: t("Normal") },
     { value: 320, label: t("Yüksek") },
   ];
   const CROSSFADES = [0, 3, 5, 8, 12].map((s) => ({ value: s, label: s ? t("{0} sn", s) : t("Kapalı") }));
@@ -507,7 +507,7 @@
                   type="button"
                   aria-pressed={active}
                   onclick={(e) => appState.setTheme(theme.id, { x: e.clientX, y: e.clientY })}
-                  class="group text-left"
+                  class="group text-start"
                 >
                   <span
                     class="flex h-14 w-full gap-1 overflow-hidden rounded-xl p-1.5 ring-inset {active
@@ -528,7 +528,7 @@
                     </span>
                   </span>
                   <span
-                    class="mt-1.5 block truncate text-[11.5px] font-medium {active
+                    dir="auto" class="mt-1.5 block truncate text-[11.5px] font-medium {active
                       ? 'text-ink'
                       : 'text-mid group-hover:text-ink'}"
                   >
@@ -615,7 +615,7 @@
               onclick={() => (audioOutputMenuOpen = !audioOutputMenuOpen)}
               class="inline-flex max-w-64 items-center gap-2 rounded-xl bg-white/[0.08] px-3 py-1.5 text-xs text-ink transition-colors hover:bg-white/[0.1] disabled:opacity-50"
             >
-              <span class="truncate">{selectedAudioOutput || t("Sistem varsayılanı")}</span>
+              <span dir="auto" class="truncate">{selectedAudioOutput || t("Sistem varsayılanı")}</span>
               <Icon name="chevron-down" size={12} class="shrink-0 text-muted" />
             </button>
             {#if audioOutputMenuOpen}
@@ -625,7 +625,7 @@
                 onclick={() => (audioOutputMenuOpen = false)}
               ></div>
               <div
-                class="no-scrollbar absolute top-10 right-0 z-50 max-h-60 w-72 overflow-y-auto rounded-2xl bg-raised p-1.5 text-xs shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
+                class="no-scrollbar absolute top-10 end-0 z-50 max-h-60 w-72 overflow-y-auto rounded-2xl bg-raised p-1.5 text-xs shadow-[0_18px_48px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
                 role="menu"
               >
                 {#each ["", ...audioOutputDevices] as device (device)}
@@ -638,11 +638,11 @@
                       audioOutputMenuOpen = false;
                       void handleSelectAudioOutput(device);
                     }}
-                    class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08] {active
+                    class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.08] {active
                       ? 'font-medium text-ink'
                       : 'text-dim'}"
                   >
-                    <span class="truncate">{device || t("Sistem varsayılanı")}</span>
+                    <span dir="auto" class="truncate">{device || t("Sistem varsayılanı")}</span>
                     {#if active}
                       <Icon name="check" size={13} class="shrink-0 text-accent-soft" />
                     {/if}

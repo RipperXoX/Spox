@@ -102,7 +102,7 @@
     </p>
 
     {#if link}
-      <div class="mt-4 flex items-center gap-2 rounded-xl bg-panel py-1.5 pr-1.5 pl-3.5 ring-1 ring-white/[0.08]">
+      <div class="mt-4 flex items-center gap-2 rounded-xl bg-panel py-1.5 pe-1.5 ps-3.5 ring-1 ring-white/[0.08]">
         <input
           readonly
           value={link}

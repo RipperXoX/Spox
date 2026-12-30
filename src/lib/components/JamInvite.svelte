@@ -42,7 +42,7 @@
     <Faces people={jam.members} size={48} />
     <div class="min-w-0 flex-1">
       <div class="text-[11px] font-medium text-muted">{t("Jam daveti")}</div>
-      <div class="truncate text-[15px] font-semibold text-ink">
+      <div dir="auto" class="truncate text-[15px] font-semibold text-ink">
         {host ? t("{0} ile Jam", host.name) : "Jam"}
       </div>
     </div>

@@ -27,7 +27,7 @@
   onclick={() => tabsStore.openPlaylistTab(playlist)}
   oncontextmenu={(e) => itemMenu.show(e, { ...playlist, kind: "playlist" })}
   onkeydown={(e) => e.target === e.currentTarget && e.key === "Enter" && tabsStore.openPlaylistTab(playlist)}
-  class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-left sm:w-44"
+  class="spox-cover-card group flex w-40 shrink-0 cursor-pointer flex-col text-start sm:w-44"
 >
   <div class="relative mb-2.5 aspect-square w-full overflow-hidden rounded-2xl">
     {#if blend && !ownCover}
@@ -58,7 +58,7 @@
     {/if}
     {#if percent !== null}
       <span
-        class="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold tabular-nums backdrop-blur-md"
+        class="absolute bottom-2.5 start-2.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-bold tabular-nums backdrop-blur-md"
         style="background: rgba(0, 0, 0, 0.5); color: #fff"
         title={t("%{0} uyum", percent)}
       >
@@ -72,7 +72,7 @@
         e.stopPropagation();
         void spotifyStore.playOrPauseContext(playlist.uri);
       }}
-      class="absolute right-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
+      class="absolute end-2 bottom-2 flex h-9 w-9 translate-y-1 items-center justify-center rounded-full bg-accent text-inverse opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 hover:scale-105 focus-visible:translate-y-0 focus-visible:opacity-100"
       title={playing && spotifyStore.playback?.isPlaying ? t("Duraklat") : t("Hemen Oynat")}
       aria-label={t("{0} oynat", playlist.name)}
     >
@@ -81,9 +81,9 @@
   </div>
   <div class="flex w-full min-w-0 items-center gap-1.5 text-[13px] font-medium {playing ? 'text-ok' : 'text-ink'}">
     {#if playing}<PlayingBars />{/if}
-    <span class="truncate">{playlist.name}</span>
+    <span dir="auto" class="truncate">{playlist.name}</span>
   </div>
-  <div class="mt-0.5 truncate text-[11px] text-muted">
+  <div dir="auto" class="mt-0.5 truncate text-[11px] text-muted">
     {blend && blend.members.length > 2 ? t("{0} kişilik Blend", blend.members.length) : t("Her gün yenilenir")}
   </div>
 </div>

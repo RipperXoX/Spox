@@ -101,15 +101,16 @@ impl LocalAudioEngine {
 
         // 2. SpClient searchview as fallback when Web API was rate-limited or missed artists/playlists.
         let encoded = encode_path_segment(trimmed);
+        let locale = crate::i18n::code();
         let sv_endpoints = [
             format!(
-                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr"
+                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale={locale}"
             ),
             format!(
-                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale=tr&types=artists,playlists"
+                "/searchview/km/v4/search/{encoded}?entityVersion=2&limit={limit}&imageSize=small&catalogue=premium&locale={locale}&types=artists,playlists"
             ),
             format!(
-                "/searchview/v3/search/{encoded}?limit={limit}&catalogue=premium&locale=tr"
+                "/searchview/v3/search/{encoded}?limit={limit}&catalogue=premium&locale={locale}"
             ),
         ];
 

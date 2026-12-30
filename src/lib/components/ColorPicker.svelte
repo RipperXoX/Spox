@@ -160,7 +160,7 @@
   <button
     type="button"
     onclick={() => (open = !open)}
-    class="ml-1 inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px] font-medium transition-colors {open || isCustomActive
+    class="ms-1 inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px] font-medium transition-colors {open || isCustomActive
       ? 'bg-white/[0.11] text-ink ring-1 ring-white/[0.2]'
       : 'bg-white/[0.05] text-dim ring-1 ring-white/[0.08] hover:bg-white/[0.1]'}"
   >
@@ -173,7 +173,7 @@
 
   {#if open}
     <div
-      class="spox-pop-enter absolute right-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-raised p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
+      class="spox-pop-enter absolute end-0 top-[calc(100%+10px)] z-50 w-64 rounded-2xl bg-raised p-3.5 shadow-[0_20px_56px_rgba(0,0,0,0.72)] ring-1 ring-white/[0.1]"
     >
       <div class="mb-2.5 flex items-center justify-between">
         <span class="text-[11.5px] font-medium text-ink">{t("Özel Vurgu Rengi")}</span>

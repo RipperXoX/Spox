@@ -32,7 +32,7 @@
         {now.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
       </div>
       <p class="mt-2 text-sm text-mid">{t("Günaydın")}</p>
-      <p class="mt-4 truncate text-[12.5px] text-dim">
+      <p dir="auto" class="mt-4 truncate text-[12.5px] text-dim">
         {track ? `${track.name} · ${track.artists.join(", ")}` : alarmStore.ringing.name}
       </p>
       <button type="button" class="{PRIMARY} mt-6 w-full !py-2.5 !text-[13px]" onclick={() => alarmStore.keepPlaying()}>

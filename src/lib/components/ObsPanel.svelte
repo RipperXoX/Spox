@@ -31,9 +31,9 @@
     { value: "light", label: t("Açık") },
     { value: "glass", label: t("Cam") },
     { value: "cover", label: t("Kapak rengi") },
-    { value: "neon", label: "Neon" },
+    { value: "neon", label: t("Neon") },
     { value: "accent", label: t("Düz renk") },
-    { value: "retro", label: "Retro" },
+    { value: "retro", label: t("Retro") },
     { value: "none", label: t("Arka plansız") },
   ];
   const CORNERS = [
@@ -153,8 +153,8 @@
     { label: t("Cam"), look: { theme: "glass", corners: "round" } },
     { label: t("Kapağın rengi"), look: { theme: "cover", accentFrom: "cover" } },
     { label: t("Yarı saydam"), look: { accentFrom: "cover", opacity: "55", edge: "0", shadow: "0" } },
-    { label: "Neon", look: { theme: "neon", font: "modern" } },
-    { label: "Retro", look: { theme: "retro", corners: "sharp" } },
+    { label: t("Neon"), look: { theme: "neon", font: "modern" } },
+    { label: t("Retro"), look: { theme: "retro", corners: "sharp" } },
     { label: t("Afiş"), look: { theme: "cover", font: "poster", corners: "sharp", edge: "0" } },
     { label: t("Not kâğıdı"), look: { theme: "light", font: "hand", corners: "sharp", edge: "0" } },
     { label: t("Arka plansız"), look: { theme: "none" } },
@@ -362,7 +362,7 @@
         aria-valuetext={text(options[key])}
         class="spox-slider w-52"
       />
-      <span class="w-12 text-right text-[12px] font-medium text-ink tabular-nums">{text(options[key])}</span>
+      <span class="w-12 text-end text-[12px] font-medium text-ink tabular-nums">{text(options[key])}</span>
     </div>
   {/snippet}
   {@render field(label, control, hint)}

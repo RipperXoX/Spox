@@ -169,7 +169,7 @@
         <button
           type="button"
           onclick={onClose}
-          class="-mr-2 flex h-8 w-8 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
+          class="-me-2 flex h-8 w-8 items-center justify-center rounded-full text-mid transition-colors hover:bg-white/[0.08] hover:text-white"
           aria-label={t("Kapat")}
         >
           <Icon name="close" size={14} />
@@ -192,7 +192,7 @@
                 type="button"
                 aria-pressed={chosen}
                 onclick={() => pick(i)}
-                class="block w-full px-3 py-[7px] text-left text-[14px] leading-snug transition-colors duration-150 {chosen
+                class="block w-full px-3 py-[7px] text-start text-[14px] leading-snug transition-colors duration-150 {chosen
                   ? 'bg-white/[0.1] font-semibold text-ink'
                   : 'rounded-xl font-medium text-mid hover:text-ink'} {chosen && i === from ? 'rounded-t-xl' : ''} {chosen && i === to
                   ? 'rounded-b-xl'

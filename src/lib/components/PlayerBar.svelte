@@ -63,16 +63,16 @@
             e.preventDefault();
             menu = "song";
           }}
-          class="group flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-ink transition-colors hover:text-accent-soft"
+          class="group flex max-w-full items-center gap-1 text-start text-[13px] font-medium text-ink transition-colors hover:text-accent-soft"
           title={t("Parça seçenekleri: İndir, Listeye Ekle, Kopyala...")}
         >
-          <span class="truncate">{currentTrack.name}</span>
+          <span dir="auto" class="truncate">{currentTrack.name}</span>
           <Icon name="more" size={12} class="shrink-0 text-faint opacity-60 transition-opacity group-hover:opacity-100" />
         </button>
       {:else}
-        <div class="truncate text-[13px] font-medium text-ink">{t("Çalan parça yok")}</div>
+        <div dir="auto" class="truncate text-[13px] font-medium text-ink">{t("Çalan parça yok")}</div>
       {/if}
-      <div class="truncate text-[11.5px] text-muted">
+      <div dir="auto" class="truncate text-[11.5px] text-muted">
         {#if currentTrack}
           {#if currentTrack.artistUris?.[0]}
             <button
@@ -110,7 +110,8 @@
     {/if}
   </div>
 
-  <div class="flex w-full flex-col items-center gap-1.5">
+  <!-- Music runs from left to right in every language. -->
+  <div dir="ltr" class="flex w-full flex-col items-center gap-1.5">
     <div class="flex items-center gap-2.5">
       <button
         type="button"
@@ -220,7 +221,7 @@
         ? Math.min(100, Math.max(0, (displayedProgress / currentTrack.durationMs) * 100))
         : 0}
       <div class="flex w-full items-center gap-2.5">
-        <span class="w-9 shrink-0 text-right text-[10.5px] tabular-nums text-muted">
+        <span class="w-9 shrink-0 text-end text-[10.5px] tabular-nums text-muted">
           {songTime(displayedProgress)}
         </span>
         <input
@@ -341,7 +342,7 @@
         title={t("Çalma Cihazı")}
       >
         <Icon name="device" size={14} />
-        <span class="hidden max-w-24 truncate xl:inline">
+        <span dir="auto" class="hidden max-w-24 truncate xl:inline">
           {activeDevice?.name ?? (spotifyStore.localEngine?.running ? "Spox" : t("Cihazlar"))}
         </span>
       </button>

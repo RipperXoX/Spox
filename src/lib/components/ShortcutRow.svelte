@@ -77,7 +77,7 @@
 
 <div class="rounded-xl px-3 py-1.5 {listening || conflict ? 'bg-white/[0.05]' : 'hover:bg-white/[0.03]'}">
   <div class="flex min-h-8 items-center gap-2">
-    <span class="min-w-0 flex-1 truncate text-[13px] text-soft">{label}</span>
+    <span dir="auto" class="min-w-0 flex-1 text-[13px] leading-snug text-soft">{label}</span>
     <button type="button" class={SMALL} disabled={!changed || disabled} onclick={onReset} title={t("İlk haline döndür")} aria-label={t("{0}: ilk haline döndür", label)}>
       <Icon name="refresh" size={13} />
     </button>
@@ -115,7 +115,7 @@
     </button>
   </div>
   {#if listening}
-    <p class="pb-1 text-right text-[11.5px] {problem ? 'text-amber-300' : 'text-muted'}">
+    <p class="pb-1 text-end text-[11.5px] {problem ? 'text-amber-300' : 'text-muted'}">
       {problem ?? t("Vazgeçmek için Esc")}
     </p>
   {:else if conflict}
@@ -142,7 +142,7 @@
       </button>
     </div>
   {:else if taken}
-    <p class="pb-1 text-right text-[11.5px] text-amber-300">
+    <p class="pb-1 text-end text-[11.5px] text-amber-300">
       {t("Bu tuşları başka bir program kullanıyor. Çalışması için başka tuş ata.")}
     </p>
   {/if}

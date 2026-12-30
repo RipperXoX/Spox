@@ -196,15 +196,15 @@
       {/if}
 
       <div data-tauri-drag-region class="min-w-0 flex-1">
-        <div data-tauri-drag-region class="truncate text-[13px] font-medium text-ink">
+        <div data-tauri-drag-region dir="auto" class="truncate text-[13px] font-medium text-ink">
           {track?.name ?? "Spox"}
         </div>
-        <div data-tauri-drag-region class="truncate text-[11px] text-mid">
+        <div data-tauri-drag-region dir="auto" class="truncate text-[11px] text-mid">
           {track ? track.artists.join(", ") : t("Çalan parça yok")}
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-0.5">
+      <div dir="ltr" class="flex shrink-0 items-center gap-0.5">
         {#if track && spotifyStore.isAuthenticated}
           <button
             type="button"
@@ -250,7 +250,7 @@
         </button>
       </div>
 
-      <div class="grid shrink-0 grid-cols-2 gap-0.5 pl-0.5">
+      <div class="grid shrink-0 grid-cols-2 gap-0.5 ps-0.5">
         <button
           type="button"
           onclick={cycleSizePreset}
@@ -294,7 +294,7 @@
 
     <!-- Interactive seek bar along bottom -->
     {#if track}
-      <div class="px-2 pb-1.5">
+      <div dir="ltr" class="px-2 pb-1.5">
         <input
           type="range"
           min="0"
@@ -342,14 +342,14 @@
         {/if}
 
         <div data-tauri-drag-region class="min-w-0 flex-1 pt-0.5">
-          <div data-tauri-drag-region class="truncate text-[14px] font-semibold text-ink">
+          <div data-tauri-drag-region dir="auto" class="truncate text-[14px] font-semibold text-ink">
             {track?.name ?? "Spox"}
           </div>
-          <div data-tauri-drag-region class="truncate text-[12px] text-mid">
+          <div data-tauri-drag-region dir="auto" class="truncate text-[12px] text-mid">
             {track ? track.artists.join(", ") : t("Çalan parça yok")}
           </div>
           {#if track?.albumName}
-            <div data-tauri-drag-region class="mt-0.5 truncate text-[10.5px] text-faint">
+            <div data-tauri-drag-region dir="auto" class="mt-0.5 truncate text-[10.5px] text-faint">
               {track.albumName}
             </div>
           {/if}
@@ -398,8 +398,8 @@
       </div>
 
       <!-- Seek bar with timestamps -->
-      <div class="flex items-center gap-2">
-        <span class="w-8 text-right text-[10px] tabular-nums text-muted">
+      <div dir="ltr" class="flex items-center gap-2">
+        <span class="w-8 text-end text-[10px] tabular-nums text-muted">
           {track ? songTime(displayedProgress) : "0:00"}
         </span>
         <input
@@ -434,7 +434,7 @@
 
       <!-- Controls + Volume -->
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1">
+        <div dir="ltr" class="flex items-center gap-1">
           {#if track && spotifyStore.isAuthenticated}
             <button
               type="button"
@@ -505,7 +505,7 @@
           </button>
         </div>
 
-        <div
+        <div dir="ltr"
           class="flex items-center gap-1.5"
           onwheel={(e) => {
             e.preventDefault();
@@ -625,10 +625,10 @@
       <!-- Track Meta + Like -->
       <div class="mt-3 flex shrink-0 items-center justify-between gap-2">
         <div class="min-w-0 flex-1">
-          <div class="truncate text-[14.5px] font-semibold text-ink">
+          <div dir="auto" class="truncate text-[14.5px] font-semibold text-ink">
             {track?.name ?? t("Çalan parça yok")}
           </div>
-          <div class="truncate text-[12px] text-mid">
+          <div dir="auto" class="truncate text-[12px] text-mid">
             {track ? track.artists.join(", ") : t("Dinlemek için bir parça seç")}
           </div>
         </div>
@@ -648,7 +648,7 @@
       </div>
 
       <!-- Seek Bar -->
-      <div class="mt-2.5 shrink-0">
+      <div dir="ltr" class="mt-2.5 shrink-0">
         <input
           type="range"
           min="0"
@@ -681,7 +681,7 @@
       </div>
 
       <!-- Transport Controls -->
-      <div class="mt-1.5 flex shrink-0 items-center justify-center gap-2.5">
+      <div dir="ltr" class="mt-1.5 flex shrink-0 items-center justify-center gap-2.5">
         <button
           type="button"
           disabled={!spotifyStore.isAuthenticated}
@@ -739,7 +739,7 @@
       </div>
 
       <!-- Volume Bar -->
-      <div
+      <div dir="ltr"
         class="mt-2.5 flex shrink-0 items-center gap-2 px-2"
         onwheel={(e) => {
           e.preventDefault();

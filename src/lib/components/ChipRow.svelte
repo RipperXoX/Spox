@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { t } from "../i18n";
+  import { onward, t } from "../i18n";
   import Icon from "./Icon.svelte";
 
   /** A row of small buttons that can be moved with the wheel, the arrows, or by dragging it. */
@@ -16,8 +16,10 @@
 
   function look() {
     if (!row) return;
-    before = row.scrollLeft > 1;
-    after = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
+    // It counts below zero where the row begins at the right.
+    const from = row.scrollLeft * onward;
+    before = from > 1;
+    after = from + row.clientWidth < row.scrollWidth - 1;
   }
 
   $effect(() => {
@@ -29,13 +31,13 @@
   });
 
   function step(direction: -1 | 1) {
-    row?.scrollBy({ left: direction * row.clientWidth * 0.7, behavior: "smooth" });
+    row?.scrollBy({ left: direction * onward * row.clientWidth * 0.7, behavior: "smooth" });
   }
 
   function onWheel(e: WheelEvent) {
     if (!row || (!before && !after) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
-    row.scrollLeft += e.deltaY;
+    row.scrollLeft += e.deltaY * onward;
   }
 
   function onPointerDown(press: PointerEvent) {
@@ -86,12 +88,12 @@
     <div bind:this={content} class="flex w-max gap-2">{@render children()}</div>
   </div>
   {#if before}
-    <button type="button" class="arrow left-0" onclick={() => step(-1)} aria-label={t("Sola kaydır")}>
+    <button type="button" class="arrow start-0" onclick={() => step(-1)} aria-label={t("Sola kaydır")}>
       <Icon name="chevron-left" size={14} />
     </button>
   {/if}
   {#if after}
-    <button type="button" class="arrow right-0" onclick={() => step(1)} aria-label={t("Sağa kaydır")}>
+    <button type="button" class="arrow end-0" onclick={() => step(1)} aria-label={t("Sağa kaydır")}>
       <Icon name="chevron-right" size={14} />
     </button>
   {/if}
@@ -116,6 +118,19 @@
 
   .after {
     --right: 60px;
+  }
+
+  :global([dir="rtl"]) .before {
+    --left: 0px;
+    --right: 60px;
+  }
+
+  :global([dir="rtl"]) .after {
+    --left: 60px;
+  }
+
+  :global([dir="rtl"]) .after:not(.before) {
+    --right: 0px;
   }
 
   .arrow {

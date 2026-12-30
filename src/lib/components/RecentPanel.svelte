@@ -26,7 +26,7 @@
           onclick={() =>
             void spotifyStore.playTrack(entry.track, entry.contextUri ?? undefined)}
           oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track })}
-          class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05]"
+          class="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-white/[0.05]"
         >
           {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
             {#if entry.track.albumImageUrl}
@@ -44,10 +44,10 @@
             {/if}
           {/if}
           <div class="min-w-0 flex-1">
-            <div class="truncate text-xs {isCur ? 'font-medium text-ok' : 'text-ink'}">
+            <div dir="auto" class="truncate text-xs {isCur ? 'font-medium text-ok' : 'text-ink'}">
               {entry.track.name}
             </div>
-            <div class="truncate text-[11px] text-muted">
+            <div dir="auto" class="truncate text-[11px] text-muted">
               {entry.track.artists.join(", ")}
             </div>
           </div>

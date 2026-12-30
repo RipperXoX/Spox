@@ -487,7 +487,7 @@
   const ICON_BUTTON =
     "flex h-5 w-5 items-center justify-center rounded-md text-mid hover:bg-white/[0.08] hover:text-white";
   const MENU_ITEM =
-    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]";
+    "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]";
 </script>
 
 {#snippet folderCover(folder: PlaylistFolder, playlists: PlaylistSummary[], big: boolean)}
@@ -521,7 +521,7 @@
   {#if row.kind === "folder"}
     {@render folderCover(row.folder, row.playlists, compact)}
     {#if !compact}
-      <span class="min-w-0 flex-1 truncate font-semibold text-soft">{row.folder.name}</span>
+      <span dir="auto" class="min-w-0 flex-1 truncate font-semibold text-soft">{row.folder.name}</span>
       {#if appState.isPlaylistPinned(row.id)}
         <span class="shrink-0 text-mid" title={t("Sabitlenmiş klasör")}><Icon name="pin" size={11} /></span>
       {/if}
@@ -529,7 +529,7 @@
         <PlayingBars class="text-ok" />
       {/if}
       <span class="shrink-0 text-[10.5px] text-faint">{row.playlists.length}</span>
-      <span class="shrink-0 text-faint transition-transform duration-200 {row.folder.open ? 'rotate-90' : ''}">
+      <span class="shrink-0 text-faint transition-transform duration-200 {row.folder.open ? 'rotate-90 rtl:-rotate-90' : ''}">
         <Icon name="chevron-right" size={11} />
       </span>
     {/if}
@@ -544,7 +544,7 @@
     />
     {#if !compact}
       {@const playing = spotifyStore.isFrom(row.playlist.uri)}
-      <span class="min-w-0 flex-1 truncate {playing ? 'font-medium text-ok' : ''}">{row.playlist.name}</span>
+      <span dir="auto" class="min-w-0 flex-1 truncate {playing ? 'font-medium text-ok' : ''}">{row.playlist.name}</span>
       {#if playing}
         <PlayingBars class="text-ok" />
       {/if}
@@ -576,7 +576,7 @@
   </button>
 {:else}
   <div class="mt-2.5 mb-1.5 flex shrink-0 items-center justify-between gap-1 px-2.5 text-[11px] font-medium text-faint">
-    <span class="truncate">{t("Listelerin ({0})", spotifyStore.playlists.length)}</span>
+    <span dir="auto" class="truncate">{t("Listelerin ({0})", spotifyStore.playlists.length)}</span>
     <div class="flex shrink-0 items-center gap-0.5">
       <button
         type="button"
@@ -683,7 +683,7 @@
           ? `shrink-0 rounded-xl p-0.5 ${drag ? '' : 'hover:scale-[1.04]'} ${
               isTarget || active ? 'ring-2 ring-accent' : 'ring-1 ring-white/[0.05] hover:ring-white/[0.15]'
             }`
-          : `flex h-full w-full items-center gap-2.5 rounded-xl px-2 text-left text-[12.5px] ${inFolder ? 'pl-6' : ''} ${
+          : `flex h-full w-full items-center gap-2.5 rounded-xl px-2 text-start text-[12.5px] ${inFolder ? 'ps-6' : ''} ${
               isTarget
                 ? 'bg-accent/18 text-accent-soft ring-1 ring-inset ring-accent/55'
                 : active
@@ -694,7 +694,7 @@
         {@render rowContent(row)}
         {#if compact && row.kind === "playlist" && spotifyStore.isFrom(row.playlist.uri)}
           <span
-            class="absolute -right-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-md bg-raised text-ok ring-1 ring-white/[0.12]"
+            class="absolute -end-0.5 -bottom-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-md bg-raised text-ok ring-1 ring-white/[0.12]"
           >
             <PlayingBars class="scale-75" />
           </span>
@@ -702,7 +702,7 @@
         {#if compact && row.kind === "folder"}
           <!-- Tells a folder with a picture of its own from a playlist. -->
           <span
-            class="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-raised ring-1 ring-white/[0.12] {row
+            class="absolute -end-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-raised ring-1 ring-white/[0.12] {row
               .folder.open
               ? 'text-accent-soft'
               : 'text-dim'}"
@@ -714,7 +714,7 @@
       {#if compact && row.kind === "folder"}
         <span
           aria-hidden="true"
-          class="pointer-events-none relative w-full truncate px-0.5 pt-1 text-center text-[10px] leading-3 font-semibold {isTarget ||
+          dir="auto" class="pointer-events-none relative w-full truncate px-0.5 pt-1 text-center text-[10px] leading-3 font-semibold {isTarget ||
           row.folder.open
             ? 'text-accent-soft'
             : 'text-soft'}"
@@ -730,15 +730,15 @@
   <div
     use:portal
     style="transform: translate3d({ghostX}px, {pointer.y - 18}px, 0);"
-    class="pointer-events-none fixed top-0 left-0 z-[60]"
+    class="pointer-events-none fixed top-0 start-0 z-[60]"
   >
     <div
       in:scale={{ start: 0.92, duration: motionMs / 2 }}
-      class="flex max-w-72 items-center gap-2.5 rounded-xl bg-raised p-1.5 pr-3 text-[12.5px] text-ink shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
+      class="flex max-w-72 items-center gap-2.5 rounded-xl bg-raised p-1.5 pe-3 text-[12.5px] text-ink shadow-[0_12px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/[0.12]"
     >
       {#if drag.row.kind === "folder"}
         {@render folderCover(drag.row.folder, drag.row.playlists, false)}
-        <span class="truncate">{drag.row.folder.name}</span>
+        <span dir="auto" class="truncate">{drag.row.folder.name}</span>
       {:else}
         <PlaylistCover
           playlistId={drag.row.playlist.id} imageUrl={drag.row.playlist.imageUrl}
@@ -748,7 +748,7 @@
           roundedClass="rounded-md"
           iconSize={11}
         />
-        <span class="truncate">{drag.row.playlist.name}</span>
+        <span dir="auto" class="truncate">{drag.row.playlist.name}</span>
         {#if drag.into && drag.into === drag.over?.id}
           <span class="flex shrink-0 items-center gap-1 text-[11px] text-accent-soft">
             <Icon name="folder-plus" size={13} />
@@ -870,7 +870,7 @@
         {@const forBlends = appState.playlistFolders.find((f) => f.id === folderId)?.blends}
         {@const hasCover = Boolean(appState.playlistFolders.find((f) => f.id === folderId)?.cover)}
         {@const name = appState.playlistFolders.find((f) => f.id === folderId)?.name ?? ""}
-        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
+        <div dir="auto" class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
           {name}
         </div>
         {#if forBlends}
@@ -938,7 +938,7 @@
       {:else}
         {@const playlist = menu.playlist}
         {@const current = appState.playlistFolderOf[playlist.id]}
-        <div class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
+        <div dir="auto" class="truncate border-b border-white/[0.06] px-2.5 py-2 text-xs font-medium text-ink">
           {playlist.name}
         </div>
         <button type="button" role="menuitem" class="{MENU_ITEM} mt-1" onclick={() => togglePin(playlist)}>
@@ -974,7 +974,7 @@
               onclick={() => moveToFolder(playlist.id, folder.id)}
             >
               <Icon name="folder" size={13} class="shrink-0" />
-              <span class="min-w-0 flex-1 truncate">{folder.name}</span>
+              <span dir="auto" class="min-w-0 flex-1 truncate">{folder.name}</span>
               {#if current === folder.id}<Icon name="check" size={12} />{/if}
             </button>
           {/each}

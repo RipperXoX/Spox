@@ -29,7 +29,7 @@
     type="button"
     aria-expanded={open}
     onclick={() => (open = !open)}
-    class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+    class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
   >
     <span class="flex items-center gap-2.5">
       <Icon name="block" size={13} />
@@ -48,9 +48,9 @@
             void blockedStore.toggle(item);
             onDone();
           }}
-          class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-dim hover:bg-white/[0.08] hover:text-white"
+          class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-start text-[11.5px] text-dim hover:bg-white/[0.08] hover:text-white"
         >
-          <span class="min-w-0 truncate">{label}</span>
+          <span dir="auto" class="min-w-0 truncate">{label}</span>
           {#if blocked}<span class="shrink-0 text-red-300/90">{t("Engelli")}</span>{/if}
         </button>
       {/each}

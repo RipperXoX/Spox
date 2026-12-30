@@ -16,7 +16,7 @@
 
   const QUALITIES: { value: SoloistQuality; label: string }[] = [
     { value: "auto", label: t("Otomatik") },
-    { value: "normal", label: "Normal" },
+    { value: "normal", label: t("Normal") },
     { value: "high", label: t("Yüksek") },
     { value: "very_high", label: t("Çok yüksek") },
     { value: "lossless", label: t("Kayıpsız") },
@@ -25,7 +25,7 @@
     { value: "auto", label: t("Otomatik") },
     { value: "off", label: t("Kapalı") },
     { value: "quiet", label: t("Kısık") },
-    { value: "normal", label: "Normal" },
+    { value: "normal", label: t("Normal") },
     { value: "loud", label: t("Yüksek#ses") },
   ];
   /** Several clicks in a row restart Soloist once. */

@@ -13,7 +13,7 @@
   onclick={onClose}
 >
   <div
-    class="spox-pop-enter fixed right-24 {appState.playerPosition === 'bottom'
+    class="spox-pop-enter fixed end-24 {appState.playerPosition === 'bottom'
       ? 'bottom-22'
       : 'top-28'} w-52 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
     role="menu"
@@ -31,7 +31,7 @@
           void sleepTimer.set(mins);
           onClose();
         }}
-        class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
+        class="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-start text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
       >
         <span>{t("{0} dakika", mins)}</span>
       </button>
@@ -42,7 +42,7 @@
         void sleepTimer.setAfterSong();
         onClose();
       }}
-      class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
+      class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-start text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
     >
       {t("Bu şarkı bitince")}
     </button>
@@ -53,7 +53,7 @@
         appState.alarmModal = true;
         onClose();
       }}
-      class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
+      class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-start text-xs text-soft transition-colors hover:bg-white/[0.07] hover:text-white"
     >
       <span>{t("Müzikle Uyan")}</span>
       {#if alarmStore.view.nextAt}
@@ -70,7 +70,7 @@
           void sleepTimer.set(null);
           onClose();
         }}
-        class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15"
+        class="flex w-full items-center rounded-xl px-2.5 py-1.5 text-start text-xs text-red-300 transition-colors hover:bg-red-500/15"
       >
         {t("Zamanlayıcıyı Kapat")}
       </button>

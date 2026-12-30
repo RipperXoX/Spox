@@ -44,7 +44,7 @@
                 <Icon name={isArtist ? "user" : "music"} size={13} />
               </span>
             {/if}
-            <span class="min-w-0 flex-1 truncate text-soft">{item.name || t("Adı alınamadı")}</span>
+            <span dir="auto" class="min-w-0 flex-1 truncate text-soft">{item.name || t("Adı alınamadı")}</span>
             <span class="shrink-0 text-muted">{isArtist ? t("Sanatçı") : t("Şarkı")}</span>
             <button type="button" class={BUTTON} onclick={() => void blockedStore.toggle(item)}>
               {t("Engeli kaldır")}

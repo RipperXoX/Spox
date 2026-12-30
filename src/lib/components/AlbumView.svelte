@@ -146,7 +146,7 @@
 
       <div class="min-w-0 flex-1">
         <div class="text-[11px] font-medium text-muted">{t("Albüm")}</div>
-        <h1 class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-ink">
+        <h1 dir="auto" class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-ink">
           {album.name}
         </h1>
         <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-mid">

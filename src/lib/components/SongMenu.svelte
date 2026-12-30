@@ -33,7 +33,7 @@
   onclick={onClose}
 >
   <div
-    class="fixed left-4 z-50 w-60 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08] {appState.playerPosition === 'bottom'
+    class="fixed start-4 z-50 w-60 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08] {appState.playerPosition === 'bottom'
       ? 'bottom-[90px]'
       : 'top-[126px]'}"
     role="menu"
@@ -42,8 +42,8 @@
     onkeydown={(e) => e.key === "Escape" && onClose()}
   >
     <div class="border-b border-white/[0.06] px-2.5 py-2">
-      <div class="truncate text-xs font-medium text-ink">{track.name}</div>
-      <div class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
+      <div dir="auto" class="truncate text-xs font-medium text-ink">{track.name}</div>
+      <div dir="auto" class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
     </div>
 
     <div class="mt-1 space-y-0.5">
@@ -54,7 +54,7 @@
           void downloadsStore.downloadTrack(track);
           onClose();
         }}
-        class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.07] disabled:opacity-50 {downloaded
+        class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.07] disabled:opacity-50 {downloaded
           ? 'text-accent-soft'
           : 'text-soft'}"
       >
@@ -69,7 +69,7 @@
       <button
         type="button"
         onclick={() => (showPlaylists = !showPlaylists)}
-        class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+        class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
       >
         <span class="flex items-center gap-2.5">
           <Icon name="plus" size={13} />
@@ -86,7 +86,7 @@
             placeholder={t("Liste ara...")}
             class="mb-1.5 w-full rounded-lg bg-page px-2 py-1 text-[11px] text-ink placeholder-faint outline-none ring-1 ring-white/[0.06] focus:ring-accent/45"
           />
-          <div class="max-h-56 space-y-0.5 overflow-y-auto pr-0.5">
+          <div class="max-h-56 space-y-0.5 overflow-y-auto pe-0.5">
             {#each playlists as pl (pl.id)}
               <button
                 type="button"
@@ -94,9 +94,9 @@
                   void playlistEdits.addSongs(pl.id, pl.name, [track]);
                   onClose();
                 }}
-                class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] text-dim hover:bg-white/[0.07] hover:text-white"
+                class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-start text-[11.5px] text-dim hover:bg-white/[0.07] hover:text-white"
               >
-                <span class="min-w-0 flex-1 truncate">{pl.name}</span>
+                <span dir="auto" class="min-w-0 flex-1 truncate">{pl.name}</span>
               {#if downloadsStore.isPlaylistFullyDownloaded(pl.id)}
                 <span
                   class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent-soft"
@@ -120,7 +120,7 @@
               onClose();
               onCreatePlaylist();
             }}
-            class="mt-1 flex w-full items-center gap-2 border-t border-white/[0.06] px-2 pt-1.5 pb-0.5 text-left text-[11.5px] font-medium text-accent-soft hover:text-white"
+            class="mt-1 flex w-full items-center gap-2 border-t border-white/[0.06] px-2 pt-1.5 pb-0.5 text-start text-[11.5px] font-medium text-accent-soft hover:text-white"
           >
             <Icon name="plus" size={11} />
             <span>{t("Yeni Liste Oluştur")}</span>
@@ -134,7 +134,7 @@
           void spotifyStore.copyShareLink(`https://open.spotify.com/track/${track.id}`, t("Parça"));
           onClose();
         }}
-        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
       >
         <Icon name="link" size={13} />
         <span>{t("Bağlantıyı Kopyala")}</span>
@@ -146,7 +146,7 @@
           void spotifyStore.enqueueTracks([track]);
           onClose();
         }}
-        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
       >
         <Icon name="queue" size={13} />
         <span>{t("Sıraya Ekle")}</span>
@@ -163,7 +163,7 @@
           void spotifyStore.startRadioForSeed(track.uri, track.name);
           onClose();
         }}
-        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-soft transition-colors hover:bg-white/[0.07]"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-soft transition-colors hover:bg-white/[0.07]"
       >
         <Icon name="podcast" size={13} />
         <span>{t("Şarkı Radyosuna Git")}</span>
@@ -179,7 +179,7 @@
           tabsStore.toggleLyricsMain();
           onClose();
         }}
-        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-dim transition-colors hover:bg-white/[0.07] hover:text-white"
+        class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-dim transition-colors hover:bg-white/[0.07] hover:text-white"
       >
         <Icon name="lyrics" size={13} />
         <span>{t("Şarkı Sözleri")}</span>
@@ -194,7 +194,7 @@
             }
             onClose();
           }}
-          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-dim transition-colors hover:bg-white/[0.07] hover:text-white"
+          class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-dim transition-colors hover:bg-white/[0.07] hover:text-white"
         >
           <Icon name="disc" size={13} />
           <span>{t("Albüme Git")}</span>

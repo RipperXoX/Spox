@@ -44,7 +44,7 @@ function toTrack(entity: SoloistEntity): TrackItem {
 
 const TIERS: Record<string, string> = {
   low: t("Düşük"),
-  normal: "Normal",
+  normal: t("Normal"),
   high: t("Yüksek"),
   very_high: t("Çok yüksek"),
   lossless: t("Kayıpsız"),
