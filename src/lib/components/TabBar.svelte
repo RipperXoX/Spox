@@ -4,6 +4,7 @@
   import { songTime } from "../format";
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { look } from "../stores/look.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -23,6 +24,8 @@
   import { isSearchForPerson } from "../peopleMatch";
   import { hasSpotifyLink } from "../spotifyLink";
   import Icon from "./Icon.svelte";
+  import PrivateButton from "./PrivateButton.svelte";
+  import { privateSession } from "../stores/privateSession.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import NotificationsPopover from "./NotificationsPopover.svelte";
 
@@ -35,9 +38,7 @@
 
   let { update, onInstallUpdate }: Props = $props();
 
-  const friendsOpen = $derived(
-    tabsStore.splitTabId === "now-playing" && appState.rightPaneMode === "friends"
-  );
+  const friendsOpen = $derived(look.isOpen("friends"));
 
   type QuickNavItem =
     | { kind: "profile"; key: string; profile: ProfilePerson }
@@ -755,16 +756,10 @@
   <!-- Right actions -->
   <div class="flex shrink-0 items-center gap-1 pe-2">
     {#if spotifyStore.isAuthenticated}
+      {#if privateSession.on}<PrivateButton size={32} />{/if}
       <button
         type="button"
-        onclick={() => {
-          if (friendsOpen) {
-            tabsStore.toggleSplit();
-          } else {
-            appState.rightPaneMode = "friends";
-            tabsStore.openNowPlayingSplit();
-          }
-        }}
+        onclick={() => look.toggle("friends")}
         class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {friendsOpen
           ? 'bg-white/[0.1] text-ink'
           : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"

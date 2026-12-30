@@ -104,14 +104,14 @@
   bind:this={scroller}
   class={whole ? "spox-page-scroll no-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto" : "contents"}
 >
-<div class="relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
+<div class="spox-head relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
   <PlaylistBackdrop coverUrl={coverUrl ?? mosaicUrls[0]} {tracks} />
-  <div class="group relative h-32 w-32 shrink-0 max-lg:h-20 max-lg:w-20">
+  <div class="spox-head-cover group relative h-32 w-32 shrink-0 max-lg:h-20 max-lg:w-20">
     <PlaylistCover
       imageUrl={coverUrl}
       {mosaicUrls}
       alt={tab.title}
-      sizeClass="h-32 w-32 max-lg:h-20 max-lg:w-20 shadow-xl"
+      sizeClass="h-full w-full shadow-xl"
       roundedClass="rounded-2xl"
       iconSize={30}
     />
@@ -130,7 +130,7 @@
     {/if}
   </div>
 
-  <div class="relative min-w-0 flex-1">
+  <div class="spox-head-text relative min-w-0 flex-1">
     <div class="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-dim">
       <span>{blends.of(pid) ? "Blend" : t("Çalma Listesi")}</span>
       {#if summary?.collaborative}

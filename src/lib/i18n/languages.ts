@@ -31,5 +31,22 @@ export const LANGUAGES: Record<Language, LanguageInfo> = {
   ja: { label: "日本語", locale: "ja", plurals: [] },
 };
 
+/** How Spox greets when it opens. */
+export const HELLO: Record<Language, string> = {
+  tr: "Merhaba",
+  en: "Hello",
+  de: "Hallo",
+  es: "Hola",
+  fr: "Bonjour",
+  id: "Halo",
+  pt: "Olá",
+  ru: "Привет",
+  ar: "مرحبًا",
+  hi: "नमस्ते",
+  bn: "নমস্কার",
+  zh: "你好",
+  ja: "こんにちは",
+};
+
 export const isLanguage = (value: unknown): value is Language =>
   typeof value === "string" && Object.hasOwn(LANGUAGES, value);

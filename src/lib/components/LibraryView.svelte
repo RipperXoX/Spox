@@ -420,7 +420,7 @@
           {normalizedQuery ? t("Aramanla eşleşen çalma listesi bulunamadı.") : t("Henüz çalma listen yok.")}
         </div>
       {:else}
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredPlaylists as pl (pl.id)}
             {@const playing = spotifyStore.isFrom(pl.uri) && Boolean(spotifyStore.playback?.isPlaying)}
             <div
@@ -489,7 +489,7 @@
       </div>
 
       {#if loadingAlbums && filteredAlbums.length === 0}
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each [1, 2, 3, 4, 5] as s (s)}
             <div class="aspect-square animate-pulse bg-white/[0.04] rounded-xl"></div>
           {/each}
@@ -499,7 +499,7 @@
           {normalizedQuery ? t("Aramanla eşleşen albüm bulunamadı.") : t("Henüz kaydedilmiş albümün yok.")}
         </div>
       {:else}
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredAlbums as alb (alb.id)}
             <div
               role="button"
@@ -561,7 +561,7 @@
             {t("İndirilen Çalma Listeleri ({0})", downloadedPlaylistCards.length)}
           </h2>
         </div>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each downloadedPlaylistCards as pl (pl.id)}
             <button
               type="button"
@@ -834,7 +834,7 @@
       </div>
 
       {#if loadingArtists && filteredArtists.length === 0}
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each [1, 2, 3, 4, 5] as s (s)}
             <div class="aspect-square animate-pulse bg-white/[0.04] rounded-full"></div>
           {/each}
@@ -844,7 +844,7 @@
           {normalizedQuery ? t("Aramanla eşleşen sanatçı bulunamadı.") : t("Takip edilen sanatçı bulunamadı.")}
         </div>
       {:else}
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each filteredArtists as artist (artist.id)}
             <button
               type="button"

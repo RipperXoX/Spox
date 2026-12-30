@@ -7,6 +7,7 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { inOrder, orderOf, setOrder, type SortKey } from "../trackOrder.svelte";
   import { TrackSelection } from "../trackSelection.svelte";
   import { blockedStore } from "../stores/blocked.svelte";
@@ -52,7 +53,12 @@
   }: Props = $props();
 
   const OVERSCAN = 8;
-  const rowHeight = $derived(compactMode || appState.layout === "compact" ? 44 : 52);
+  const songs = $derived(compactMode ? "table" : look.views.songs);
+  const slim = $derived(songs === "slim");
+  const rowHeight = $derived(
+    songs === "wide" ? 68 : slim ? 34 : compactMode || appState.layout === "compact" ? 44 : 52
+  );
+  const coverSize = $derived(songs === "wide" ? 48 : 32);
 
   let viewportEl = $state<HTMLDivElement | null>(null);
   let scrollTop = $state(0);
@@ -597,24 +603,25 @@
               </span>
 
               <div class="flex min-w-0 items-center gap-3">
-                {#if !(appState.ecoMode && appState.ecoHideRowCovers)}
+                {#if !slim && !(appState.ecoMode && appState.ecoHideRowCovers)}
                   {#if track.albumImageUrl}
                     <img
-                      src={cachedCoverUrl(track.albumImageUrl, 32)}
+                      src={cachedCoverUrl(track.albumImageUrl, coverSize)}
                       alt={track.albumName}
                       loading="lazy"
                       decoding="async"
-                      class="h-8 w-8 shrink-0 rounded-lg bg-white/[0.04] object-cover"
+                      style="width: {coverSize}px; height: {coverSize}px;"
+                      class="shrink-0 rounded-lg bg-white/[0.04] object-cover"
                     />
                   {:else}
-                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
+                    <div style="width: {coverSize}px; height: {coverSize}px;" class="flex shrink-0 items-center justify-center rounded-lg bg-white/[0.05] text-faint">
                       <Icon name="music" size={13} />
                     </div>
                   {/if}
                 {/if}
 
-                <div class="min-w-0 {blockedStore.hides(track) ? 'opacity-45' : ''}">
-                  <div class="flex items-center gap-1.5 font-normal {isCurrent ? 'text-ok' : 'text-ink'}">
+                <div class="min-w-0 {slim ? 'flex flex-1 items-baseline gap-3' : ''} {blockedStore.hides(track) ? 'opacity-45' : ''}">
+                  <div class="flex items-center gap-1.5 {songs === 'wide' ? 'text-[14.5px] font-medium' : slim ? 'min-w-0 max-w-[65%] shrink-0 font-normal' : 'font-normal'} {isCurrent ? 'text-ok' : 'text-ink'}">
                     <span dir="auto" class="truncate">{track.name}</span>
                     {#if blockedStore.hides(track)}
                       <span class="shrink-0" title={t("Engellendi, kendiliğinden çalmaz")}><Icon name="block" size={12} /></span>

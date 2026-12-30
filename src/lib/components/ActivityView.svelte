@@ -141,6 +141,12 @@
     return days;
   });
 
+  /// The songs of a day, each once.
+  function songsOf(items: HistoryEntry[]) {
+    const seen = new Set<string>();
+    return items.map((entry) => entry.track).filter((track) => !seen.has(track.uri) && seen.add(track.uri));
+  }
+
   function duration(minutes: number): string {
     const hours = Math.floor(minutes / 60);
     if (hours === 0) return t("{0} dk", minutes);
@@ -272,7 +278,7 @@
                 <li>
                   <button
                     type="button"
-                    onclick={() => void spotifyStore.playTrack(top.track)}
+                    onclick={() => void spotifyStore.playTrack(top.track, undefined, 0, activity?.topTracks.map((t) => t.track))}
                     oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: top.track })}
                     class="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start transition-colors hover:bg-white/[0.05]"
                   >
@@ -326,7 +332,7 @@
               <div class="group flex items-center gap-3 rounded-xl px-2.5 py-1.5 transition-colors hover:bg-white/[0.05]">
                 <button
                   type="button"
-                  onclick={() => void spotifyStore.playTrack(entry.track)}
+                  onclick={() => void spotifyStore.playTrack(entry.track, undefined, 0, songsOf(day.items))}
                   oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track: entry.track })}
                   class="flex min-w-0 flex-1 items-center gap-3 text-start"
                 >

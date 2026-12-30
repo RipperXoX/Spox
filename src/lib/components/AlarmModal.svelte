@@ -6,6 +6,7 @@
   import { alarmStore } from "../stores/alarm.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
+  import Select from "./Select.svelte";
   import Toggle from "./Toggle.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
@@ -114,18 +115,15 @@
       {days.length === 0 ? t("Bir kez çalar.") : days.length === 7 ? t("Her gün çalar.") : t("Seçtiğin günlerde çalar.")}
     </p>
 
-    <label class="mt-4 block text-[12px] font-medium text-dim">
+    <div class="mt-4 text-[12px] font-medium text-dim">
       <span class="mb-1.5 block">{t("Ne çalsın?")}</span>
-      <select
+      <Select
+        label={t("Ne çalsın?")}
         value={chosen?.uri}
-        onchange={(e) => (uri = e.currentTarget.value)}
-        class="w-full rounded-xl bg-panel px-3 py-2 text-[13px] text-ink outline-none ring-1 ring-white/[0.06] focus:ring-accent/45"
-      >
-        {#each music as item (item.uri)}
-          <option value={item.uri}>{item.name}</option>
-        {/each}
-      </select>
-    </label>
+        options={music.map((item) => ({ value: item.uri, label: item.name }))}
+        onSelect={(next) => (uri = next)}
+      />
+    </div>
 
     <label class="mt-4 block text-[12px] font-medium text-dim">
       <span class="mb-1.5 flex justify-between">

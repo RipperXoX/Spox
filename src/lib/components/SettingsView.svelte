@@ -1,5 +1,5 @@
 <script module lang="ts">
-  type Section = "general" | "look" | "sound" | "stream" | "keys" | "saving" | "advanced";
+  type Section = "general" | "look" | "layout" | "sound" | "stream" | "keys" | "saving" | "advanced";
 
   let memSection: Section = "general";
 </script>
@@ -29,16 +29,19 @@
   import {
     appState,
     FULLSCREEN_BACKGROUNDS,
-    THEMES,
+    DEFAULT_THEME_COLOR,
+    SHOWN_THEMES,
+    type ThemeMode,
     UI_SCALE_PRESETS,
-    type LayoutProfile,
   } from "../stores/app.svelte";
   import { errorMessage } from "../errorMessage";
   import { discordStore } from "../stores/discord.svelte";
+  import { privateSession } from "../stores/privateSession.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { BUTTON, DANGER, PRIMARY } from "../buttonStyles";
   import ClientIdGuide from "./ClientIdGuide.svelte";
   import BackupSetting from "./BackupSetting.svelte";
+  import ColorPad from "./ColorPad.svelte";
   import ColorPicker from "./ColorPicker.svelte";
   import AlarmSetting from "./AlarmSetting.svelte";
   import BlockedSetting from "./BlockedSetting.svelte";
@@ -47,6 +50,7 @@
   import Icon from "./Icon.svelte";
   import KickPanel from "./KickPanel.svelte";
   import LanguageSetting from "./LanguageSetting.svelte";
+  import LookSetting from "./LookSetting.svelte";
   import LastfmPanel from "./LastfmPanel.svelte";
   import ObsPanel from "./ObsPanel.svelte";
   import Segmented from "./Segmented.svelte";
@@ -90,16 +94,12 @@
   const SECTIONS: { id: Section; label: string }[] = [
     { id: "general", label: t("Genel") },
     { id: "look", label: t("Görünüm") },
+    { id: "layout", label: t("Düzen") },
     { id: "sound", label: t("Ses") },
     { id: "stream", label: t("Yayın") },
     { id: "keys", label: t("Kısayollar") },
     { id: "saving", label: t("Tasarruf") },
     { id: "advanced", label: t("Gelişmiş") },
-  ];
-  const LAYOUTS: { value: LayoutProfile; label: string }[] = [
-    { value: "classic", label: t("Klasik") },
-    { value: "compact", label: t("Kompakt") },
-    { value: "zen", label: "Zen" },
   ];
   const QUALITIES = [
     { value: 96, label: t("Düşük") },
@@ -315,8 +315,9 @@
 
   type EngineMode = typeof spotifyStore.audioEngineMode;
   const engines = $derived.by(() => {
-    const list: { value: EngineMode; label: string }[] = [{ value: "native", label: "Spox" }];
+    const list: { value: EngineMode; label: string }[] = [];
     if (spotifyStore.soloist?.supported) list.push({ value: "soloist", label: "Soloist" });
+    list.push({ value: "native", label: "Spox" });
     if (WEB_SDK_SUPPORTED) list.push({ value: "web-sdk", label: t("Uyumlu") });
     return list;
   });
@@ -467,6 +468,7 @@
           <button type="button" onclick={() => (appState.releaseNotesOpen = true)} class={BUTTON}>
             {t("Sürüm notları")}
           </button>
+          <button type="button" onclick={() => (appState.welcomeOpen = true)} class={BUTTON}>{t("Karşılama")}</button>
           <button type="button" onclick={() => (appState.tourOpen = true)} class={BUTTON}>{t("Tanıtım turu")}</button>
           {#if availableUpdate}
             <button type="button" disabled={installingUpdate} onclick={onInstallUpdate} class={PRIMARY}>
@@ -487,8 +489,20 @@
             <button type="button" onclick={() => spotifyStore.logout()} class={DANGER}>{t("Çıkış yap")}</button>
           </SettingRow>
           <SettingRow
+            title={t("Gizli oturum")}
+            hint={privateSession.possible
+              ? t("Açıkken Spox'ta çaldıkların arkadaşlarına ve Discord'a gösterilmez. Spox kapanınca biter.")
+              : t("Gizli oturum yalnızca Spox motoruyla çalışır.")}
+          >
+            <Toggle
+              checked={privateSession.on}
+              label={t("Gizli oturum")}
+              onToggle={() => void privateSession.toggle()}
+            />
+          </SettingRow>
+          <SettingRow
             title={t("Spotify gizlilik ayarları")}
-            hint={t("Dinleme etkinliği, gizli oturum ve profilinde görünenler yalnızca Spotify uygulamasından değişir.")}
+            hint={t("Dinleme etkinliği ve profilinde görünenler yalnızca Spotify uygulamasından değişir.")}
           >
             <button type="button" onclick={() => void showSpotifySettings()} class={BUTTON}>{t("Spotify'da aç")}</button>
           </SettingRow>
@@ -501,12 +515,12 @@
         <SettingRow title={t("Tema")}>
           {#snippet more()}
             <div class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-x-3 gap-y-3.5">
-              {#each THEMES as theme (theme.id)}
+              {#each [...SHOWN_THEMES, appState.customTheme] as theme (theme.id)}
                 {@const active = appState.theme === theme.id}
                 <button
                   type="button"
                   aria-pressed={active}
-                  onclick={(e) => appState.setTheme(theme.id, { x: e.clientX, y: e.clientY })}
+                  onclick={(e) => appState.setTheme(theme.id as ThemeMode, { x: e.clientX, y: e.clientY })}
                   class="group text-start"
                 >
                   <span
@@ -523,7 +537,7 @@
                       <span class="h-1 w-3/4 rounded-full" style="background-color: {theme.accent};"></span>
                       <span
                         class="h-1 w-1/2 rounded-full opacity-35"
-                        style="background-color: {'light' in theme ? '#181a20' : '#fff'};"
+                        style="background-color: {'light' in theme && theme.light ? '#181a20' : '#fff'};"
                       ></span>
                     </span>
                   </span>
@@ -537,18 +551,22 @@
                 </button>
               {/each}
             </div>
+            {#if appState.theme === "custom"}
+              <div class="spox-view-enter mt-4 max-w-72">
+                <p class="mb-3 text-[11.5px] leading-relaxed text-mid">
+                  {t("Bir renk seç, bütün uygulama ona göre boyanır. Açık bir renk açık tema yapar.")}
+                </p>
+                <ColorPad
+                  value={appState.customThemeColor}
+                  fallback={DEFAULT_THEME_COLOR}
+                  onChange={(hex) => appState.setCustomThemeColor(hex)}
+                />
+              </div>
+            {/if}
           {/snippet}
         </SettingRow>
         <SettingRow title={t("Vurgu rengi")} hint={t("Oynat düğmesi, çubuklar ve anahtarlar bu renkte olur.")}>
           <ColorPicker value={appState.accentColor} onChange={(hex) => appState.setAccentColor(hex)} />
-        </SettingRow>
-        <SettingRow title={t("Yerleşim")} hint={t("Kompakt kenar çubuğunu daraltır, Zen gizler.")}>
-          <Segmented
-            label={t("Yerleşim")}
-            value={appState.layout}
-            options={LAYOUTS}
-            onSelect={(layout) => appState.setLayout(layout)}
-          />
         </SettingRow>
         <SettingRow title={t("Yazı ve arayüz boyutu")} hint={t("Klavyeyle de değişir, tuşları Kısayollar bölümünde.")}>
           <Segmented
@@ -590,6 +608,8 @@
             onSelect={(kind) => appState.setFullscreenBackground(kind)}
           />
         </SettingRow>
+      {:else if section === "layout"}
+        <LookSetting />
       {:else if section === "sound"}
         {@const withSoloist = spotifyStore.audioEngineMode === "soloist"}
         {#if withSoloist}<SoloistSound />{/if}
@@ -745,7 +765,7 @@
             <SettingRow
               title={t("Şarkıları çalan motor")}
               badge={engineState}
-              hint={t("Spox motoru daha çok eski hesaplarda çalar. Sende çalmıyorsa başka bir motor seç.")}
+              hint={t("Soloist önerilir, yeni hesaplarda da çalar. Spox motoru kurulum istemez ama daha çok eski hesaplarda çalar.")}
               error={spotifyStore.audioEngineMode !== "native" ? spotifyStore.officialError : null}
             >
               <Segmented

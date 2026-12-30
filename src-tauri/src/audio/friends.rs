@@ -77,6 +77,10 @@ fn context_of(song: &TrackItem, context: Option<&str>) -> (Option<String>, Optio
         if let Some(i) = song.artist_uris.iter().position(|artist| artist == uri) {
             return (song.artists.get(i).cloned(), Some(uri.to_string()));
         }
+        // One whose name could not be read, for example because it is private.
+        if uri.starts_with("spotify:playlist:") {
+            return (Some(crate::i18n::tr("Bir çalma listesi").to_string()), Some(uri.to_string()));
+        }
     }
     (Some(song.album_name.clone()).filter(|name| !name.is_empty()), song.album_uri.clone())
 }
@@ -290,6 +294,7 @@ mod tests {
         assert_eq!(name(None), "Album");
         assert_eq!(name(Some("spotify:artist:b")), "B");
         assert_eq!(name(Some("spotify:user:me:collection")), "Beğenilen Şarkılar");
-        assert_eq!(name(Some("spotify:playlist:private")), "Album");
+        assert_eq!(name(Some("spotify:playlist:private")), "Bir çalma listesi");
+        assert_eq!(name(Some("spotify:album:other")), "Album");
     }
 }

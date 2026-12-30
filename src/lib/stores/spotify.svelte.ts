@@ -1251,10 +1251,17 @@ class SpotifyStore {
         return this.playlists.length > all.length ? this.playlists : all;
       }
       if (epoch !== this.sessionEpoch || page.length === 0) break;
-      all.push(...page.filter((p) => !seen.has(p.id) && seen.add(p.id)));
+      all.push(...page.filter((p) => !seen.has(p.id) && seen.add(p.id)).map((p) => this.named(p)));
       if (all.length > this.playlists.length) this.playlists = [...all];
     }
     return all;
+  }
+
+  /// Spotify can answer with an empty name. The one from before is better than none.
+  private named(playlist: PlaylistSummary): PlaylistSummary {
+    if (playlist.name.trim()) return playlist;
+    const known = this.playlists.find((p) => p.id === playlist.id)?.name.trim();
+    return { ...playlist, name: known || t("Adsız liste") };
   }
 
   async loadPlaylistFolders() {
@@ -1634,6 +1641,7 @@ class SpotifyStore {
         trackUri: track.uri,
         positionMs,
         songs: list ?? undefined,
+        songsFrom: list ? contextUri : undefined,
       });
       await this.refreshPlayback();
       this.queueVersion += 1;

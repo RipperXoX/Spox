@@ -11,9 +11,46 @@ What Spox changes in librespot 0.8.0 (MIT, https://github.com/librespot-org/libr
 - core/src/session.rs, `check_catalogue`: an account that is not Premium ends the session. It used to
   end the whole program without a word.
 - core/build.rs: the version is the one of the published crate, not the commit of Spox.
+- connect: `LoadRequest::from_tracks_of` plays the songs of a list in the order the user sorted it and
+  still names the list, so that friends see what is playing. While it does (`own_order_of`), nothing
+  puts the order of Spotify back.
+- connect: `ConnectConfig::private_session` and `Spirc::set_private_session` tell Spotify that this is
+  a private session (`is_private_session` of the device).
 
+diff --git a/connect/src/model.rs b/connect/src/model.rs
+index 10f25f1..f62a471 100644
+--- a/connect/src/model.rs
++++ b/connect/src/model.rs
+@@ -23,6 +23,8 @@ impl Deref for LoadRequest {
+ pub(super) enum PlayContext {
+     Uri(String),
+     Tracks(Vec<String>),
++    // Spox: the songs of this context in an order of our own
++    TracksOf(String, Vec<String>),
+ }
+ 
+ /// The parameters for creating a load request
+@@ -106,6 +108,18 @@ impl LoadRequest {
+             options,
+         }
+     }
++
++    /// Spox: like `from_tracks`, but tells Spotify which context the tracks are from
++    pub fn from_tracks_of(
++        context_uri: String,
++        tracks: Vec<String>,
++        options: LoadRequestOptions,
++    ) -> Self {
++        Self {
++            context: PlayContext::TracksOf(context_uri, tracks),
++            options,
++        }
++    }
+ }
+ 
+ /// An item that represent a track to play
 diff --git a/connect/src/spirc.rs b/connect/src/spirc.rs
-index 3f9a06f..26e28e1 100644
+index 3f9a06f..94af7c9 100644
 --- a/connect/src/spirc.rs
 +++ b/connect/src/spirc.rs
 @@ -53,8 +53,9 @@ enum SpircError {
@@ -28,7 +65,25 @@ index 3f9a06f..26e28e1 100644
  }
  
  impl From<SpircError> for Error {
-@@ -136,11 +137,28 @@ enum SpircCommand {
+@@ -94,6 +95,9 @@ struct SpircTask {
+ 
+     context_resolver: ContextResolver,
+ 
++    // Spox: set while the songs of this context play in an order of our own
++    own_order_of: Option<String>,
++
+     shutdown: bool,
+     session: Session,
+ 
+@@ -129,6 +133,7 @@ enum SpircCommand {
+     Disconnect { pause: bool },
+     SetPosition(u32),
+     SetVolume(u16),
++    SetPrivateSession(bool),
+     Activate,
+     Transfer(Option<TransferRequest>),
+     Load(LoadRequest),
+@@ -136,11 +141,28 @@ enum SpircCommand {
  
  const CONTEXT_FETCH_THRESHOLD: usize = 2;
  
@@ -57,7 +112,41 @@ index 3f9a06f..26e28e1 100644
  /// The spotify connect handle
  pub struct Spirc {
      commands: mpsc::UnboundedSender<SpircCommand>,
-@@ -978,7 +996,7 @@ impl SpircTask {
+@@ -246,6 +268,7 @@ impl Spirc {
+             player_events: Some(player_events),
+ 
+             context_resolver: ContextResolver::new(session.clone()),
++            own_order_of: None,
+ 
+             shutdown: false,
+             session,
+@@ -369,6 +392,11 @@ impl Spirc {
+         Ok(self.commands.send(SpircCommand::SetVolume(volume))?)
+     }
+ 
++    /// Spox: Starts or ends a private session, in which others do not see what is played.
++    pub fn set_private_session(&self, value: bool) -> Result<(), Error> {
++        Ok(self.commands.send(SpircCommand::SetPrivateSession(value))?)
++    }
++
+     /// Updates the position to the given value.
+     ///
+     /// Does nothing if we are not the active device.
+@@ -649,6 +677,13 @@ impl SpircTask {
+                     .await?;
+                 return Ok(());
+             }
++            // Spox: a device that does not play says it with its next state
++            SpircCommand::SetPrivateSession(value) => {
++                self.connect_state.set_private_session(value);
++                if !self.connect_state.is_active() {
++                    return Ok(());
++                }
++            }
+             SpircCommand::Activate if !self.connect_state.is_active() => {
+                 trace!("Received SpircCommand::{cmd:?}");
+                 self.handle_activate();
+@@ -978,10 +1013,11 @@ impl SpircTask {
                  warn!("transfer endpoint didn't contain any data to transfer");
                  Err(SpircError::NoData)?
              }
@@ -66,17 +155,28 @@ index 3f9a06f..26e28e1 100644
              // implicit update of the connect_state
              UpdateContext(update_context) => {
                  if matches!(update_context.context.uri, Some(ref uri) if uri != self.connect_state.context_uri())
-@@ -1095,6 +1113,9 @@ impl SpircTask {
++                    || self.own_order_of.is_some()
+                 {
+                     debug!(
+                         "ignoring context update for <{:?}>, because it isn't the current context <{}>",
+@@ -1095,6 +1131,16 @@ impl SpircTask {
              None => Err(SpircError::NoUri("transfer context"))?,
              // can apparently happen when a state is transferred and was started with "uris" via the api
              Some(ref uri) if uri == "-" || uri.is_empty() => None,
 +            // Spox: a list we gave this name ourselves (see load_context_from_tracks), so nobody else
 +            // knows it. A guest of a Jam sends it back with the songs in it.
 +            Some(ref uri) if uri == WEB_API_URI => None,
++            // Spox: the same for a list in an order of our own
++            Some(ref uri)
++                if self.own_order_of.as_ref() == Some(uri)
++                    && transfer.current_session.context.pages.iter().any(|p| !p.tracks.is_empty()) =>
++            {
++                None
++            }
              Some(ref uri) => Some(uri.clone()),
          };
  
-@@ -1120,6 +1141,7 @@ impl SpircTask {
+@@ -1120,9 +1166,11 @@ impl SpircTask {
  
          let fallback = self.connect_state.current_track(|t| &t.uri).clone();
          let load_from_context_uri = ctx_uri.is_some();
@@ -84,10 +184,16 @@ index 3f9a06f..26e28e1 100644
  
          match ctx_uri {
              Some(ref uri) => {
-@@ -1142,11 +1164,13 @@ impl SpircTask {
++                self.own_order_of = None;
+                 self.context_resolver.add(ResolveContext::from_uri(
+                     uri.clone(),
+                     &fallback,
+@@ -1141,12 +1189,14 @@ impl SpircTask {
+                     .collect::<Vec<_>>();
  
                  if !all_tracks.is_empty() {
-                     self.load_context_from_tracks(all_tracks)?;
+-                    self.load_context_from_tracks(all_tracks)?;
++                    self.load_context_from_tracks(all_tracks, None)?;
 +                    played_from = Some(WEB_API_URI.into());
                  } else {
                      warn!(
@@ -99,7 +205,7 @@ index 3f9a06f..26e28e1 100644
                  }
              }
          };
-@@ -1155,7 +1179,7 @@ impl SpircTask {
+@@ -1155,7 +1205,7 @@ impl SpircTask {
  
          let timestamp = self.now_ms();
          let state = &mut self.connect_state;
@@ -108,7 +214,7 @@ index 3f9a06f..26e28e1 100644
  
          // adjust active context, so resolve knows for which context it should set up the state
          state.active_context = if autoplay {
-@@ -1200,11 +1224,10 @@ impl SpircTask {
+@@ -1200,11 +1250,10 @@ impl SpircTask {
                      warn!("continuing transfer in an unknown state. {why}");
                      self.transfer_state = Some(transfer);
                  }
@@ -124,15 +230,81 @@ index 3f9a06f..26e28e1 100644
                  }
              }
          }
-@@ -1420,7 +1443,6 @@ impl SpircTask {
+@@ -1273,12 +1322,12 @@ impl SpircTask {
+         page: Option<ContextPage>,
+         fallback_index: Option<usize>,
+     ) -> Result<(), Error> {
+-        self.connect_state
+-            .reset_context(if let PlayContext::Uri(ref uri) = cmd.context {
+-                ResetContext::WhenDifferent(uri)
+-            } else {
+-                ResetContext::Completely
+-            });
++        // Spox: the songs we have of this context are in the wrong order for it
++        let own_order = self.own_order_of.take().is_some();
++        self.connect_state.reset_context(match cmd.context {
++            PlayContext::Uri(ref uri) if !own_order => ResetContext::WhenDifferent(uri),
++            _ => ResetContext::Completely,
++        });
+ 
+         self.connect_state.reset_options();
+ 
+@@ -1288,7 +1337,10 @@ impl SpircTask {
+                 self.load_context_from_uri(uri, page.as_ref(), autoplay)
+                     .await?
+             }
+-            PlayContext::Tracks(tracks) => self.load_context_from_tracks(tracks)?,
++            PlayContext::Tracks(tracks) => self.load_context_from_tracks(tracks, None)?,
++            PlayContext::TracksOf(uri, tracks) => {
++                self.load_context_from_tracks(tracks, Some(uri))?
++            }
+         }
+ 
+         let cmd_options = cmd.options;
+@@ -1419,12 +1471,17 @@ impl SpircTask {
+         Ok(())
      }
  
-     fn load_context_from_tracks(&mut self, tracks: impl Into<ContextPage>) -> Result<(), Error> {
+-    fn load_context_from_tracks(&mut self, tracks: impl Into<ContextPage>) -> Result<(), Error> {
 -        const WEB_API_URI: &str = "spotify:web-api";
++    fn load_context_from_tracks(
++        &mut self,
++        tracks: impl Into<ContextPage>,
++        own_order_of: Option<String>,
++    ) -> Result<(), Error> {
++        let uri = own_order_of.as_deref().unwrap_or(WEB_API_URI).to_string();
++        self.own_order_of = own_order_of;
          let ctx = Context {
              // by providing values for uri/url the player in the official client's isn't frozen
-             uri: Some(WEB_API_URI.into()),
-@@ -1701,45 +1723,34 @@ impl SpircTask {
+-            uri: Some(WEB_API_URI.into()),
+-            url: Some(format!("context://{WEB_API_URI}")),
++            url: Some(format!("context://{uri}")),
++            uri: Some(uri),
+             pages: vec![tracks.into()],
+             ..Default::default()
+         };
+@@ -1579,7 +1636,9 @@ impl SpircTask {
+             .connect_state
+             .has_next_tracks(Some(CONTEXT_FETCH_THRESHOLD))
+             && self.session.autoplay()
+-            && !self.connect_state.context_uri().is_empty();
++            && !self.connect_state.context_uri().is_empty()
++            // Spox: such a list ends, and the radio of its last song follows
++            && self.own_order_of.is_none();
+ 
+         if !require_load_new {
+             return;
+@@ -1682,7 +1741,8 @@ impl SpircTask {
+             .ok_or(SpircError::NoUri("playlist modification"))?;
+         let uri = String::from_utf8(uri)?;
+ 
+-        if self.connect_state.context_uri() != &uri {
++        // Spox: a changed playlist must not undo our order
++        if self.connect_state.context_uri() != &uri || self.own_order_of.is_some() {
+             debug!(
+                 "ignoring playlist modification update for playlist <{uri}>, because it isn't the current context"
+             );
+@@ -1701,45 +1761,34 @@ impl SpircTask {
      }
  
      fn handle_session_update(&mut self, session_update: FallbackWrapper<SessionUpdate>) {
@@ -197,6 +369,51 @@ index 3f9a06f..26e28e1 100644
          }
  
          // this seems to be used for jams or handling the current session_id
+diff --git a/connect/src/state.rs b/connect/src/state.rs
+index b4ee61b..9f4b1a4 100644
+--- a/connect/src/state.rs
++++ b/connect/src/state.rs
+@@ -90,6 +90,8 @@ pub struct ConnectConfig {
+     pub disable_volume: bool,
+     /// Number of incremental steps (default: 64)
+     pub volume_steps: u16,
++    /// Spox: Starts in a private session (default: false)
++    pub private_session: bool,
+ }
+ 
+ impl Default for ConnectConfig {
+@@ -101,6 +103,7 @@ impl Default for ConnectConfig {
+             initial_volume: u16::MAX / 2,
+             disable_volume: false,
+             volume_steps: 64,
++            private_session: false,
+         }
+     }
+ }
+@@ -147,6 +150,7 @@ impl ConnectState {
+             spirc_version: version::SPOTIFY_SPIRC_VERSION.to_string(),
+             client_id: session.client_id(),
+             is_group: cfg.is_group,
++            is_private_session: cfg.private_session,
+             capabilities: MessageField::some(Capabilities {
+                 volume_steps: cfg.volume_steps.into(),
+                 disable_volume: cfg.disable_volume,
+@@ -283,6 +287,15 @@ impl ConnectState {
+             .volume = volume;
+     }
+ 
++    /// Spox: what is played in a private session is not shown to others
++    pub fn set_private_session(&mut self, value: bool) {
++        self.device_mut()
++            .device_info
++            .as_mut()
++            .expect("the device_info has to be always given")
++            .is_private_session = value;
++    }
++
+     pub fn set_last_command(&mut self, command: Request) {
+         self.request.last_command_message_id = command.message_id;
+         self.request.last_command_sent_by_device_id = command.sent_by_device_id;
 diff --git a/core/build.rs b/core/build.rs
 index 4413d2f..160d88a 100644
 --- a/core/build.rs

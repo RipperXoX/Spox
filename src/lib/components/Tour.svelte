@@ -58,7 +58,7 @@
   const current = $derived(STEPS[step]);
 
   $effect(() => {
-    if (!spotifyStore.isAuthenticated || localStorage.getItem(KEY) !== "waiting") return;
+    if (appState.welcomeOpen || !spotifyStore.isAuthenticated || localStorage.getItem(KEY) !== "waiting") return;
     // The page is still filling up right after signing in.
     const id = setTimeout(() => {
       if (!appState.soloistSetup) appState.tourOpen = true;
@@ -69,7 +69,8 @@
   $effect(() => {
     if (!appState.tourOpen) return;
     localStorage.setItem(KEY, "seen");
-    step = 0;
+    step = appState.tourStart;
+    appState.tourStart = 0;
   });
 
   $effect(() => {

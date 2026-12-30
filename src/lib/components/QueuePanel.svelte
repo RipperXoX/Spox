@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import { locale, onward, t } from "../i18n";
   import { itemMenu } from "../itemMenu.svelte";
   import { tick, untrack } from "svelte";
   import { flip } from "svelte/animate";
@@ -18,11 +18,15 @@
   import { moveInQueue, withKeys } from "../queueOrder";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { jamStore } from "../stores/jam.svelte";
   import Faces from "./Faces.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
   import SongRequests from "./SongRequests.svelte";
+
+  /** In a low and wide place the songs stand in one line. */
+  let { strip = false }: { strip?: boolean } = $props();
 
   /// In a Jam it goes with the song who added it, also when the song is moved.
   type TrackItem = Song & { addedBy?: string | null };
@@ -109,7 +113,18 @@
   // --- Moving songs -------------------------------------------------------------------------------
 
   // Set heights, so the place under the pointer is known while the rows still move.
-  const SONG_HEIGHT = 44;
+  const songHeight = $derived(look.views.queue === "times" ? 36 : 44);
+  /// Covers side by side, in one line or in several. Without covers there is only the list.
+  const tiled = $derived(!ecoHideCovers && (strip || look.views.queue === "covers"));
+  const times = $derived(!tiled && look.views.queue === "times");
+  const TILE_GAP = 12;
+  const TILE_TEXT = 38;
+  let listWidth = $state(0);
+  let listHeight = $state(0);
+  const columns = $derived(Math.max(2, Math.floor((listWidth + TILE_GAP) / (92 + TILE_GAP))));
+  const tileWidth = $derived(
+    strip ? Math.max(64, listHeight - TILE_TEXT - 4) : (listWidth - (columns - 1) * TILE_GAP) / columns
+  );
   const LABEL_HEIGHT = 24;
   const ROW_GAP = 2;
   const motionMs = $derived(
@@ -141,7 +156,7 @@
   const dragKey = $derived(drag ? shown.songs[drag.to].key : null);
   const rows = $derived.by(() => {
     const list: Row[] = shown.songs.map(({ key, song }, index) => ({ key, song, index }));
-    if (shown.queued > 0) {
+    if (shown.queued > 0 && !tiled) {
       if (shown.queued < list.length) list.splice(shown.queued, 0, { key: "rest", label: t("Listeden devam") });
       list.unshift({ key: "added", label: jamStore.current ? t("Eklenenler") : t("Senin eklediklerin") });
     }
@@ -149,7 +164,35 @@
   });
 
   function heightOf(row: Row) {
-    return row.label === undefined ? SONG_HEIGHT : LABEL_HEIGHT;
+    return row.label === undefined ? songHeight : LABEL_HEIGHT;
+  }
+
+  /// The place in the queue of the cover under the pointer.
+  function tileAt(x: number, y: number): number {
+    const box = listEl!.getBoundingClientRect();
+    const across = onward === 1 ? x - box.left + listEl!.scrollLeft : box.right - x - listEl!.scrollLeft;
+    const column = Math.max(0, Math.floor(across / (tileWidth + TILE_GAP)));
+    const row = strip ? 0 : Math.floor((y - box.top + listEl!.scrollTop) / (tileWidth + TILE_TEXT + TILE_GAP));
+    const place = strip ? column : Math.max(0, row) * columns + Math.min(columns - 1, column);
+    return Math.min(shown.songs.length - 1, place);
+  }
+
+  /// When each song will begin, if none is skipped.
+  const starts = $derived.by(() => {
+    if (!times) return [];
+    const { track, progressMs } = spotifyStore.playback ?? {};
+    let at = Date.now() + (track ? track.durationMs - (progressMs ?? 0) : 0);
+    return shown.songs.map(({ song }) => {
+      const start = new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+      at += song.durationMs;
+      return start;
+    });
+  });
+
+  function onWheel(e: WheelEvent) {
+    if (!strip || !listEl || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    listEl.scrollLeft += e.deltaY * onward;
   }
 
   /// The place in the queue at this height of the list. Over a label the song stays where it is.
@@ -171,7 +214,9 @@
       move: (at) => {
         pointer = at;
         if (!drag || !listEl) return;
-        const to = placeAt(at.y - listEl.getBoundingClientRect().top + listEl.scrollTop, drag.to);
+        const to = tiled
+          ? tileAt(at.x, at.y)
+          : placeAt(at.y - listEl.getBoundingClientRect().top + listEl.scrollTop, drag.to);
         if (to !== drag.to) drag = { ...drag, to };
       },
       end: (keep) => {
@@ -200,10 +245,12 @@
   }
 
   function onRowKeyDown(e: KeyboardEvent, index: number) {
-    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    const back = e.key === "ArrowUp" || e.key === (onward === 1 ? "ArrowLeft" : "ArrowRight");
+    if (!e.altKey || !e.key.startsWith("Arrow")) return;
     e.preventDefault();
+    e.stopPropagation();
     const row = e.currentTarget as HTMLElement;
-    handleMove(index, e.key === "ArrowUp" ? index - 1 : index + 1);
+    handleMove(index, back ? index - 1 : index + 1);
     // Moving the row in the page takes the focus away.
     void tick().then(() => row.focus());
   }
@@ -287,7 +334,13 @@
       title={drag || remoteQueue.length === 0 ? undefined : t("Taşımak için sürükle ya da Alt + ↑ / ↓ kullan")}
       class="flex h-full min-w-0 flex-1 items-center gap-2.5 text-start {drag ? 'cursor-grabbing' : ''}"
     >
-      {#if !ecoHideCovers}
+      {#if times}
+        <span class="w-11 shrink-0 text-end text-[11px] tabular-nums text-muted">{starts[idx]}</span>
+        <span class="relative flex h-full w-2 shrink-0 items-center justify-center">
+          <span class="absolute inset-y-0 w-px bg-white/[0.12]"></span>
+          <span class="relative h-2 w-2 rounded-full {idx < shown.queued ? 'bg-accent' : 'bg-mid'}"></span>
+        </span>
+      {:else if !ecoHideCovers}
         {#if track.albumImageUrl}
           <img
             src={cachedCoverUrl(track.albumImageUrl, 32)}
@@ -306,8 +359,8 @@
           {idx + 1}
         </span>
       {/if}
-      <div class="min-w-0">
-        <div dir="auto" class="truncate text-xs text-ink">{track.name}</div>
+      <div class="min-w-0 {times ? 'flex items-baseline gap-2' : ''}">
+        <div dir="auto" class="truncate text-ink {times ? 'max-w-[70%] shrink-0 text-[12.5px]' : 'text-xs'}">{track.name}</div>
         <div dir="auto" class="truncate text-[11px] text-muted">{track.artists.join(", ")}</div>
       </div>
     </button>
@@ -351,8 +404,73 @@
   </div>
 {/snippet}
 
+{#snippet songTile(track: TrackItem, idx: number, held: boolean)}
+  <div
+    role="presentation"
+    oncontextmenu={(e) =>
+      itemMenu.show(e, { kind: "track", track }, {
+        play: () => void play(track, idx),
+        remove:
+          remoteQueue.length > 0 ? { label: t("Sıradan Kaldır"), run: () => void handleRemove(idx) } : undefined,
+      })}
+    class="group relative transition-opacity {held ? 'opacity-30' : ''}"
+  >
+    <button
+      type="button"
+      onpointerdown={(e) => onRowPointerDown(e, idx)}
+      onkeydown={(e) => onRowKeyDown(e, idx)}
+      onclick={() => {
+        if (!justDragged) void play(track, idx);
+      }}
+      class="block w-full text-start {drag ? 'cursor-grabbing' : ''}"
+    >
+      <span
+        class="relative flex items-center justify-center overflow-hidden rounded-xl bg-white/[0.05] text-faint"
+        style="height: {tileWidth}px;"
+      >
+        {#if track.albumImageUrl}
+          <img
+            src={cachedCoverUrl(track.albumImageUrl, 160)}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            class="h-full w-full object-cover transition-transform duration-300 {drag ? '' : 'group-hover:scale-105'}"
+          />
+        {:else}
+          <Icon name="music" size={20} />
+        {/if}
+        {#if !drag}
+          <span
+            class="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100"
+            style="color: #fff"
+          >
+            <Icon name="play" size={18} />
+          </span>
+        {/if}
+        {#if idx < shown.queued}
+          <span class="absolute start-1.5 bottom-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-black/40"></span>
+        {/if}
+      </span>
+      <span dir="auto" class="mt-1.5 block truncate text-xs text-ink">{track.name}</span>
+      <span dir="auto" class="block truncate text-[11px] text-muted">{track.artists.join(", ")}</span>
+    </button>
+    {#if remoteQueue.length > 0 && !drag}
+      <button
+        type="button"
+        onclick={() => handleRemove(idx)}
+        class="absolute end-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-black/80 focus-visible:opacity-100"
+        style="color: #fff"
+        title={t("Sıradan kaldır")}
+        aria-label={t("Sıradan kaldır")}
+      >
+        <Icon name="close" size={10} />
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="flex min-h-0 flex-1 flex-col">
-  {#if spotifyStore.playback?.track}
+  {#if spotifyStore.playback?.track && !strip}
     {@const cur = spotifyStore.playback.track}
     <div class="mb-3">
       <div class="mb-1.5 text-[11px] font-medium text-muted">{t("Şimdi Çalıyor")}</div>
@@ -372,7 +490,7 @@
     </div>
   {/if}
 
-  <div class="mb-1.5 flex items-center justify-between">
+  <div class="mb-1.5 flex shrink-0 items-center justify-between">
     <div class="flex items-center gap-1.5">
       <span class="text-[11px] font-medium text-muted">
         {t("Sıradakiler ({0})", displayQueue.length)}
@@ -414,10 +532,21 @@
   {:else}
     <div
       bind:this={listEl}
+      bind:clientWidth={listWidth}
+      bind:clientHeight={listHeight}
       role="list"
       ondragstart={(e) => e.preventDefault()}
-      style="gap: {ROW_GAP}px;"
-      class="spox-page-scroll no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto {drag
+      onwheel={onWheel}
+      style={strip && tiled
+        ? `gap: ${TILE_GAP}px;`
+        : tiled
+          ? `gap: ${TILE_GAP}px; grid-template-columns: repeat(${columns}, minmax(0, 1fr));`
+          : `gap: ${ROW_GAP}px;`}
+      class="no-scrollbar relative min-h-0 flex-1 {strip && tiled
+        ? 'flex overflow-x-auto overflow-y-hidden'
+        : tiled
+          ? 'grid content-start overflow-x-hidden overflow-y-auto'
+          : 'spox-page-scroll flex flex-col overflow-x-hidden overflow-y-auto'} {drag
         ? 'cursor-grabbing'
         : ''}"
     >
@@ -425,11 +554,15 @@
         <div
           role="listitem"
           animate:flip={{ duration: dropped === row.key ? 0 : motionMs }}
-          style="height: {heightOf(row)}px;"
-          class="shrink-0"
+          style={tiled
+            ? `height: ${tileWidth + TILE_TEXT}px;${strip ? ` width: ${tileWidth}px;` : ""}`
+            : `height: ${heightOf(row)}px;`}
+          class="min-w-0 shrink-0"
         >
           {#if row.label !== undefined}
             <div class="px-2 pt-1.5 text-[10.5px] font-medium text-muted">{row.label}</div>
+          {:else if tiled}
+            {@render songTile(row.song, row.index, dragKey === row.key)}
           {:else}
             {@render songRow(row.song, row.index, dragKey === row.key)}
           {/if}

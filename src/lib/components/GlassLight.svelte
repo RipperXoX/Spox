@@ -2,9 +2,11 @@
   import type { CoverTint } from "../ipc/commands";
   import type { Rgb, Scene } from "../softLight";
   import { appState } from "../stores/app.svelte";
+  import DesktopLight from "./DesktopLight.svelte";
   import SoftLight from "./SoftLight.svelte";
 
   let { tint }: { tint: CoverTint | null } = $props();
+  let noWallpaper = $state(false);
 
   const scene = $derived.by<Scene>(() => {
     const cover = appState.ambientTintEnabled ? tint : null;
@@ -21,6 +23,7 @@
   });
 </script>
 
-{#if appState.isGlass}
+{#if appState.isDesktop}<DesktopLight onMissing={(missing) => (noWallpaper = missing)} />{/if}
+{#if appState.isGlass && (!appState.isDesktop || noWallpaper)}
   <SoftLight {scene} class="fixed inset-0 -z-10" />
 {/if}

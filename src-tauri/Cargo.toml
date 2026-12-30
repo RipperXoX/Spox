@@ -1,6 +1,6 @@
 [package]
 name = "spox"
-version = "0.4.3"
+version = "0.5.0"
 description = "Ultra-lightweight, low-power Spotify desktop client"
 authors = ["Melih Eroglu"]
 license = "MIT"
@@ -67,6 +67,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Console",

@@ -2,6 +2,7 @@ import { t } from "../i18n";
 
 export type TabKind =
   | "home"
+  | "foryou"
   | "library"
   | "liked"
   | "search"
@@ -45,6 +46,7 @@ const DEFAULT_TABS: SpoxTab[] = [
 /** Pages of Spox itself. Their saved titles can be in the other language. */
 const PAGE_TITLES: Partial<Record<TabKind, string>> = {
   home: t("Ana Sayfa"),
+  foryou: t("Sana Özel"),
   library: t("Kitaplığın"),
   liked: t("Beğenilenler"),
   search: t("Keşfet & Ara"),

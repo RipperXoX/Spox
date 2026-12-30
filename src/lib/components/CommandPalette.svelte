@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import { appState } from "../stores/app.svelte";
   import { jamStore } from "../stores/jam.svelte";
+  import { look } from "../stores/look.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { toggleMiniPlayer } from "../ipc/commands";
   import { keysOf, type ShortcutId } from "../shortcuts";
@@ -17,10 +18,11 @@
     { id: "classic", label: t("Yerleşim: Klasik"), hint: t("Görünüm"), run: () => appState.setLayout("classic") },
     { id: "compact", label: t("Yerleşim: Kompakt"), hint: t("Görünüm"), run: () => appState.setLayout("compact") },
     { id: "zen", label: t("Yerleşim: Odak (Zen)"), hint: t("Görünüm"), run: () => appState.setLayout("zen") },
+    { id: "arrange", label: t("Parçaların Yerini Değiştir"), hint: t("Görünüm"), run: () => (look.arranging = true) },
     { id: "theme", label: t("Tema Değiştir (Koyu / Açık)"), hint: t("Görünüm"), run: () => appState.toggleTheme() },
     { id: "eco", label: t("Eco / Güç Tasarrufu Modunu Değiştir"), hint: t("Güç"), run: () => appState.toggleEcoMode() },
     { id: "pos", label: t("Oynatıcı Çubuğunu Üste / Alta Taşı"), hint: t("Yerleşim"), run: () => appState.togglePlayerPosition() },
-    { id: "split", label: t("Sağ Paneli Aç / Kapat (Albüm Bilgisi & Sıra)"), hint: "Panel", keys: "panel", run: () => tabsStore.toggleSplit() },
+    { id: "split", label: t("Sağ Paneli Aç / Kapat (Albüm Bilgisi & Sıra)"), hint: "Panel", keys: "panel", run: () => look.toggleSide() },
     { id: "lyrics", label: t("Şarkı Sözleri (Büyük Ekran)"), hint: t("Görünüm"), keys: "lyrics", run: () => tabsStore.toggleLyricsMain() },
     { id: "zoom-in", label: t("Arayüzü Büyüt"), hint: t("Ölçek"), keys: "zoomIn", run: () => appState.nudgeUiScale(0.05) },
     { id: "zoom-out", label: t("Arayüzü Küçült"), hint: t("Ölçek"), keys: "zoomOut", run: () => appState.nudgeUiScale(-0.05) },

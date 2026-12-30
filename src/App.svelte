@@ -38,7 +38,10 @@
   import SearchView from "./lib/components/SearchView.svelte";
   import SettingsView from "./lib/components/SettingsView.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
-  import SidePanel from "./lib/components/SidePanel.svelte";
+  import ArrangeLayer from "./lib/components/ArrangeLayer.svelte";
+  import Dock from "./lib/components/Dock.svelte";
+  import FloatingPart from "./lib/components/FloatingPart.svelte";
+  import HomeSimple from "./lib/components/HomeSimple.svelte";
   import SleepMenu from "./lib/components/SleepMenu.svelte";
   import SmartListsView from "./lib/components/SmartListsView.svelte";
   import SoloistSetup from "./lib/components/SoloistSetup.svelte";
@@ -46,6 +49,8 @@
   import TabBar from "./lib/components/TabBar.svelte";
   import Toast from "./lib/components/Toast.svelte";
   import Tour from "./lib/components/Tour.svelte";
+  import Intro from "./lib/components/Intro.svelte";
+  import Welcome from "./lib/components/Welcome.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import { errorMessage } from "./lib/errorMessage";
   import { followGames } from "./lib/gameMode";
@@ -81,6 +86,7 @@
   import { songRequestsStore } from "./lib/stores/songRequests.svelte";
   import { playlistEdits } from "./lib/stores/playlistEdits.svelte";
   import { spotifyStore } from "./lib/stores/spotify.svelte";
+  import { END, look, START } from "./lib/stores/look.svelte";
   import { tabsStore } from "./lib/stores/tabs.svelte";
 
   let health = $state<SystemHealth | null>(null);
@@ -256,7 +262,7 @@
         tabsStore.toggleLyricsMain();
         break;
       case "panel":
-        tabsStore.toggleSplit();
+        look.toggleSide();
         break;
       case "zoomIn":
         zoomBy(0.05);
@@ -395,6 +401,7 @@
         appState.releaseNotesOpen ||
         appState.alarmModal ||
         appState.tourOpen ||
+        appState.welcomeOpen ||
         Boolean(blends.story || appState.linkModal || appState.blendModal || appState.soloistSetup || appState.playlistCare);
       const shortcut = shortcutFor(e, {
         fullscreen: fullscreenPlayerOpen,
@@ -548,7 +555,7 @@
 <div
   class="{fullscreenPlayerOpen
     ? 'hidden'
-    : 'flex'} spox-clear h-screen w-screen flex-col overflow-hidden bg-page text-ink {appState.calm
+    : 'flex'} spox-clear relative h-screen w-screen flex-col overflow-hidden bg-page text-ink {appState.calm
     ? 'eco-mode'
     : ''}"
 >
@@ -560,14 +567,14 @@
 
   <AlongBar />
 
-  <div class="flex flex-1 overflow-hidden px-2 pb-2">
-    {#if appState.layout !== "zen"}
-      <Sidebar onCreatePlaylist={() => openPlaylistModal()} />
-    {/if}
+  <div class="spox-shell {look.playerOverPage ? "under-player" : ""} flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
+    {#if look.sidebar === START}{@render sidebar()}{/if}
+    <Dock side={START} />
 
-    <main class="flex min-w-0 flex-1 overflow-hidden">
+    <main class="spox-stack flex min-w-0 flex-1 flex-col overflow-hidden">
       <section
-        class="spox-page flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card px-7 py-6"
+        data-part="page"
+        class="spox-page flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-card px-7 py-6"
         style={mainAmbientStyle}
       >
         <PageNotices {isOffline} update={availableUpdate} installing={installingUpdate} onInstall={() => void handleInstallUpdate()} />
@@ -629,6 +636,10 @@
                 onCheckForUpdate={() => void handleCheckForUpdate()}
                 onInstallUpdate={() => void handleInstallUpdate()}
               />
+            {:else if tabsStore.activeTab?.kind === "foryou"}
+              <HomeView {health} covers />
+            {:else if look.views.home === "simple"}
+              <HomeSimple onCreatePlaylist={() => openPlaylistModal()} />
             {:else}
               <HomeView {health} onCreatePlaylist={() => openPlaylistModal()} />
             {/if}
@@ -637,16 +648,24 @@
         {/if}
       </section>
 
-      {#if tabsStore.splitTab}
-        <SidePanel split={tabsStore.splitTab} />
-      {/if}
+      <Dock side="bottom" />
     </main>
+
+    <Dock side={END} />
+    {#if look.sidebar === END}{@render sidebar()}{/if}
   </div>
 
   {#if appState.playerPosition === "bottom"}
     {@render playerBar()}
   {/if}
 </div>
+
+{#if !fullscreenPlayerOpen}
+  {#each look.at("float") as id (id)}
+    <FloatingPart {id} />
+  {/each}
+  <ArrangeLayer />
+{/if}
 
 <CommandPalette />
 <LinkModal />
@@ -664,6 +683,8 @@
 {#if appState.alarmModal}
   <AlarmModal onClose={() => (appState.alarmModal = false)} />
 {/if}
+<Welcome />
+<Intro />
 <Tour />
 <ReleaseNotes version={health?.version ?? null} />
 {#if appState.playlistCare}
@@ -695,7 +716,7 @@
 />
 
 <Toast />
-{#if !(tabsStore.splitTab && appState.rightPaneMode === "jam")}
+{#if !(look.sideOpen && appState.rightPaneMode === "jam")}
   <JoinRequests floating />
 {/if}
 
@@ -728,6 +749,12 @@
     onCreatePlaylist={() => openPlaylistModal()}
   />
 {/if}
+
+{#snippet sidebar()}
+  {#if appState.layout !== "zen"}
+    <Sidebar onCreatePlaylist={() => openPlaylistModal()} />
+  {/if}
+{/snippet}
 
 {#snippet playerBar()}
   <PlayerBar

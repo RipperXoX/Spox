@@ -33,6 +33,7 @@
  "Spotify'daki klasör okunamadı": "Could not read the folder on Spotify",
  "Kitaplık değişmeden bırakıldı: klasör planı tutarsız": "The library was left unchanged: the folder plan is inconsistent",
  "Beğenilen Şarkılar": "Liked Songs",
+ "Bir çalma listesi": "A playlist",
  "Spotify bu parça için ses anahtarı vermedi.": "Spotify did not give the audio key for this track.",
  "Spotify ses anahtarı isteğine zamanında yanıt vermedi.": "Spotify did not answer the audio key request in time.",
  "Bu parça bölgenizde veya hesabınızda çalınamıyor.": "This track can't be played in your region or on your account.",

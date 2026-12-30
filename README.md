@@ -39,7 +39,9 @@
 
 ### Yours
 
-- **13 themes**, dark and light, and any accent color you like.
+- **Move the parts:** the queue, friends, now playing, the sidebar and the player go where you want them, also into a floating window.
+- **Looks for every part and page**, from covers to a timeline, and five ready-made layouts to start from.
+- **14 themes**, dark and light, plus one made from a color of your own, and any accent color. The Desktop theme lets your wallpaper through, Wallpaper Engine included *(Windows)*.
 - **13 languages**. Spox picks the language of your computer by itself, and in Arabic the whole interface runs from right to left.
 - A **mini player** you can resize freely, from a thin bar to an album card.
 - Interface size from 90% to 140%, and shortcuts you can change.
@@ -52,6 +54,10 @@
   <tr>
     <td width="50%"><img src="docs/images/light.webp" alt="The same playlist in the Lavender theme" /></td>
     <td width="50%"><img src="docs/images/arabic.webp" alt="The interface in Arabic, from right to left" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/glass.webp" alt="The For You page in the Glass theme, with the glass player and no sidebar" /></td>
+    <td width="50%"><img src="docs/images/desk.webp" alt="The Wide desk layout: player on top, queue and now playing with places of their own" /></td>
   </tr>
 </table>
 
@@ -66,6 +72,7 @@
 
 - **Jam:** listen together through a QR code, a link or Discord.
 - **Blend** playlists, and **Listen along** with what a friend is playing.
+- **Private session:** friends and Discord do not see what you play.
 - **Discord Rich Presence** and **Last.fm**.
 
 ### For streamers

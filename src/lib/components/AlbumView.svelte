@@ -135,16 +135,18 @@
   </div>
 {:else if album}
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="mb-5 flex shrink-0 flex-wrap items-end gap-5">
-      <PlaylistCover
-        imageUrl={album.imageUrl}
-        alt={album.name}
-        sizeClass="h-28 w-28"
-        roundedClass="rounded-2xl"
-        iconSize={28}
-      />
+    <div class="spox-head mb-5 flex shrink-0 flex-wrap items-end gap-5">
+      <div class="spox-head-cover h-28 w-28 shrink-0">
+        <PlaylistCover
+          imageUrl={album.imageUrl}
+          alt={album.name}
+          sizeClass="h-full w-full"
+          roundedClass="rounded-2xl"
+          iconSize={28}
+        />
+      </div>
 
-      <div class="min-w-0 flex-1">
+      <div class="spox-head-text min-w-0 flex-1">
         <div class="text-[11px] font-medium text-muted">{t("Albüm")}</div>
         <h1 dir="auto" class="mt-0.5 truncate text-2xl font-semibold tracking-tight text-ink">
           {album.name}

@@ -1,15 +1,19 @@
 <script lang="ts">
-  import { onward, t } from "../i18n";
+  import { t } from "../i18n";
   import { isOwnPlaylist } from "../playlistOwner";
   import { appState, type RightPaneMode } from "../stores/app.svelte";
   import { jamStore } from "../stores/jam.svelte";
+  import { look, type PanelId } from "../stores/look.svelte";
   import { songRequestsStore } from "../stores/songRequests.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore, type SpoxTab } from "../stores/tabs.svelte";
   import FriendActivityPanel from "./FriendActivityPanel.svelte";
   import Icon from "./Icon.svelte";
+  import JamMenu from "./JamMenu.svelte";
   import JamPanel from "./JamPanel.svelte";
   import NowPlayingInfoPanel from "./NowPlayingInfoPanel.svelte";
+  import PartMenu from "./PartMenu.svelte";
+  import PrivateButton from "./PrivateButton.svelte";
   import QueuePanel from "./QueuePanel.svelte";
   import RecentPanel from "./RecentPanel.svelte";
   import Segmented from "./Segmented.svelte";
@@ -19,48 +23,39 @@
 
   /// The song itself is opened from the player bar, so its page needs no tab.
   const tabs = $derived([
-    { id: "queue", label: t("Sıra"), title: t("Çalma Sırası") },
+    ...(look.place.queue === "side" ? [{ id: "queue", label: t("Sıra"), title: t("Çalma Sırası") }] : []),
     ...(jamStore.current ? [{ id: "jam", label: "Jam", title: jamStore.title }] : []),
-    { id: "friends", label: t("Arkadaşlar"), title: t("Arkadaş Etkinliği") },
+    ...(look.place.friends === "side"
+      ? [{ id: "friends", label: t("Arkadaşlar"), title: t("Arkadaş Etkinliği") }]
+      : []),
   ]);
+  const mode = $derived(look.sideMode);
+  /// Which part is on top now. A Jam and a list have only one look.
+  const part = $derived<PanelId | null>(
+    (split.kind !== "now-playing" && split.kind !== "lyrics") || mode === "jam"
+      ? null
+      : mode === "recent"
+        ? "queue"
+        : mode
+  );
   const QUEUE_PAGES: { value: RightPaneMode; label: string }[] = [
     { value: "queue", label: t("Sıradaki") },
     { value: "recent", label: t("Geçmiş") },
   ];
-
-  function startResize(e: MouseEvent) {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = appState.splitWidth;
-    const onMove = (ev: MouseEvent) => appState.setSplitWidth(startW - (ev.clientX - startX) * onward);
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  }
 </script>
 
-<button
-  type="button"
-  onmousedown={startResize}
-  class="w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
-  title={t("Yan paneli boyutlandır")}
-  aria-label={t("Yan paneli boyutlandır")}
-></button>
 <section
-  style="width: {appState.splitWidth}px;"
-  class="spox-page spox-panel-enter flex min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-panel p-5"
+  data-part="side"
+  class="spox-page spox-panel-enter flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-panel p-5"
 >
   <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
-    {#if (split.kind === "now-playing" || split.kind === "lyrics") && appState.rightPaneMode === "info"}
+    {#if (split.kind === "now-playing" || split.kind === "lyrics") && mode === "info"}
       <h2 dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
     {:else if split.kind === "now-playing" || split.kind === "lyrics"}
       <div class="flex min-w-0 items-center gap-4">
         {#each tabs as tab (tab.id)}
           {@const active =
-            appState.rightPaneMode === tab.id || (tab.id === "queue" && appState.rightPaneMode === "recent")}
+            mode === tab.id || (tab.id === "queue" && mode === "recent")}
           <button
             type="button"
             onclick={() => (appState.rightPaneMode = tab.id as RightPaneMode)}
@@ -92,36 +87,40 @@
     {:else}
       <h2 dir="auto" class="truncate text-[13px] font-medium text-ink">{split.title}</h2>
     {/if}
-    <button
-      type="button"
-      onclick={() => tabsStore.toggleSplit()}
-      class="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:bg-white/[0.07] hover:text-white"
-      aria-label={t("Bölünmüş paneli kapat")}
-    >
-      <Icon name="close" size={13} />
-    </button>
+    <div class="flex shrink-0 items-center gap-0.5">
+      {#if part === "friends"}<JamMenu /><PrivateButton size={24} />{/if}
+      {#if part}<PartMenu {part} />{/if}
+      <button
+        type="button"
+        onclick={() => tabsStore.toggleSplit()}
+        class="flex h-6 w-6 items-center justify-center rounded-lg text-muted hover:bg-white/[0.07] hover:text-white"
+        aria-label={t("Bölünmüş paneli kapat")}
+      >
+        <Icon name="close" size={13} />
+      </button>
+    </div>
   </div>
 
   {#if split.kind === "now-playing" || split.kind === "lyrics"}
-    {#key appState.rightPaneMode}
+    {#key mode}
       <div class="spox-view-enter flex min-h-0 flex-1 flex-col">
-        {#if appState.rightPaneMode === "queue" || appState.rightPaneMode === "recent"}
+        {#if mode === "queue" || mode === "recent"}
           <div class="mb-3 self-start">
             <Segmented
               label={t("Çalma Sırası")}
-              value={appState.rightPaneMode}
+              value={mode as RightPaneMode}
               options={QUEUE_PAGES}
               onSelect={(page) => (appState.rightPaneMode = page)}
             />
           </div>
         {/if}
-        {#if appState.rightPaneMode === "queue"}
+        {#if mode === "queue"}
           <QueuePanel />
-        {:else if appState.rightPaneMode === "jam"}
+        {:else if mode === "jam"}
           <JamPanel />
-        {:else if appState.rightPaneMode === "friends"}
+        {:else if mode === "friends"}
           <FriendActivityPanel />
-        {:else if appState.rightPaneMode === "recent"}
+        {:else if mode === "recent"}
           <RecentPanel />
         {:else}
           <NowPlayingInfoPanel />

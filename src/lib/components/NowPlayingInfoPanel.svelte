@@ -15,8 +15,13 @@
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
   import Icon from "./Icon.svelte";
+
+  /** In a low and wide place the words stand next to the cover. */
+  let { strip = false }: { strip?: boolean } = $props();
+  const plain = $derived(strip || look.views.info === "cover");
 
   let albumDetail = $state<AlbumDetail | null>(null);
   let albumLoading = $state(false);
@@ -64,7 +69,7 @@
 
   $effect(() => {
     const id = albumId;
-    if (ecoPaused || !id) {
+    if (ecoPaused || plain || !id) {
       untrack(() => {
         if (!id) {
           lastAlbumId = null;
@@ -125,7 +130,7 @@
     <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
       <button
         type="button"
-        onclick={() => (appState.rightPaneMode = "queue")}
+        onclick={() => look.show("queue")}
         class="rounded-xl bg-accent/15 px-3 py-1.5 text-[11px] font-medium text-accent transition-colors hover:bg-accent/25"
       >
         {t("Sırayı Göster")}
@@ -147,6 +152,43 @@
     <p class="text-xs leading-relaxed text-muted">
       {t("Bir parça çaldığında kapak, albüm detayları ve sanatçı bilgileri burada görünür.")}
     </p>
+  </div>
+{:else if plain}
+  <div class="flex min-h-0 flex-1 {strip ? 'items-center gap-5' : 'flex-col justify-center gap-5'}">
+    {#key track.albumImageUrl}
+      <button
+        type="button"
+        disabled={!track.albumUri}
+        onclick={() => track.albumUri && tabsStore.openAlbumTab({ uri: track.albumUri, name: track.albumName })}
+        title={track.albumUri ? t("Albümü aç") : track.albumName}
+        class="spox-swap flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-white/[0.04] text-faint shadow-[0_18px_44px_rgba(0,0,0,0.3)] {strip
+          ? 'h-full shrink-0'
+          : 'min-h-0 w-full'}"
+      >
+        {#if track.albumImageUrl}
+          <img src={cachedCoverUrl(track.albumImageUrl)} alt={track.albumName} class="h-full w-full object-cover" />
+        {:else}
+          <Icon name="music" size={40} />
+        {/if}
+      </button>
+    {/key}
+    <div class="flex min-w-0 shrink-0 items-center gap-3 {strip ? 'flex-1' : ''}">
+      <div class="min-w-0 flex-1">
+        <div dir="auto" class="truncate text-[19px] font-semibold tracking-tight text-ink" title={track.name}>{track.name}</div>
+        <div dir="auto" class="mt-0.5 truncate text-[13px] text-mid">{track.artists.join(", ")}</div>
+      </div>
+      <button
+        type="button"
+        onclick={() => spotifyStore.toggleLikeTrack(track)}
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-[background-color,color,transform] hover:bg-white/[0.07] active:scale-90 {isLiked
+          ? 'text-ok'
+          : 'text-mid hover:text-ink'}"
+        title={isLiked ? t("Beğenilenlerden çıkar") : t("Beğen")}
+        aria-label={t("Parçayı beğen")}
+      >
+        <Icon name={isLiked ? "heart-filled" : "heart"} size={17} />
+      </button>
+    </div>
   </div>
 {:else}
   <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto">
@@ -302,7 +344,7 @@
     {#if nextUpTrack}
       <button
         type="button"
-        onclick={() => (appState.rightPaneMode = "queue")}
+        onclick={() => look.show("queue")}
         class="w-full rounded-2xl bg-white/[0.03] p-3 text-start ring-1 ring-white/[0.05] transition-colors hover:bg-white/[0.06]"
       >
         <div class="mb-2 flex items-center justify-between text-[11px] font-medium text-muted">

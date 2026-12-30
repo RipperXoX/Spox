@@ -453,6 +453,15 @@ export async function getPlaybackState(): Promise<PlaybackState | null> {
   return invoke<PlaybackState | null>("get_playback_state");
 }
 
+/** What is drawn on the desktop of a screen now, softened. Nothing when it is still the `known` one. */
+export async function getWallpaper(
+  known: string | null,
+  screen: { x: number; y: number; width: number; height: number } | null
+): Promise<{ key: string; url: string } | null> {
+  if (!isTauriRuntime()) throw new Error("no desktop");
+  return invoke("get_wallpaper", { known, screen });
+}
+
 export async function playSpotify(options?: {
   contextUri?: string;
   trackUri?: string;
@@ -463,6 +472,8 @@ export async function playSpotify(options?: {
   onScreen?: { trackUri: string; contextUri: string | null; positionMs: number };
   /** Played around `trackUri` in this order, instead of a list of Spotify. */
   songs?: string[];
+  /** The list `songs` are from. */
+  songsFrom?: string;
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_spotify", {
@@ -473,6 +484,7 @@ export async function playSpotify(options?: {
     shuffle: options?.shuffle ?? null,
     onScreen: options?.onScreen ?? null,
     songs: options?.songs ?? null,
+    songsFrom: options?.songsFrom ?? null,
   });
 }
 
@@ -503,6 +515,16 @@ export async function setVolume(volumePercent: number, deviceId?: string): Promi
 }
 
 /** How long songs fade out in Spox's own engine. It fades by itself, also in the tray. */
+export async function getPrivateSession(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke("get_private_session");
+}
+
+export async function setPrivateSession(on: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke("set_private_session", { on });
+}
+
 export async function setFadeSeconds(seconds: number): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("set_fade_seconds", { seconds });

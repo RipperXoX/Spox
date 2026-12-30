@@ -7,6 +7,7 @@ import {
 } from "../ipc/commands";
 import { appState } from "../stores/app.svelte";
 import { sleepTimer } from "../stores/sleepTimer.svelte";
+import { privateSession } from "../stores/privateSession.svelte";
 import { spotifyStore } from "../stores/spotify.svelte";
 
 /** Keeps the song on screen, its colour and the media keys of the system up to date. */
@@ -90,6 +91,9 @@ export function followPlayback(isSeeking: () => boolean) {
   $effect(() => {
     void setWebSdkState(spotifyStore.isWebSdkLoaded, spotifyStore.isWebSdkPlaying);
   });
+
+  void privateSession.load();
+  $effect(() => privateSession.endWithoutEngine());
 
   $effect(() => {
     void setFadeSeconds(appState.crossfadeSeconds).catch(() => {});

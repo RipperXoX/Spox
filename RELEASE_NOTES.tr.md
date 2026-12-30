@@ -1,14 +1,21 @@
-## Spox v__VERSION__ — Spox Artık 13 Dilde
+## Spox v__VERSION__ — Düzeni Sana Ait
 
 ### Yenilikler
-- **Bilgisayarının Dili:** Spox ilk açılışta bilgisayarının dilini kendiliğinden seçer. İstersen Ayarlar > Genel'den başka bir dil seçebilirsin.
-- **11 Yeni Dil:** Türkçe ve İngilizcenin yanına Çince (Basitleştirilmiş), Hintçe, İspanyolca, Arapça, Fransızca, Bengalce, Portekizce (Brezilya), Rusça, Endonezce, Almanca ve Japonca geldi.
-- **Dile Göre Arayüz:** Arapçada bütün arayüz sağdan sola çalışır. Arapça, Hintçe, Bengalce, Çince ve Japonca kendi yazı tipleriyle ve satır aralıklarıyla görünür. Tarihler, sayılar ve çoğullar da dile uyar.
-- **Tür ve Ruh Hali:** Beğenilenlerdeki tür ve ruh hali etiketleri artık bütün dillerde.
-- **OBS Kartı:** "Şu an çalıyor" etiketi seçtiğin dilde yazar.
+- **Parçaları Taşı:** Çalma sırası, Arkadaşlar, Çalan Parça, kenar çubuğu, yan panel ve oynatıcı artık tutup taşınıyor. Sıra, Arkadaşlar ve Çalan Parça solda, sağda, altta ya da serbest bir pencerede durabilir. Ayarlar > Düzen > Düzenle.
+- **Her Parçaya Yeni Görünümler:** Sıra kapaklarla ya da zaman çizgisiyle, arkadaşlar satır ya da yüz olarak görünebilir. Kapak boyutu, şarkı satırları, liste başlıkları, köşeler, paneller ve hareketler de seçilir.
+- **Hazır Düzenler:** Beş hazır düzenden biriyle başlayıp istediğin parçasını değiştirebilirsin.
+- **Yeni Ana Sayfa:** Ana sayfa sadeleşti: çalan şarkının akan üç satır sözü, listelerin ve son çaldıkların. Mixler ve kapaklar artık Sana Özel sayfasında. Eskisini istersen Ayarlar > Düzen > Ana Sayfa > Kapaklarla dolu.
+- **Cam Ada:** Oynatıcı için camdan yeni bir görünüm. İçerik altından akar, kenarlarında ışık kırılır.
+- **Masaüstü ve Özel Temaları:** Masaüstü teması duvar kâğıdını buzlu cam gibi geçirir, Wallpaper Engine ile de çalışır (yalnızca Windows). Özel temada bir renk seçersin, Spox gerisini ona göre kurar.
+- **Karşılama ve Açılış:** İlk açılışta dilini, rengini, düzenini, hesabını ve ses motorunu adım adım seçersin. Her açılışta kısa bir animasyon oynar, Ayarlar > Düzen'den kapatılır.
+- **Gizli Oturum:** Açıkken Spox'ta çaldıkların arkadaşlarına ve Discord'a gösterilmez. Arkadaşlar'daki göz simgesinden ya da Ayarlar > Genel'den açılır, Spox kapanınca biter. Yalnızca Spox motoruyla çalışır.
+- **Arkadaşlar:** Kişinin kendi fotoğrafı öne çıktı, uzun şarkı adları iki satıra iniyor, Jam düğmesi başlığın yanında.
+- **Profil:** Takipçilerin artık profilinde görünüyor.
 
 ### Düzeltmeler
-- **Kesilen Yazılar:** Dar pencerede kısayol adlarının ve bazı kitaplık açıklamalarının sonu görünmüyordu, artık tamamı okunur.
+- **Liste Yerine Albüm Adı:** Sıraladığın ya da süzdüğün bir listeyi çalarken arkadaşların listenin adı yerine albümü görüyordu. Spox motorunda düzeltildi.
+- **Çalmaya Devam:** En çok dinlediklerin, geçmiş, özet ve profildeki şarkılar artık birbiri ardına çalıyor.
+- **Adsız Listeler:** Yeni bir listenin adı bazen Spotify'a ulaşmıyordu. Spox artık bunu denetler ve gerekirse yeniden yazar.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

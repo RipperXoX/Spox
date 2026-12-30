@@ -289,7 +289,7 @@
         </h2>
         <p class="text-[11px] text-muted">{t("Çevrimdışı önbelleğe alınmış listelerin")}</p>
       </div>
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+      <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
         {#each downloadedPlaylistCards as pl (pl.id)}
           <button
             type="button"

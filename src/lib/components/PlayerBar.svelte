@@ -6,8 +6,11 @@
   import { appState } from "../stores/app.svelte";
   import { sleepTimer } from "../stores/sleepTimer.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { look } from "../stores/look.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
+  import GlassLens from "./GlassLens.svelte";
   import Icon from "./Icon.svelte";
+  import PartMenu from "./PartMenu.svelte";
 
   interface Props {
     /** The menu that is open above the bar. */
@@ -24,6 +27,18 @@
   let isDraggingVolume = $state(false);
   let volumeDraft = $state(70);
 
+  const FRAMES = {
+    classic: "grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] h-[82px] border-t border-white/[0.045] bg-panel py-2",
+    slim: "grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] h-[56px] bg-panel py-1",
+    island:
+      "mx-auto h-[72px] w-[min(1180px,calc(100%-16px))] grid-cols-[minmax(130px,1fr)_minmax(200px,380px)_minmax(max-content,1fr)] rounded-3xl bg-raised py-1.5 shadow-[0_10px_34px_rgba(0,0,0,0.32)] ring-1 ring-inset ring-white/[0.07]",
+    glass:
+      "mx-auto h-[72px] grid-cols-[minmax(130px,1fr)_minmax(200px,380px)_minmax(max-content,1fr)] rounded-3xl py-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.28)]",
+  };
+  const view = $derived(look.views.player);
+  /// The position is a line along the edge of the bar.
+  const line = $derived(view === "slim");
+
   const currentTrack = $derived(spotifyStore.playback?.track);
   const activeDevice = $derived(spotifyStore.playback?.device);
   const playing = $derived(
@@ -31,14 +46,18 @@
   );
 </script>
 
-<footer data-tour="player" class="grid h-[82px] shrink-0 grid-cols-[minmax(140px,1fr)_minmax(220px,460px)_minmax(140px,1fr)] items-center gap-2 overflow-hidden border-t border-white/[0.045] bg-panel px-3.5 py-2 sm:gap-3 sm:px-4">
-  <div class="flex min-w-0 items-center gap-3">
+<footer
+  data-tour="player"
+  data-part="player"
+  class="spox-player {look.playerOverPage ? "absolute inset-x-0 bottom-2 z-30 w-[calc(100%-16px)]" : "relative"} grid shrink-0 {FRAMES[view]} {view === "glass" && !look.playerOverPage ? "w-[min(1180px,calc(100%-16px))]" : ""} {look.playerOverPage ? "" : view === "island" || view === "glass" ? (appState.playerPosition === "top" ? "my-2" : "mb-2") : ""} items-center gap-2 overflow-hidden px-3.5 sm:gap-3 sm:px-4"
+>
+  {#if view === "glass"}<GlassLens solid={appState.calm} />{/if}
+  <div class="relative flex min-w-0 items-center gap-3">
     {#if currentTrack?.albumImageUrl}
       <button
         type="button"
         onclick={() => {
-          appState.rightPaneMode = "info";
-          tabsStore.openNowPlayingSplit();
+          look.show("info");
         }}
         class="shrink-0 overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(0,0,0,0.4)] ring-1 ring-white/[0.08] transition-transform duration-150 hover:scale-[1.04]"
         title={t("Parça ve albüm bilgisini aç")}
@@ -46,7 +65,7 @@
         <img
           src={cachedCoverUrl(currentTrack.albumImageUrl, 44)}
           alt={currentTrack.albumName}
-          class="h-11 w-11 object-cover bg-white/[0.05]"
+          class="spox-swap object-cover bg-white/[0.05] {view === 'classic' ? 'h-11 w-11' : 'h-9 w-9'}"
         />
       </button>
     {:else}
@@ -111,7 +130,7 @@
   </div>
 
   <!-- Music runs from left to right in every language. -->
-  <div dir="ltr" class="flex w-full flex-col items-center gap-1.5">
+  <div dir="ltr" class="{line ? "" : "relative"} flex w-full flex-col items-center gap-1.5">
     <div class="flex items-center gap-2.5">
       <button
         type="button"
@@ -220,8 +239,8 @@
       {@const seekPct = currentTrack.durationMs > 0
         ? Math.min(100, Math.max(0, (displayedProgress / currentTrack.durationMs) * 100))
         : 0}
-      <div class="flex w-full items-center gap-2.5">
-        <span class="w-9 shrink-0 text-end text-[10.5px] tabular-nums text-muted">
+      <div class={line ? `absolute inset-x-0 ${appState.playerPosition === "top" ? "bottom-0" : "top-0"} flex` : "flex w-full items-center gap-2.5"}>
+        <span class:hidden={line} class="w-9 shrink-0 text-end text-[10.5px] tabular-nums text-muted">
           {songTime(displayedProgress)}
         </span>
         <input
@@ -243,21 +262,19 @@
           onpointercancel={() => {
             seeking = false;
           }}
-          class="spox-slider flex-1"
+          class="spox-slider flex-1 {line ? 'spox-edge-line' : ''}"
           aria-label={t("Parça konumu")}
         />
-        <span class="w-9 shrink-0 text-[10.5px] tabular-nums text-muted">
+        <span class:hidden={line} class="w-9 shrink-0 text-[10.5px] tabular-nums text-muted">
           {songTime(currentTrack.durationMs)}
         </span>
       </div>
     {/if}
   </div>
 
-  <div class="flex min-w-0 items-center justify-end gap-1.5">
+  <div class="relative flex min-w-0 items-center justify-end gap-1.5">
     {#if spotifyStore.isAuthenticated}
       {@const lyricsOpen = tabsStore.activeTab?.kind === "lyrics"}
-      {@const splitIsNowPlaying =
-        tabsStore.splitTab?.kind === "now-playing" || tabsStore.splitTab?.kind === "lyrics"}
       {@const displayedVolume = isDraggingVolume
         ? volumeDraft
         : spotifyStore.muted
@@ -295,15 +312,8 @@
 
       <button
         type="button"
-        onclick={() => {
-          if (splitIsNowPlaying && appState.rightPaneMode === "queue") {
-            tabsStore.toggleSplit();
-          } else {
-            appState.rightPaneMode = "queue";
-            tabsStore.openNowPlayingSplit();
-          }
-        }}
-        class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {splitIsNowPlaying && appState.rightPaneMode === 'queue'
+        onclick={() => look.toggle("queue")}
+        class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {look.isOpen('queue')
           ? 'bg-white/[0.1] text-ink'
           : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"
         title={t("Çalma Sırası")}
@@ -314,15 +324,8 @@
 
       <button
         type="button"
-        onclick={() => {
-          if (splitIsNowPlaying && appState.rightPaneMode === "info") {
-            tabsStore.toggleSplit();
-          } else {
-            appState.rightPaneMode = "info";
-            tabsStore.openNowPlayingSplit();
-          }
-        }}
-        class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors lg:flex {splitIsNowPlaying && appState.rightPaneMode === 'info'
+        onclick={() => look.toggle("info")}
+        class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors lg:flex {look.isOpen('info')
           ? 'bg-white/[0.1] text-ink'
           : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"
         title={t("Parça ve Albüm Bilgisi")}
@@ -413,14 +416,6 @@
       <Icon name="mini" size={14} />
     </button>
 
-    <button
-      type="button"
-      onclick={() => appState.togglePlayerPosition()}
-      class="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/[0.05] hover:text-soft"
-      title={t("Oynatıcı çubuğunu üste/alta taşı")}
-      aria-label={t("Oynatıcı çubuğu konumu")}
-    >
-      <Icon name="swap" size={14} />
-    </button>
+    <PartMenu part="player" />
   </div>
 </footer>

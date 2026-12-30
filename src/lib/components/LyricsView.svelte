@@ -6,6 +6,7 @@
   import { downloadsStore } from "../stores/downloads.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
   import AddToPlaylistMenu from "./AddToPlaylistMenu.svelte";
@@ -163,7 +164,7 @@
 </script>
 
 <!-- Reaches the top of the page only when no banner is above it. -->
-<div class="relative -mx-7 -mb-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl [.spox-view-enter:first-child>&]:-mt-6">
+<div class="spox-to-edge relative -mx-7 -mb-6 flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl [.spox-view-enter:first-child>&]:-mt-6">
   <AudioFlowBackground enabled={appState.lyricsVisualizerEnabled} />
   {#if waves && !covered}
     <div class="spox-view-enter absolute inset-0"><SongWaves /></div>
@@ -343,8 +344,7 @@
       <button
         type="button"
         onclick={() => {
-          appState.rightPaneMode = "info";
-          tabsStore.openNowPlayingSplit();
+          look.show("info");
         }}
         class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 text-xs text-dim transition-colors hover:bg-white/[0.1] hover:text-white"
         title={t("Sağ panelde albüm ve parça bilgisini aç")}

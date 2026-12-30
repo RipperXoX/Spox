@@ -30,7 +30,8 @@
 
 - **Ultra Düşük RAM & Güç Tüketimi:** Aktif kullanımda düşük bellek ayak izi; **Eco Tray Mode** (pencere kapatıldığında WebView'ı sonlandırma) ile arka planda müzik çalarken **~15–25 MB RAM** ve **<%0.5 CPU**. Ayarlar içindeki canlı RAM monitörü Windows Görev Yöneticisi ile birebir ölçüm sunar.
 - **Bağımsız Yerel Ses Motoru (`librespot 0.8`):** Resmi Spotify uygulaması kapalıyken bile doğrudan çalar; **96 / 160 / 320 kbps** akış kalitesi ve **10-band Rust Ekolayzer (EQ)** destekler *(Spotify Premium gerektirir)*.
-- **13 Tema & Özel Vurgu Rengi:** Koyu temalar (**Koyu, Gece, Grafit, Okyanus, Kutup, Orman, Mor Gece, Şarap, Kahve, Cam**) ve açık temalar (**Açık, Krem, Lavanta**), katmanlı geçiş animasyonu ve özel vurgu rengi seçici.
+- **Sana Ait Düzen:** Sırayı, arkadaşları, çalan parçayı, kenar çubuğunu ve oynatıcıyı istediğin yere taşı ya da serbest pencerede aç. Her parçanın ve sayfanın birkaç görünümü ve beş hazır düzen var.
+- **14 Tema & Özel Renkler:** Koyu temalar (**Koyu, Gece, Grafit, Okyanus, Kutup, Orman, Mor Gece, Şarap, Kahve, Cam**) ve açık temalar (**Açık, Krem, Lavanta**), duvar kâğıdını (Wallpaper Engine dahil) geçiren **Masaüstü** teması *(Windows)*, kendi renginden kurulan **Özel** tema ve özel vurgu rengi.
 - **Yenilenen Boyutlandırılabilir Mini Oynatıcı:** Kenarlardan serbestçe büyütüp küçültme veya tek tıkla **Kompakt Çubuk**, **Orta Mod** ve **Albüm Kartı** görünümleri arasında geçiş, her zaman üstte sabitleme ve canlı beğeni senkronu.
 - **Dahili OBS Yayın Widget'ı (Browser Source):** Eklentisiz, şeffaf arka planlı canlı şarkı kartı. 5 düzen (**Kart, Şerit, Dikey, Plak, Sözler**), 8 tema, renk, boyut, köşe ve gösterilecek bilgi seçenekleri; hepsi ayarlarda canlı önizlemeyle. Değişiklikler OBS'e kendiliğinden yansır.
 - **Spotify Mixleri, Arkadaşlar & Yenilikler:** Hesabına özel mixler, takip ettiğin kişilerin dinledikleri ve sanatçılarının yeni çıkanları. Spotify bağlantısı yapıştırarak ekleme ve kişi arama.
@@ -39,7 +40,7 @@
 - **Spox Özeti & Akıllı Listeler:** Haftalık, aylık ve yıllık dinleme özeti, paylaşılacak kart ve dinleme geçmişine göre kendini güncelleyen listeler.
 - **Liste Araçları:** Toplu seçim ve sıralama, klasörler, otomatik liste yedeği, tekrar eden ve çalınamayan şarkıları temizleme.
 - **Yayıncılar İçin:** Twitch sohbetinden ve Kick sadakat puanıyla şarkı isteği, OBS kartında canlı sözler.
-- **Birlikte Dinleme:** **Jam** başlatma ve katılma (QR kod, bağlantı ya da Discord üzerinden), **Blend** ortak listeleri ve bir arkadaşının dinlediği şarkılara **Eşlik et**.
+- **Birlikte Dinleme:** **Jam** başlatma ve katılma (QR kod, bağlantı ya da Discord üzerinden), **Blend** ortak listeleri ve bir arkadaşının dinlediği şarkılara **Eşlik et**. **Gizli oturumda** çaldıkların arkadaşlarına ve Discord'a gösterilmez.
 - **13 dilde arayüz (bilgisayarının dilini kendiliğinden seçer), Last.fm, oyun modu ve terminal komutu** (`spox next`, `spox volume 40`).
 - **Anlık Önbellek & Yumuşak Arayüz:** SQLite + 250 MB LRU HD kapak önbelleği, sekmeler arası anlık yükleme ve GPU hızlandırmalı yumuşak geçiş animasyonları (`%90–%140` arayüz ölçeklendirme).
 

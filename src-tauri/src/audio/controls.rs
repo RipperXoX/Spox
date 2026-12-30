@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 impl LocalAudioEngine {
     /// Loads and starts playing a track or playlist directly via librespot (zero Web API rate limits).
     /// When `shuffle` is `Some(true)` and `track_uri` is `None`, librespot picks a random starting track.
-    /// `songs` are played around the song instead of its radio.
+    /// `songs` are played around the song instead of its radio. When they are a list in the order
+    /// the user sorted it, `songs_from` is the address of that list, for those who see what is playing.
     pub async fn load_and_play(
         &self,
         context_uri: Option<&str>,
@@ -25,6 +26,7 @@ impl LocalAudioEngine {
         shuffle: Option<bool>,
         position_ms: Option<u32>,
         songs: &[String],
+        songs_from: Option<&str>,
     ) -> Result<(), AudioError> {
         let seek_to = position_ms.unwrap_or(0);
         let pick = self.new_pick();
@@ -73,15 +75,16 @@ impl LocalAudioEngine {
                 }
                 track_list = uris.clone();
 
-                LoadRequest::from_tracks(
-                    uris,
-                    LoadRequestOptions {
-                        start_playing: true,
-                        seek_to,
-                        context_options,
-                        playing_track: Some(PlayingTrack::Uri(track.to_string())),
-                    },
-                )
+                let options = LoadRequestOptions {
+                    start_playing: true,
+                    seek_to,
+                    context_options,
+                    playing_track: Some(PlayingTrack::Uri(track.to_string())),
+                };
+                match songs_from.filter(|_| songs.len() > 1) {
+                    Some(list) => LoadRequest::from_tracks_of(list.to_string(), uris, options),
+                    None => LoadRequest::from_tracks(uris, options),
+                }
             }
             (None, None) => {
                 return rt
@@ -273,6 +276,18 @@ impl LocalAudioEngine {
     /// How long a song fades out before the next one. 0 turns it off.
     pub fn set_fade_seconds(&self, seconds: u8) {
         self.fade.set_seconds(seconds);
+    }
+
+    pub fn is_private(&self) -> bool {
+        self.private_session.load(Ordering::SeqCst)
+    }
+
+    /// An engine that starts later begins with it, so one that is gone does not matter.
+    pub async fn set_private(&self, on: bool) {
+        self.private_session.store(on, Ordering::SeqCst);
+        if let Some(rt) = self.runtime.read().await.as_ref() {
+            let _ = rt.spirc.set_private_session(on);
+        }
     }
 
     pub async fn set_shuffle(&self, enabled: bool) -> Result<(), AudioError> {

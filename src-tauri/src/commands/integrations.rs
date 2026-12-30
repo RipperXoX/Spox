@@ -42,7 +42,7 @@ pub fn sync_os_media(
         duration_ms: duration_ms.unwrap_or(0),
     });
 
-    let song = title.filter(|_| is_playing).map(|title| {
+    let song = title.filter(|_| is_playing && !state.audio.is_private()).map(|title| {
         let (artist, album) = (artist.unwrap_or_default(), album.unwrap_or_default());
         DiscordSong::new(title, artist, album, cover_url, position_ms.unwrap_or(0), duration_ms.unwrap_or(0))
     });

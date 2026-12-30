@@ -118,6 +118,7 @@ pub async fn play_spotify(
     position_ms: Option<u32>,
     on_screen: Option<OnScreenSong>,
     songs: Option<Vec<String>>,
+    songs_from: Option<String>,
 ) -> Result<(), String> {
     if context_uri.is_none() && track_uri.is_none() {
         let on_screen = on_screen.map(|song| ResumePoint {
@@ -174,7 +175,7 @@ pub async fn play_spotify(
         position_ms: position_ms.unwrap_or(0),
         playing: true,
     };
-    play_here(&app, &state, song, shuffle).await
+    play_list_here(&app, &state, song, shuffle, songs_from.as_deref()).await
 }
 
 /// A song on its own goes on with its radio, everything else is a list.
@@ -198,6 +199,17 @@ pub(crate) async fn play_here(
     song: ResumePoint,
     shuffle: Option<bool>,
 ) -> Result<(), String> {
+    play_list_here(app, state, song, shuffle, None).await
+}
+
+/// `songs_from` is the list the songs are from when they play in the order the user sorted them.
+async fn play_list_here(
+    app: &AppHandle,
+    state: &AppState,
+    song: ResumePoint,
+    shuffle: Option<bool>,
+    songs_from: Option<&str>,
+) -> Result<(), String> {
     if !state.audio.is_running().await {
         state.audio.play_when_connected(song.clone(), shuffle).await;
         match state.audio.connect_only(&state.auth, app).await {
@@ -217,6 +229,7 @@ pub(crate) async fn play_here(
             shuffle,
             Some(song.position_ms),
             if song.context_uri.is_none() { &song.uris } else { &[] },
+            songs_from,
         )
         .await;
     if let Err(e) = loaded {
@@ -401,6 +414,20 @@ pub async fn set_volume(
         .set_volume(volume_percent, device_id.as_deref())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_private_session(state: State<'_, AppState>) -> bool {
+    state.audio.is_private()
+}
+
+#[tauri::command]
+pub async fn set_private_session(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    state.audio.set_private(on).await;
+    if on {
+        state.discord.show_song(None);
+    }
+    Ok(())
 }
 
 /// Kept here as well, because the fade also runs while the window is closed.

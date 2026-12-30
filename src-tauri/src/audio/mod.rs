@@ -226,6 +226,8 @@ pub struct LocalAudioEngine {
     /// user may have picked something else.
     picks: AtomicU64,
     fade: Arc<fade::Fade>,
+    /// Others do not see what is played. Until Spox is closed.
+    private_session: AtomicBool,
     unheard: output::Unheard,
     /// The music stops at the end of this song.
     stop_after: Arc<AtomicBool>,
@@ -290,6 +292,7 @@ impl LocalAudioEngine {
             pauses: AtomicU64::new(0),
             picks: AtomicU64::new(0),
             fade: Arc::default(),
+            private_session: AtomicBool::default(),
             unheard: output::Unheard::default(),
             stop_after: Arc::default(),
             volume_picks: Arc::default(),
@@ -803,6 +806,7 @@ impl LocalAudioEngine {
             name: LOCAL_DEVICE_NAME.to_string(),
             device_type: DeviceType::Computer,
             initial_volume: percent_to_u16(initial_volume_pct),
+            private_session: self.is_private(),
             ..ConnectConfig::default()
         };
 

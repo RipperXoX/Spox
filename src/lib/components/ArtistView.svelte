@@ -249,7 +249,7 @@
     {#if playlists.length > 0}
       <div>
         <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Çalma Listeleri")}</h2>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each playlists as playlist (playlist.id)}
             <button
               type="button"
@@ -271,7 +271,7 @@
     {#if artist.albums.length > 0}
       <div>
         <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Albümler")}</h2>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.albums as album (album.id)}
             <button
               type="button"
@@ -293,7 +293,7 @@
     {#if artist.singles.length > 0}
       <div>
         <h2 class="mb-3 text-[17px] font-bold tracking-tight text-ink">{t("Tekliler & EP'ler")}</h2>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
+        <div class="spox-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-x-5 gap-y-6">
           {#each artist.singles as single (single.id)}
             <button
               type="button"

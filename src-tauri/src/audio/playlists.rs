@@ -434,6 +434,8 @@ impl LocalAudioEngine {
                 .await;
         }
 
+        self.give_name(&playlist_id, name, description).await;
+
         Ok(PlaylistSummary {
             id: playlist_id,
             uri: playlist_uri,
@@ -445,6 +447,34 @@ impl LocalAudioEngine {
             owner_name: username,
             collaborative: false,
         })
+    }
+
+    /// Spotify can make a list without taking over its name, and it would then stand in every app
+    /// without one. So the name is read back, and written the way a later change is when it is missing.
+    async fn give_name(&self, playlist_id: &str, name: &str, description: &str) {
+        for wait in [0, 700, 2000] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            match self.name_on_spotify(playlist_id).await {
+                Ok(there) if there == name => return,
+                Ok(_) => log::info!("a new playlist has no name yet"),
+                Err(e) => log::warn!("name of a new playlist: {e}"),
+            }
+            if let Err(e) = self.spclient_update_playlist_details(playlist_id, name, description).await {
+                log::warn!("could not name a new playlist: {e}");
+            }
+        }
+    }
+
+    async fn name_on_spotify(&self, playlist_id: &str) -> Result<String, String> {
+        let session = self.open_session().await?;
+        let endpoint = format!("/playlist/v2/playlist/{playlist_id}?from=0&length=0");
+        let bytes = session
+            .spclient()
+            .request(&http::Method::GET, &endpoint, None, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let list = SelectedListContent::parse_from_bytes(&bytes).map_err(|e| e.to_string())?;
+        Ok(list.attributes.name().to_string())
     }
 
     /// Toggles collaborative (katkıya açık) mode on a playlist via zero-429 SpClient `playlist4`.

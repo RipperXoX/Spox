@@ -24,6 +24,9 @@
     | "logout"
     | "music"
     | "swap"
+    | "arrange"
+    | "grip"
+    | "sparkles"
     | "copy"
     | "mini"
     | "maximize"
@@ -53,7 +56,8 @@
     | "download"
     | "image"
     | "block"
-    | "alarm";
+    | "alarm"
+    | "eye-off";
 
   interface Props {
     name: IconName;
@@ -148,6 +152,17 @@
   {:else if name === "swap"}
     <path d="M7 16V4m0 0L3.5 7.5M7 4l3.5 3.5" />
     <path d="M17 8v12m0 0 3.5-3.5M17 20l-3.5-3.5" />
+  {:else if name === "arrange"}
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+    <path d="M9 4.5v15M9 14h11.5" />
+  {:else if name === "grip"}
+    {#each [6, 12, 18] as y (y)}
+      <circle cx="9" cy={y} r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="15" cy={y} r="1.4" fill="currentColor" stroke="none" />
+    {/each}
+  {:else if name === "sparkles"}
+    <path d="M11 4.5 12.8 9.2 17.5 11l-4.7 1.8L11 17.5l-1.8-4.7L4.5 11l4.7-1.8z" />
+    <path d="M18.5 15.5v4M16.5 17.5h4" />
   {:else if name === "copy"}
     <rect x="9" y="9" width="11" height="11" rx="2" />
     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
@@ -242,5 +257,7 @@
   {:else if name === "alarm"}
     <circle cx="12" cy="13" r="7.5" />
     <path d="M12 9v4l2.5 2M5 3.5 2.5 6M19 3.5 21.5 6" />
+  {:else if name === "eye-off"}
+    <path d="M10 5.3A9.6 9.6 0 0 1 12 5c5.5 0 9 5 9.5 7a13 13 0 0 1-2.6 3.9M6.4 6.9A13.3 13.3 0 0 0 2.5 12c.5 2 4 7 9.5 7a9.7 9.7 0 0 0 4.9-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2M4 4l16 16" />
   {/if}
 </svg>

@@ -359,7 +359,8 @@
   const overviewEmpty = $derived(
     (isOtherUser || (topArtists.length === 0 && topTracks.length === 0)) &&
       displayPublicPlaylists.length === 0 &&
-      displayFollowing.length === 0
+      displayFollowing.length === 0 &&
+      displayFollowers.length === 0
   );
 
   async function loadProfile(force = false) {
@@ -936,7 +937,7 @@
             <div class="spox-cv-row group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-white/[0.05]">
               <button
                 type="button"
-                onclick={() => void spotifyStore.playTrack(track)}
+                onclick={() => void spotifyStore.playTrack(track, undefined, 0, topTracks)}
                 oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
                 class="flex min-w-0 flex-1 items-center gap-3 text-start"
               >
@@ -1021,6 +1022,23 @@
           </div>
           <div class={cardGrid}>
             {#each displayFollowing.slice(0, PREVIEW_COUNT) as person (person.uri)}
+              {@render personCard(person)}
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if displayFollowers.length > 0}
+        <section class="mb-9">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            {@render sectionTitle(
+              t("Takipçiler"),
+              "",
+              displayFollowers.length > PREVIEW_COUNT ? "followers" : null
+            )}
+          </div>
+          <div class={cardGrid}>
+            {#each displayFollowers.slice(0, PREVIEW_COUNT) as person (person.uri)}
               {@render personCard(person)}
             {/each}
           </div>

@@ -28,6 +28,7 @@
   import { appState } from "../stores/app.svelte";
   import { blends } from "../stores/blends.svelte";
   import { downloadsStore } from "../stores/downloads.svelte";
+  import { mostPlayed } from "../mostPlayed";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import BlendCard from "./BlendCard.svelte";
@@ -39,9 +40,11 @@
   interface Props {
     health: SystemHealth | null;
     onCreatePlaylist?: () => void;
+    /** The page of its own that has only the covers. */
+    covers?: boolean;
   }
 
-  let { health, onCreatePlaylist }: Props = $props();
+  let { health, onCreatePlaylist, covers = false }: Props = $props();
 
   // Another account may have signed in since this page was last open.
   if (memSession !== spotifyStore.sessionEpoch) {
@@ -119,30 +122,7 @@
   let artistsLoading = $state(false);
   let artistsLoaded = $state(memHomeTopArtists.length > 0);
 
-  function readPlayCounts(): Record<string, number> {
-    if (typeof localStorage === "undefined") return {};
-    try {
-      const raw = localStorage.getItem("spox:playlist-plays:v1");
-      return raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    } catch {
-      return {};
-    }
-  }
-
-  // Prioritize the user's most-played playlists (local frequency + Spotify Top Songs + active library).
-  const mostPlayedPlaylists = $derived.by(() => {
-    const counts = readPlayCounts();
-    const list = [...spotifyStore.playlists];
-    list.sort((a, b) => {
-      const countDiff = (counts[b.id] ?? 0) - (counts[a.id] ?? 0);
-      if (countDiff !== 0) return countDiff;
-      const aTop = /top songs|en çok|favori|on repeat/i.test(a.name) ? 1 : 0;
-      const bTop = /top songs|en çok|favori|on repeat/i.test(b.name) ? 1 : 0;
-      if (aTop !== bTop) return bTop - aTop;
-      return (b.trackCount ?? 0) - (a.trackCount ?? 0);
-    });
-    return list.slice(0, 12);
-  });
+  const mostPlayedPlaylists = $derived(mostPlayed(spotifyStore.playlists).slice(0, 12));
 
   function loadTopArtists() {
     artistsLoading = true;
@@ -229,19 +209,23 @@
   <div class="mt-2 mb-8 flex flex-wrap items-end justify-between gap-3">
     <div>
       <h1 class="text-3xl font-extrabold tracking-tight text-ink">
-        {t("Merhaba, {0}", spotifyStore.user?.displayName ?? "Spox")}
+        {covers ? t("Sana Özel") : t("Merhaba, {0}", spotifyStore.user?.displayName ?? "Spox")}
       </h1>
-      <p class="mt-0.5 text-xs text-muted">
-        {spotifyStore.localEngine?.running
-          ? t("Yerel ses motoru hazır")
-          : (health?.audioEngine ?? t("Spotify Connect hazır"))}
-        {#if spotifyStore.playback?.device}
-          • {spotifyStore.playback.device.name}
-        {/if}
-      </p>
+      {#if covers}
+        <p class="mt-1 text-[13px] text-mid">{t("Mixler, yeni çıkanlar ve en çok dinlediklerin")}</p>
+      {:else}
+        <p class="mt-0.5 text-xs text-muted">
+          {spotifyStore.localEngine?.running
+            ? t("Yerel ses motoru hazır")
+            : (health?.audioEngine ?? t("Spotify Connect hazır"))}
+          {#if spotifyStore.playback?.device}
+            • {spotifyStore.playback.device.name}
+          {/if}
+        </p>
+      {/if}
     </div>
 
-    {#if appState.layout === "zen"}
+    {#if appState.layout === "zen" && !covers}
       <div class="flex flex-wrap items-center gap-1.5">
         {#if onCreatePlaylist}
           <button
@@ -328,7 +312,7 @@
           <h2 class="text-[17px] font-bold tracking-tight text-ink">{t("En Çok Dinlediğin Listeler")}</h2>
           <p class="text-[11px] text-muted">{t("Sık dinlediğin ve öne çıkan çalma listelerin")}</p>
         </div>
-        <div class="flex items-center gap-0.5">
+        <div class="spox-row-arrows flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(topRowEl, -1)}
@@ -351,7 +335,7 @@
       <div
         bind:this={topRowEl}
         onwheel={(e) => handleRowWheel(e, topRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
+        class="spox-row no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each mostPlayedPlaylists as pl (pl.id)}
           <div
@@ -413,7 +397,7 @@
               : mixGroup ? t("Spotify'ın dinlediklerine göre hazırladığı mixler") : t("En çok dinlediğin sanatçılardan radyolar")}
           </p>
         </div>
-        <div class="flex items-center gap-0.5">
+        <div class="spox-row-arrows flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(mixesRowEl, -1)}
@@ -455,7 +439,7 @@
       <div
         bind:this={mixesRowEl}
         onwheel={(e) => handleRowWheel(e, mixesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
+        class="spox-row no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#if withFriends}
           <button
@@ -554,7 +538,7 @@
           <h2 class="text-[17px] font-bold tracking-tight text-ink">{t("Son Çalınanlar")}</h2>
           <p class="text-[11px] text-muted">{t("En son dinlediğin parçalar")}</p>
         </div>
-        <div class="flex items-center gap-0.5">
+        <div class="spox-row-arrows flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(recentRowEl, -1)}
@@ -577,7 +561,7 @@
       <div
         bind:this={recentRowEl}
         onwheel={(e) => handleRowWheel(e, recentRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
+        class="spox-row no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each spotifyStore.recentTracks.slice(0, 16) as entry (entry.track.id + ":" + entry.playedAt)}
           {@const isCur = spotifyStore.playback?.track?.uri === entry.track.uri}
@@ -629,7 +613,7 @@
         </h2>
         <p class="text-[11px] text-muted">{t("Son 4 haftada en çok dinlediğin sanatçılar")}</p>
       </div>
-      <div class="flex items-center gap-0.5">
+      <div class="spox-row-arrows flex items-center gap-0.5">
         <button
           type="button"
           onclick={() => scrollRow(artistRowEl, -1)}
@@ -662,7 +646,7 @@
       <div
         bind:this={artistRowEl}
         onwheel={(e) => handleRowWheel(e, artistRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
+        class="spox-row no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each topArtists as artist (artist.id)}
           <button
@@ -708,7 +692,7 @@
             {t("Tüm Çalma Listelerin ({0})", spotifyStore.playlists.length)}
           </h2>
         </div>
-        <div class="flex items-center gap-0.5">
+        <div class="spox-row-arrows flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(allRowEl, -1)}
@@ -731,7 +715,7 @@
       <div
         bind:this={allRowEl}
         onwheel={(e) => handleRowWheel(e, allRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -ms-2 flex gap-1 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pe-8"
+        class="spox-row no-scrollbar spox-scroll-x-mask -ms-2 flex gap-1 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pe-8"
       >
         {#each spotifyStore.playlists as pl (pl.id)}
           <button
@@ -765,7 +749,7 @@
           <h2 class="text-[17px] font-bold tracking-tight text-ink">{t("Yeni Çıkanlar")}</h2>
           <p class="text-[11px] text-muted">{t("Takip ettiğin sanatçılardan en güncel albüm ve tekliler")}</p>
         </div>
-        <div class="flex items-center gap-0.5">
+        <div class="spox-row-arrows flex items-center gap-0.5">
           <button
             type="button"
             onclick={() => scrollRow(releasesRowEl, -1)}
@@ -788,7 +772,7 @@
       <div
         bind:this={releasesRowEl}
         onwheel={(e) => handleRowWheel(e, releasesRowEl)}
-        class="no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
+        class="spox-row no-scrollbar spox-scroll-x-mask -mt-1 -ml-px flex gap-5 overflow-x-auto scroll-smooth me-[calc(-1*var(--page-x,0px))] pt-1 pl-px pe-8 pb-1"
       >
         {#each newReleases as alb (alb.id)}
           <div

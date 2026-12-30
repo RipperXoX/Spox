@@ -1,3 +1,4 @@
+import { hexToHsl, hslToHex, isHex } from "../colorMath";
 import { t } from "../i18n";
 import {
   setUiZoom,
@@ -13,6 +14,7 @@ import {
   type PlaylistLayout,
   type PlaylistSortMode,
 } from "../playlistOrder";
+import { IS_WINDOWS } from "../platform";
 import { grainTile, type Rgb } from "../softLight";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
@@ -25,6 +27,8 @@ interface Theme {
   light?: boolean;
   /** Panels let a soft light behind them shine through. In Eco mode they are solid. */
   glass?: boolean;
+  /** The wallpaper of the desktop is what shines through. */
+  desktop?: boolean;
   /** Comes with the theme until the user picks a colour of their own. */
   accent: string;
   /** Page, side panels, main panel and what floats above them. */
@@ -42,11 +46,14 @@ export const THEMES = [
   { id: "wine", label: t("Şarap"), accent: "#f2788f", colors: ["#150b0f", "#1d1015", "#25151b", "#321d25"] },
   { id: "coffee", label: t("Kahve"), accent: "#e0a870", colors: ["#14100d", "#1b1612", "#231c17", "#2f2620"] },
   { id: "glass", label: t("Cam"), glass: true, accent: "#8fd3ff", colors: ["#10141c", "#171c26", "#1c2230", "#262d3d"] },
+  { id: "desktop", label: t("Masaüstü"), glass: true, desktop: true, accent: "#8fd3ff", colors: ["#12151b", "#191d25", "#1f242e", "#2a303c"] },
   { id: "light", label: t("Açık#tema"), light: true, accent: "#38d9e8", colors: ["#eaecf0", "#f3f4f7", "#fafbfc", "#ffffff"] },
   { id: "cream", label: t("Krem"), light: true, accent: "#c0703c", colors: ["#ece5d8", "#f4eee3", "#fbf7ef", "#fffdf8"] },
   { id: "lavender", label: t("Lavanta"), light: true, accent: "#7c5cd6", colors: ["#e6e2f1", "#efecf7", "#f8f6fc", "#ffffff"] },
 ] as const satisfies readonly Theme[];
-export type ThemeMode = (typeof THEMES)[number]["id"];
+/** Only Windows tells which wallpaper it shows. */
+export const SHOWN_THEMES = THEMES.filter((theme) => IS_WINDOWS || theme.id !== "desktop");
+export type ThemeMode = (typeof THEMES)[number]["id"] | "custom";
 
 /** What is behind the full screen player. */
 export const FULLSCREEN_BACKGROUNDS = [
@@ -57,7 +64,30 @@ export const FULLSCREEN_BACKGROUNDS = [
 ] as const;
 export type FullscreenBackground = (typeof FULLSCREEN_BACKGROUNDS)[number]["value"];
 
+export const DEFAULT_THEME_COLOR = "#5b3fa8";
+
+/// A theme made of one colour. Only its tone and depth are taken over, so that text stays readable
+/// on every choice. A bright colour gives a light theme.
+function themeFrom(color: string): Theme {
+  const [h, s, l] = hexToHsl(color);
+  const light = l > 62;
+  const grey = s < 8;
+  const page = light ? 86 + ((l - 62) / 38) * 7 : 4 + l * 0.2;
+  const tone = Math.min(s, light ? 60 : 46);
+  const steps = light ? [0, 3.5, 6.5, 8.5] : [0, 2.2, 4.6, 8.6];
+  return {
+    id: "custom",
+    label: t("Özel"),
+    light,
+    accent: grey ? (light ? "#4a4e57" : "#d6d9e0") : hslToHex(h, Math.max(50, Math.min(s, 88)), light ? 42 : 70),
+    colors: steps.map((step) => hslToHex(h, tone, Math.min(100, page + step))) as Theme["colors"],
+  };
+}
+
+let customColor = $state(DEFAULT_THEME_COLOR);
+
 function themeOf(id: string): Theme {
+  if (id === "custom") return themeFrom(customColor);
   return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
 }
 
@@ -72,7 +102,7 @@ export const ACCENT_PRESETS: { id: string; label: string; hex: string }[] = [
 
 export const UI_SCALE_PRESETS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.4] as const;
 const DEFAULT_UI_SCALE = 1.1;
-const DEFAULT_ACCENT_HEX = "#38d9e8";
+export const DEFAULT_ACCENT_HEX = "#38d9e8";
 
 const SETTINGS_KEY = "spox:ui-settings:v1";
 
@@ -80,6 +110,7 @@ interface PersistedSettings {
   layout: LayoutProfile;
   playerPosition: PlayerPosition;
   theme: ThemeMode;
+  themeColor?: string;
   accentColor: string;
   ecoMode: boolean;
   ecoFromBattery?: boolean;
@@ -230,6 +261,10 @@ class AppSettingsStore {
   alarmModal = $state(false);
   /// The first look around Spox.
   tourOpen = $state(false);
+  /// The step the tour opens at the next time.
+  tourStart = 0;
+  /// The very first pages: language, colours, arrangement and account.
+  welcomeOpen = $state(false);
   /// A show the podcast page opens next.
   showToOpen = $state<PodcastShow | null>(null);
   /// The search page starts with people.
@@ -254,7 +289,8 @@ class AppSettingsStore {
     if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
       this.playerPosition = saved.playerPosition;
     }
-    if (THEMES.some((theme) => theme.id === saved.theme)) {
+    if (isHex(saved.themeColor)) customColor = saved.themeColor;
+    if (saved.theme === "custom" || THEMES.some((theme) => theme.id === saved.theme)) {
       this.theme = saved.theme as ThemeMode;
     }
     if (typeof saved.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.accentColor)) {
@@ -314,7 +350,7 @@ class AppSettingsStore {
       this.sidebarWidth = Math.max(170, Math.min(360, saved.sidebarWidth));
     }
     if (typeof saved.splitWidth === "number") {
-      this.splitWidth = Math.max(260, Math.min(520, saved.splitWidth));
+      this.splitWidth = Math.max(200, Math.min(640, saved.splitWidth));
     }
     if (Array.isArray(saved.pinnedPlaylistIds)) {
       this.pinnedPlaylistIds = saved.pinnedPlaylistIds.filter((x): x is string => typeof x === "string");
@@ -337,6 +373,7 @@ class AppSettingsStore {
 
   private paintGlass() {
     document.documentElement.classList.toggle("glass", this.isGlass);
+    document.documentElement.classList.toggle("desktop", this.isDesktop);
   }
 
   private persist() {
@@ -346,6 +383,7 @@ class AppSettingsStore {
         layout: this.chosenLayout,
         playerPosition: this.playerPosition,
         theme: this.theme,
+        themeColor: customColor,
         accentColor: this.accentColor,
         ecoMode: this.ecoMode,
         ecoFromBattery: this.ecoFromBattery,
@@ -435,7 +473,7 @@ class AppSettingsStore {
   }
 
   setSplitWidth(px: number) {
-    this.splitWidth = Math.max(250, Math.min(520, Math.round(px)));
+    this.splitWidth = Math.max(200, Math.min(640, Math.round(px)));
     this.persist();
   }
 
@@ -461,8 +499,30 @@ class AppSettingsStore {
     return Boolean(themeOf(this.theme).glass) && !this.calm;
   }
 
+  /// The wallpaper of the desktop is behind the panels.
+  get isDesktop(): boolean {
+    return this.isGlass && Boolean(themeOf(this.theme).desktop);
+  }
+
   get isLight(): boolean {
     return Boolean(themeOf(this.theme).light);
+  }
+
+  get customTheme(): Theme {
+    return themeFrom(customColor);
+  }
+
+  get customThemeColor(): string {
+    return customColor;
+  }
+
+  /// The colour the user's own theme is made of. It shows at once, also while the finger moves.
+  setCustomThemeColor(hex: string) {
+    const ownAccent = this.accentColor !== this.customTheme.accent;
+    customColor = hex.toLowerCase();
+    applyThemeClass("custom");
+    if (ownAccent) this.persist();
+    else this.setAccentColor(this.customTheme.accent);
   }
 
   setTheme(mode: ThemeMode, _origin?: { x: number; y: number }) {

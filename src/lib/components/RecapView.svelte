@@ -141,7 +141,7 @@
               <li>
                 <button
                   type="button"
-                  onclick={() => void spotifyStore.playTrack(track)}
+                  onclick={() => void spotifyStore.playTrack(track, undefined, 0, recap?.topTracks.map((t) => t.track))}
                   oncontextmenu={(e) => itemMenu.show(e, { kind: "track", track })}
                   title={t("Çal")}
                   class="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-white/[0.05]"

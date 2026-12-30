@@ -17,6 +17,7 @@ pub mod shortcuts;
 pub mod sleep_timer;
 #[cfg(target_os = "windows")]
 mod taskbar;
+pub mod wallpaper;
 
 use serde::Serialize;
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};

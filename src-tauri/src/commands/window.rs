@@ -237,6 +237,16 @@ pub fn get_resource_usage() -> ResourceUsage {
 }
 
 #[tauri::command]
+pub async fn get_wallpaper(
+    known: Option<String>,
+    screen: Option<crate::system::wallpaper::Screen>,
+) -> Result<Option<crate::system::wallpaper::Wallpaper>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::system::wallpaper::wallpaper(known.as_deref(), screen))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn trim_memory(state: State<'_, AppState>) -> u32 {
     state.cache.shrink_memory();
     crate::system::trim_process_memory()
