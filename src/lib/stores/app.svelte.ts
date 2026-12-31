@@ -18,7 +18,8 @@ import { IS_WINDOWS } from "../platform";
 import { grainTile, type Rgb } from "../softLight";
 
 export type LayoutProfile = "classic" | "compact" | "zen";
-export type PlayerPosition = "bottom" | "top";
+export type PlayerPosition = "bottom" | "top" | "left" | "right";
+const PLAYER_POSITIONS: readonly PlayerPosition[] = ["bottom", "top", "left", "right"];
 export type RightPaneMode = "info" | "queue" | "recent" | "friends" | "jam";
 
 interface Theme {
@@ -130,6 +131,7 @@ interface PersistedSettings {
   songWavesEnabled?: boolean;
   fullscreenBackground?: FullscreenBackground;
   uiScale: number;
+  uiGrows: boolean;
   sidebarWidth: number;
   splitWidth: number;
   pinnedPlaylistIds?: string[];
@@ -224,6 +226,8 @@ class AppSettingsStore {
   songWavesEnabled = $state(true);
   fullscreenBackground = $state<FullscreenBackground>("cover");
   uiScale = $state(DEFAULT_UI_SCALE);
+  /// In a large window everything is larger than `uiScale` says.
+  uiGrows = $state(true);
   sidebarWidth = $state(228);
   splitWidth = $state(336);
   rightPaneMode = $state<RightPaneMode>("info");
@@ -286,7 +290,7 @@ class AppSettingsStore {
     if (saved.layout === "classic" || saved.layout === "compact" || saved.layout === "zen") {
       this.layout = this.chosenLayout = saved.layout;
     }
-    if (saved.playerPosition === "bottom" || saved.playerPosition === "top") {
+    if (saved.playerPosition && PLAYER_POSITIONS.includes(saved.playerPosition)) {
       this.playerPosition = saved.playerPosition;
     }
     if (isHex(saved.themeColor)) customColor = saved.themeColor;
@@ -343,6 +347,7 @@ class AppSettingsStore {
     if (FULLSCREEN_BACKGROUNDS.some((background) => background.value === saved.fullscreenBackground)) {
       this.fullscreenBackground = saved.fullscreenBackground!;
     }
+    this.uiGrows = saved.uiGrows !== false;
     if (typeof saved.uiScale === "number" && Number.isFinite(saved.uiScale)) {
       this.uiScale = Math.round(Math.max(0.85, Math.min(1.45, saved.uiScale)) * 100) / 100;
     }
@@ -403,6 +408,7 @@ class AppSettingsStore {
         songWavesEnabled: this.songWavesEnabled,
         fullscreenBackground: this.fullscreenBackground,
         uiScale: this.uiScale,
+        uiGrows: this.uiGrows,
         sidebarWidth: this.sidebarWidth,
         splitWidth: this.splitWidth,
         pinnedPlaylistIds: this.pinnedPlaylistIds,
@@ -428,14 +434,20 @@ class AppSettingsStore {
   }
 
   applyUiScale() {
-    void setUiZoom(this.uiScale);
+    void setUiZoom(this.uiScale, this.uiGrows);
+  }
+
+  toggleUiGrows() {
+    this.uiGrows = !this.uiGrows;
+    this.persist();
+    this.applyUiScale();
   }
 
   setUiScale(scale: number) {
     const clamped = Math.round(Math.max(0.85, Math.min(1.45, scale)) * 100) / 100;
     this.uiScale = clamped;
     this.persist();
-    void setUiZoom(clamped);
+    this.applyUiScale();
   }
 
   nudgeUiScale(delta: number) {
@@ -688,7 +700,11 @@ class AppSettingsStore {
   }
 
   togglePlayerPosition() {
-    this.playerPosition = this.playerPosition === "bottom" ? "top" : "bottom";
+    this.setPlayerPosition(this.playerPosition === "bottom" ? "top" : "bottom");
+  }
+
+  setPlayerPosition(position: PlayerPosition) {
+    this.playerPosition = position;
     this.persist();
   }
 

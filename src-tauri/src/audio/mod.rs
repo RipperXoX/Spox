@@ -41,6 +41,7 @@ mod search;
 pub mod social;
 mod storage;
 pub mod tags;
+mod visibility;
 
 use crate::audio::eq::{AudioLevels, AudioMeter, EqConfig, EqSink, SharedEqState};
 use crate::audio::key_retry::{KeyStep, LoadFailure};
@@ -675,7 +676,7 @@ impl LocalAudioEngine {
             playing_track: point.track_uri.clone().map(PlayingTrack::Uri),
         };
         let request = match &point.context_uri {
-            Some(ctx) => LoadRequest::from_context_uri(ctx.clone(), options),
+            Some(ctx) => LoadRequest::from_context_uri(links::playlist_address(ctx), options),
             None => LoadRequest::from_tracks(point.uris.clone(), options),
         };
         let guard = self.runtime.read().await;
@@ -1089,6 +1090,17 @@ impl LocalAudioEngine {
                     }
                     let snapshot =
                         heard_status(&status_for_events, &tracking_for_events, &unheard_for_events).await;
+                    if let (Some(store), Some(track)) = (&cache_for_events, &snapshot.current_track) {
+                        if matches!(kind, "playing" | "paused" | "position_changed") {
+                            let list = recovery_for_events.source().as_ref().and_then(|s| s.context_uri.clone());
+                            store.keep_song(track, list, u64::from(snapshot.position_ms), snapshot.is_playing);
+                        }
+                    }
+                    if kind == "playback_stopped" {
+                        if let Some(store) = &cache_for_events {
+                            store.song_stopped();
+                        }
+                    }
                     if kind == "track_changed" {
                         tokio::spawn(add_album_uri(
                             session_for_events.clone(),
@@ -1205,6 +1217,12 @@ impl LocalAudioEngine {
 
     pub async fn shutdown(&self) {
         let _lifecycle = self.lifecycle_lock.lock().await;
+        // A paused song was kept when it stopped, and another player may have played since.
+        let last = self.status().await;
+        if let (Some(store), Some(track)) = (&self.cache, last.current_track.filter(|_| last.is_playing)) {
+            let list = self.recovery.source().as_ref().and_then(|s| s.context_uri.clone());
+            store.write_song(&track, list, u64::from(last.position_ms), true, true);
+        }
         self.generation.fetch_add(1, Ordering::AcqRel);
         let taken = self.runtime.write().await.take();
         self.recovery.clear();

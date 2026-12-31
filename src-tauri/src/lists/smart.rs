@@ -230,7 +230,8 @@ impl AppState {
         if uris.is_empty() {
             return Ok(());
         }
-        self.audio.replace_playlist_tracks(playlist_id, uris).await
+        let written = self.audio.replace_playlist_tracks(playlist_id, uris).await;
+        written.map_err(|e| format!("playlist {playlist_id}: {e}"))
     }
 }
 
@@ -244,7 +245,7 @@ pub async fn keep_written(app: AppHandle) {
                 break;
             }
             if let Err(e) = state.write_smart_list(list).await {
-                log::warn!("smart list: {e}");
+                log::warn!("smart list {:?}: {e}", list.rule);
             }
         }
         tokio::time::sleep(WRITE_EVERY).await;

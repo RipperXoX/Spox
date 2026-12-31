@@ -1,21 +1,24 @@
-## Spox v__VERSION__ — Your Layout, Your Way
+## Spox v__VERSION__ — Panels That Fit Together
 
 ### What's new
-- **Move the Parts:** Pick up the queue, friends, now playing, the sidebar, the side panel and the player and put them elsewhere. The queue, friends and now playing can sit on the left, on the right, at the bottom or in a floating window. Settings > Layout > Edit.
-- **New Looks for Every Part:** Show the queue as covers or a timeline, and friends as rows or faces. You can also choose the cover size, song rows, playlist headers, corners, panels and motion.
-- **Ready-Made Layouts:** Start from one of five layouts and change any part of it.
-- **New Home Page:** Home is simpler now: three flowing lines of lyrics of the song that plays, your playlists and what you played last. Mixes and covers moved to the For You page. To get the old one back, go to Settings > Layout > Home > Full of covers.
-- **Glass Island:** A new glass look for the player. The page flows on below it and its edges bend the light.
-- **Desktop and Custom Themes:** The Desktop theme lets your wallpaper through like frosted glass and works with Wallpaper Engine too (Windows only). For the Custom theme you pick one color and Spox builds the rest from it.
-- **Welcome and Opening:** The first time, Spox takes you through language, color, layout, account and audio engine. A short animation plays whenever it opens. You can turn it off in Settings > Layout.
-- **Private Session:** While it is on, friends and Discord don't see what you play in Spox. Turn it on with the eye icon in Friends or in Settings > General. It ends when Spox is closed and only works with the Spox engine.
-- **Friends:** Everyone's own picture comes first, long song names get two lines, and the Jam button is next to the title.
-- **Profile:** Your followers are now on your profile.
+- **Panels Side by Side:** Drop a panel at any edge of another and it settles there, left, right, above or below. While you drag, the exact place is shown. Drop it on the middle of another panel to swap the two, or on the middle of the page to let it float. Every border can be pulled.
+- **Lyrics as a Panel:** The lyrics can now stand next to any page. Drag them by the grip in their tools, or open them in Settings > Layout > Edit.
+- **Easier Editing:** Settings > Layout > Edit opens and closes panels with a click, and Cancel brings back the layout you had.
+- **Drag from the Side Panel:** Take a part of the side panel by its name and put it anywhere.
+- **Player at the Side:** The player can stand at the left or right as an upright glass island that fills with water as the song plays. If you like, the water swings when you move the window: open the layout button on the player and turn on "Let the water swing".
+- **Larger on 2K and 4K:** In a large window, text and buttons grow with it. Turn it off with "Grow in a large window" in Settings > View.
+- **Only the Lyrics:** The lyrics page shows nothing but the lyrics. Its tools appear while the mouse moves over it and go when it leaves.
+- **More Room for Songs:** The heading of playlists, albums and liked songs gets smaller when you scroll.
+- **Cover in the Corner:** With "Cover only", now playing becomes a square that fits into a corner, for example next to the queue.
 
 ### Fixes
-- **Album Instead of Playlist:** When you played a playlist you had sorted or filtered, friends saw the album instead of the playlist. This is fixed for the Spox engine.
-- **Plays On:** Songs in your top songs, history, recap and profile now play one after the other.
-- **Playlists Without a Name:** The name of a new playlist sometimes did not reach Spotify. Spox now checks it and writes it again if needed.
+- **Music Goes On:** After a restart or an update Spox goes on with the song and the place where it was. If it was playing less than 10 minutes ago, it starts by itself.
+- **Empty Queue:** After a start the queue could stay empty until the next song. It now fills by itself.
+- **Playlists That Did Not Open:** Right after the start or when the connection dropped, a playlist could show an error. Spox now waits for the connection and tries again.
+- **Public or Private:** Who can see a playlist did not always reach Spotify. Spox now sets it right in your library and tries the old way if that fails.
+- **Playlist Name for Friends:** Some playlists were sent with an old kind of address, which could hide their name from friends. They now go out with the usual one.
+- **Offline:** Without the internet a song was shown as playing although there was no sound. Spox now says that Spotify songs need the internet to start, downloaded ones too.
+- **Jam Menu:** It is no longer cut off in a narrow panel.
 
 ### Install on Windows
 - **Recommended:** Download `Spox___VERSION___x64-setup.exe` and run it (no administrator rights needed).

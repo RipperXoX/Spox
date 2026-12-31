@@ -9,7 +9,8 @@
  "Ayarlar": "الإعدادات",
  "Klasik kenar çubuğuna genişlet": "توسيع إلى الشريط الجانبي الكلاسيكي",
  "Kenar çubuğunu boyutlandır": "تغيير عرض الشريط الجانبي",
- "Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.": "وضع عدم الاتصال: يمكنك تصفح قوائم التشغيل والأغاني التي نزّلتها.",
+ "Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister.": "أنت غير متصل. تحتاج كل أغاني Spotify، حتى المنزَّلة، إلى الإنترنت لتشغيلها.",
+ "İnternet yok. Şarkı, bağlantı gelince başlayacak.": "لا يوجد إنترنت. ستبدأ الأغنية عند عودة الاتصال.",
  "İndirilenleri Aç": "فتح التنزيلات",
  "Yeni Spox sürümü hazır:": "إصدار جديد من Spox جاهز:",
  "İndiriliyor...": "جارٍ التنزيل...",
@@ -1722,7 +1723,7 @@
  "Zaman çizgisi": "خط زمني",
  "{0} yeri": "مكان: {0}",
  "{0}: görünümü ve yeri": "{0}: المظهر والمكان",
- "Çerçeveli her parça taşınır. Açık olmayanları buradan tutup bırakabilirsin.": "يمكن نقل كل جزء محاط بإطار. اسحب الأجزاء غير المفتوحة من هنا.",
+ "Bir parçayı başka birinin kenarına bırak, yanına yerleşir. Ortasına bırakırsan yer değiştirirler. Aşağıdakilere dokununca açılıp kapanırlar.": "أفلت جزءًا عند حافة جزء آخر ليستقر بجانبه. وفي الوسط يتبادلان مكانيهما. اضغط على الأجزاء أدناه لفتحها أو إغلاقها.",
  "Üstte": "أعلى",
  "İnce": "رفيع",
  "İyi akşamlar": "مساء الخير",
@@ -1756,6 +1757,12 @@
  "Başka dilde selam ver": "ألقِ التحية بلغة أخرى",
  "Bir renk seç, bütün uygulama ona göre boyanır. Açık bir renk açık tema yapar.": "اختر لونًا فيتلوّن التطبيق كله وفقًا له. اللون الفاتح يعطي سمة فاتحة.",
  "Masaüstü": "سطح المكتب",
+ "Solda ya da sağda dikey bir cam adaya dönüşür ve şarkı ilerledikçe su gibi dolar.": "على اليسار أو اليمين يصبح جزيرة زجاجية عمودية تمتلئ كالماء مع تقدّم الأغنية.",
+ "Su sallansın": "دع الماء يتمايل",
+ "Oynatıcıyı ya da pencereyi taşıyınca su çalkalanır, sonra durulur.": "عند تحريك المشغّل أو النافذة يتمايل الماء ثم يهدأ.",
  "Cam ada": "جزيرة زجاجية",
- "Adsız liste": "قائمة بلا اسم"
+ "Adsız liste": "قائمة بلا اسم",
+ "Büyük pencerede büyüt": "تكبير في النافذة الكبيرة",
+ "2K ve 4K ekranlarda pencere büyüdükçe yazılar ve düğmeler de büyür.": "على شاشات 2K و4K تكبر النصوص والأزرار مع النافذة.",
+ "Sayfada": "في الصفحة"
 }

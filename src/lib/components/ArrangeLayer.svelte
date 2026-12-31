@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { fade } from "svelte/transition";
-  import { carried, carryPart, zonesOf } from "../partDrag.svelte";
+  import { canGoToSide, carried, carryPart, SIDE_TARGET, zonesOf } from "../partDrag.svelte";
   import { appState } from "../stores/app.svelte";
   import { look, PANELS, PART_NAMES, PLACE_NAMES, PRESETS, VIEWS, type PartId } from "../stores/look.svelte";
   import Icon from "./Icon.svelte";
@@ -42,7 +42,7 @@
     if (e.key !== "Escape" || !look.arranging || carried.part) return;
     e.preventDefault();
     e.stopPropagation();
-    look.arranging = false;
+    look.stopArranging(true);
   }
 </script>
 
@@ -95,19 +95,22 @@
       >
         <h2 class="text-[17px] font-semibold tracking-tight">{t("Parçaları istediğin yere sürükle")}</h2>
         <p class="mt-1 text-[12.5px] leading-relaxed text-mid">
-          {t("Çerçeveli her parça taşınır. Açık olmayanları buradan tutup bırakabilirsin.")}
+          {t("Bir parçayı başka birinin kenarına bırak, yanına yerleşir. Ortasına bırakırsan yer değiştirirler. Aşağıdakilere dokununca açılıp kapanırlar.")}
         </p>
         <div class="mt-3.5 flex flex-wrap gap-2">
           {#each PANELS as id (id)}
             <button
               type="button"
               onpointerdown={(e) => carryPart(e, id)}
-              onclick={() => look.show(id)}
-              class="flex cursor-grab items-center gap-1.5 rounded-xl bg-white/[0.07] py-2 ps-2 pe-3 text-[12.5px] font-medium text-soft transition-colors hover:bg-white/[0.12] hover:text-ink"
+              aria-pressed={look.isOpen(id)}
+              onclick={() => look.toggle(id)}
+              class="flex cursor-grab items-center gap-1.5 rounded-xl py-2 ps-2 pe-3 text-[12.5px] font-medium transition-colors {look.isOpen(id)
+                ? 'bg-accent/15 text-ink ring-1 ring-accent/50 ring-inset hover:bg-accent/25'
+                : 'bg-white/[0.07] text-mid hover:bg-white/[0.12] hover:text-ink'}"
             >
               <Icon name="grip" size={13} class="text-faint" />
               {PART_NAMES[id]}
-              <span class="text-[11px] font-normal text-muted">{PLACE_NAMES[look.place[id]]}</span>
+              <span class="text-[11px] font-normal text-muted">{PLACE_NAMES[look.placeOf(id)]}</span>
             </button>
           {/each}
         </div>
@@ -121,7 +124,14 @@
           </button>
           <button
             type="button"
-            onclick={() => (look.arranging = false)}
+            onclick={() => look.stopArranging(false)}
+            class="ms-auto rounded-xl px-3 py-2 text-[12.5px] font-medium text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
+          >
+            {t("Vazgeç")}
+          </button>
+          <button
+            type="button"
+            onclick={() => look.stopArranging(true)}
             class="rounded-xl bg-ink px-5 py-2 text-[12.5px] font-semibold text-inverse transition-opacity hover:opacity-90"
           >
             {t("Bitti")}
@@ -137,7 +147,6 @@
   <div class="pointer-events-none fixed inset-0 z-[80]" transition:fade={{ duration: appState.calm ? 0 : 120 }}>
     {#each zonesOf(part) as zone (zone.place)}
       {@const on = carried.place === zone.place}
-      {#if !carried.free || on}
         <div
           style="left: {zone.x * 100}%; top: {zone.y * 100}%; width: {zone.width * 100}%; height: {zone.height * 100}%;"
           class="absolute p-1.5"
@@ -150,8 +159,30 @@
             {PLACE_NAMES[zone.place]}
           </div>
         </div>
-      {/if}
     {/each}
+    {#if carried.preview}
+      {@const { x, y, width, height } = carried.preview}
+      <div
+        style="left: {x}px; top: {y}px; width: {width}px; height: {height}px;"
+        class="absolute rounded-2xl bg-accent/25 ring-2 ring-accent backdrop-blur-[2px] ring-inset {look.still
+          ? ''
+          : 'transition-[left,top,width,height] duration-200 ease-out'}"
+      ></div>
+    {/if}
+    {#if canGoToSide(part) && !look.sideOpen && !carried.free}
+      {@const wall = document.querySelector("[data-tiles]")?.getBoundingClientRect()}
+      {@const on = carried.drop !== null && "place" in carried.drop && carried.drop.place === "side"}
+      {#if wall}
+        <div
+          style="left: {wall.x + (wall.width - SIDE_TARGET.width) / 2}px; top: {wall.y + SIDE_TARGET.top}px; width: {SIDE_TARGET.width}px; height: {SIDE_TARGET.height}px;"
+          class="absolute flex items-center justify-center rounded-2xl text-[12.5px] font-semibold transition-colors {on
+            ? 'bg-accent text-inverse'
+            : 'bg-page/85 text-soft ring-1 ring-white/[0.14] ring-inset'}"
+        >
+          {PLACE_NAMES.side}
+        </div>
+      {/if}
+    {/if}
     {#if !carried.free}
       <div
         style="transform: translate3d({carried.x + 12}px, {carried.y + 10}px, 0);"
@@ -159,6 +190,9 @@
       >
         <Icon name="grip" size={13} class="text-mid" />
         {PART_NAMES[part]}
+        {#if carried.drop && "place" in carried.drop && carried.drop.place === "float"}
+          <span class="font-normal text-mid">{PLACE_NAMES.float}</span>
+        {/if}
       </div>
     {/if}
   </div>

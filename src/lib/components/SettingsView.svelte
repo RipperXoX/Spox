@@ -576,6 +576,16 @@
             onSelect={(scale) => appState.setUiScale(scale)}
           />
         </SettingRow>
+        <SettingRow
+          title={t("Büyük pencerede büyüt")}
+          hint={t("2K ve 4K ekranlarda pencere büyüdükçe yazılar ve düğmeler de büyür.")}
+        >
+          <Toggle
+            checked={appState.uiGrows}
+            label={t("Büyük pencerede büyüt")}
+            onToggle={() => appState.toggleUiGrows()}
+          />
+        </SettingRow>
         <SettingRow title={t("Kapak rengini ana ekrana yansıt")}>
           <Toggle
             checked={appState.ambientTintEnabled}

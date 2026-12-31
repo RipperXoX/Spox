@@ -4,6 +4,7 @@ use super::{
     AudioError, LOCAL_DEVICE_NAME, LocalAudioEngine, reconnect, RESUME_CHECK_EVERY, RESUME_CHECKS,
     WAKE_CHECKS,
 };
+use crate::audio::links::playlist_address;
 use crate::audio::reconnect::ResumePoint;
 use crate::spotify::SpotifyDevice;
 use librespot_connect::{
@@ -28,6 +29,8 @@ impl LocalAudioEngine {
         songs: &[String],
         songs_from: Option<&str>,
     ) -> Result<(), AudioError> {
+        let (context_uri, songs_from) = (context_uri.map(playlist_address), songs_from.map(playlist_address));
+        let (context_uri, songs_from) = (context_uri.as_deref(), songs_from.as_deref());
         let seek_to = position_ms.unwrap_or(0);
         let pick = self.new_pick();
         self.blocked.starts(context_uri, track_uri);

@@ -32,11 +32,17 @@
   const CARE_PAGES = ["copies", "clean"] as const;
 
   let menuOpen = $state(false);
+  let scrolled = $state(false);
   let askedToRemove = $state(false);
   let coverInput = $state<HTMLInputElement | null>(null);
   let coverBusy = $state(false);
   let scroller = $state<HTMLElement | null>(null);
   const whole = $derived(blends.of(pid) !== null);
+
+  $effect.pre(() => {
+    void pid;
+    scrolled = false;
+  });
 
   const summary = $derived(spotifyStore.playlists.find((p) => p.id === pid));
   const tracks = $derived(spotifyStore.playlistTracks[pid] ?? []);
@@ -104,7 +110,7 @@
   bind:this={scroller}
   class={whole ? "spox-page-scroll no-scrollbar flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto" : "contents"}
 >
-<div class="spox-head relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
+<div class="spox-head {scrolled ? 'small' : ''} relative mb-5 flex shrink-0 flex-wrap items-end gap-5">
   <PlaylistBackdrop coverUrl={coverUrl ?? mosaicUrls[0]} {tracks} />
   <div class="spox-head-cover group relative h-32 w-32 shrink-0 max-lg:h-20 max-lg:w-20">
     <PlaylistCover
@@ -267,7 +273,7 @@
             onclick={() => (menuOpen = false)}
           ></div>
           <div
-            class="absolute top-10 start-0 z-50 w-52 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
+            class="absolute top-10 {scrolled ? 'end-0' : 'start-0'} z-50 w-52 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
             role="menu"
           >
             {#if canEdit}
@@ -450,6 +456,7 @@
   <TrackList
     {tracks}
     page={whole ? scroller : null}
+    bind:scrolled
     contextUri={tab.playlistUri}
     playlistId={canEdit || summary?.collaborative ? pid : undefined}
     showFilter={true}

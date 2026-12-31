@@ -39,7 +39,7 @@
 
 ### Yours
 
-- **Move the parts:** the queue, friends, now playing, the sidebar and the player go where you want them, also into a floating window.
+- **Move the parts:** drop the queue, friends, now playing or the lyrics at any edge of each other, or let them float. The sidebar and the player move too, and every border can be pulled.
 - **Looks for every part and page**, from covers to a timeline, and five ready-made layouts to start from.
 - **14 themes**, dark and light, plus one made from a color of your own, and any accent color. The Desktop theme lets your wallpaper through, Wallpaper Engine included *(Windows)*.
 - **13 languages**. Spox picks the language of your computer by itself, and in Arabic the whole interface runs from right to left.

@@ -28,6 +28,7 @@
   import LyricsView from "./lib/components/LyricsView.svelte";
   import PageNotices from "./lib/components/PageNotices.svelte";
   import PlayerBar from "./lib/components/PlayerBar.svelte";
+  import PlayerColumn from "./lib/components/PlayerColumn.svelte";
   import PlaylistCare from "./lib/components/PlaylistCare.svelte";
   import PlaylistModal from "./lib/components/PlaylistModal.svelte";
   import PlaylistView from "./lib/components/PlaylistView.svelte";
@@ -39,7 +40,7 @@
   import SettingsView from "./lib/components/SettingsView.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import ArrangeLayer from "./lib/components/ArrangeLayer.svelte";
-  import Dock from "./lib/components/Dock.svelte";
+  import Tiles from "./lib/components/Tiles.svelte";
   import FloatingPart from "./lib/components/FloatingPart.svelte";
   import HomeSimple from "./lib/components/HomeSimple.svelte";
   import SleepMenu from "./lib/components/SleepMenu.svelte";
@@ -259,7 +260,7 @@
         break;
       case "lyrics":
         fullscreenPlayerOpen = false;
-        tabsStore.toggleLyricsMain();
+        look.toggle("lyrics");
         break;
       case "panel":
         look.toggleSide();
@@ -568,10 +569,10 @@
   <AlongBar />
 
   <div class="spox-shell {look.playerOverPage ? "under-player" : ""} flex min-h-0 flex-1 overflow-hidden px-2 pb-2">
+    {#if appState.playerPosition === START}<div class="me-2 flex shrink-0">{@render playerBar()}</div>{/if}
     {#if look.sidebar === START}{@render sidebar()}{/if}
-    <Dock side={START} />
-
-    <main class="spox-stack flex min-w-0 flex-1 flex-col overflow-hidden">
+    <Tiles>
+      {#snippet page()}
       <section
         data-part="page"
         class="spox-page flex min-h-0 flex-1 flex-col overflow-clip rounded-2xl bg-card px-7 py-6"
@@ -647,12 +648,10 @@
           {/key}
         {/if}
       </section>
-
-      <Dock side="bottom" />
-    </main>
-
-    <Dock side={END} />
+      {/snippet}
+    </Tiles>
     {#if look.sidebar === END}{@render sidebar()}{/if}
+    {#if appState.playerPosition === END}<div class="ms-2 flex shrink-0">{@render playerBar()}</div>{/if}
   </div>
 
   {#if appState.playerPosition === "bottom"}
@@ -757,7 +756,8 @@
 {/snippet}
 
 {#snippet playerBar()}
-  <PlayerBar
+  {@const Player = look.playerAtSide ? PlayerColumn : PlayerBar}
+  <Player
     bind:menu={playerMenu}
     bind:seeking={isSeeking}
     onFullscreen={() => (fullscreenPlayerOpen = true)}

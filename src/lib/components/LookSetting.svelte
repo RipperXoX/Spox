@@ -64,7 +64,7 @@
   title={t("Parçaları kendin yerleştir")}
   hint={t("Kenar çubuğunu, oynatıcıyı, sırayı ve arkadaşları tutup istediğin yere bırak.")}
 >
-  <button type="button" onclick={() => (look.arranging = true)} class={PRIMARY}>{t("Düzenle")}</button>
+  <button type="button" onclick={() => look.startArranging()} class={PRIMARY}>{t("Düzenle")}</button>
 </SettingRow>
 
 <SettingRow title={t("Hazır düzenler")} hint={t("Biriyle başla, sonra istediğin parçasını değiştir.")}>
@@ -99,12 +99,20 @@
   />
   {@render places("sidebar")}
 </SettingRow>
-<SettingRow title={PART_NAMES.player}>
+<SettingRow
+  title={PART_NAMES.player}
+  hint={t("Solda ya da sağda dikey bir cam adaya dönüşür ve şarkı ilerledikçe su gibi dolar.")}
+>
   {@render places("player")}
   {#snippet more()}
-    <div class="mt-3"><ViewChoice kind="player" wide /></div>
+    {#if look.hasViews("player")}<div class="mt-3"><ViewChoice kind="player" wide /></div>{/if}
   {/snippet}
 </SettingRow>
+{#if look.playerAtSide}
+  <SettingRow title={t("Su sallansın")} hint={t("Oynatıcıyı ya da pencereyi taşıyınca su çalkalanır, sonra durulur.")}>
+    <Toggle checked={look.waterSways} label={t("Su sallansın")} onToggle={() => look.setWaterSways(!look.waterSways)} />
+  </SettingRow>
+{/if}
 <SettingRow title={PART_NAMES.side} hint={t("Kendi yeri olmayan parçalar burada sekmelerle açılır.")}>
   {@render places("side")}
 </SettingRow>

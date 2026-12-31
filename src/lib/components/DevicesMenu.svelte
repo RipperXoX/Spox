@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import Icon from "./Icon.svelte";
 
@@ -13,9 +14,7 @@
   onclick={onClose}
 >
   <div
-    class="spox-pop-enter fixed end-4 {appState.playerPosition === 'bottom'
-      ? 'bottom-22'
-      : 'top-28'} w-64 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+    class="spox-pop-enter fixed {look.playerMenuAt(appState.playerPosition === 'bottom' ? 'end-4 bottom-22' : 'end-4 top-28')} w-64 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
     role="menu"
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}

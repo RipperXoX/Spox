@@ -1,6 +1,7 @@
 //! SQLite metadata cache, persistent app settings, and 250 MB bounded LRU album-art disk cache.
 
 pub mod history;
+pub mod last_song;
 pub mod recap;
 pub mod scrobbles;
 pub mod snapshots;
@@ -68,6 +69,8 @@ pub struct CacheStats {
 pub struct CacheStore {
     conn: Mutex<Connection>,
     listening: Mutex<Option<history::Listening>>,
+    /// Which song `keep_song` wrote last, and when.
+    song_written: Mutex<(String, i64)>,
     db_path: PathBuf,
     covers_dir: PathBuf,
     clear_epoch: AtomicU64,
@@ -166,6 +169,7 @@ impl CacheStore {
         Ok(Self {
             conn: Mutex::new(conn),
             listening: Mutex::new(None),
+            song_written: Mutex::default(),
             db_path,
             covers_dir,
             clear_epoch: AtomicU64::new(1),

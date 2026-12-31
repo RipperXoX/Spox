@@ -3,6 +3,7 @@
   import { portal } from "../portal";
   import { look, PART_NAMES, PLACE_NAMES, PLACES_OF, type PanelId } from "../stores/look.svelte";
   import Icon from "./Icon.svelte";
+  import Toggle from "./Toggle.svelte";
   import ViewChoice from "./ViewChoice.svelte";
 
   /** How a part looks and where it stands, asked at the part itself. */
@@ -47,6 +48,12 @@
         <div class="mb-2 text-[12px] font-semibold">{t("Görünüm")}</div>
         <div class="mb-3.5"><ViewChoice kind={part} /></div>
       {/if}
+      {#if part === "player" && look.playerAtSide}
+        <div class="mb-3.5 flex items-center justify-between gap-3">
+          <span class="text-[12px] font-semibold">{t("Su sallansın")}</span>
+          <Toggle checked={look.waterSways} label={t("Su sallansın")} onToggle={() => look.setWaterSways(!look.waterSways)} />
+        </div>
+      {/if}
       <div class="mb-2 text-[12px] font-semibold">{t("Yeri")}</div>
       <div class="flex flex-wrap gap-1.5">
         {#each PLACES_OF[part] as place (place)}
@@ -70,7 +77,7 @@
         type="button"
         onclick={() => {
           at = null;
-          look.arranging = true;
+          look.startArranging();
         }}
         class="mt-3 w-full rounded-lg py-1.5 text-[12px] font-medium text-mid transition-colors hover:bg-white/[0.06] hover:text-ink"
       >

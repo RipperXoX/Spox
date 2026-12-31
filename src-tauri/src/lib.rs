@@ -238,6 +238,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                )
+            {
+                commands::window::fit_ui_zoom(window.app_handle());
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
                 // The compatible player went with the page.
                 let state = window.app_handle().state::<AppState>();
@@ -414,6 +422,7 @@ pub fn run() {
             commands::discover::search_profiles,
             commands::playlists::set_playlist_collaborative,
             commands::playlists::move_playlist_tracks,
+            commands::listening::get_last_song,
             commands::listening::get_notifications,
             commands::window::get_diagnostic_logs,
             commands::window::clear_diagnostic_logs,

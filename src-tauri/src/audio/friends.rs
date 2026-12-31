@@ -6,6 +6,7 @@ use super::{
     resolve_tracks_batch,
 };
 use super::ask::access_token;
+use super::links::playlist_address;
 use crate::spotify::{FriendActivityItem, TrackItem};
 use futures_util::future::join_all;
 use librespot_core::{Session, SpotifyUri};
@@ -57,7 +58,7 @@ fn parse_feed(root: &Value) -> Vec<Listening> {
             Some(Listening {
                 username: text(person, "uri")?.strip_prefix("spotify:user:")?.to_string(),
                 song: text(activity, "entityUri")?,
-                context: text(activity, "contextUri"),
+                context: text(activity, "contextUri").map(|uri| playlist_address(&uri)),
                 is_playing: activity.get("isPlaying").and_then(Value::as_bool).unwrap_or(false),
                 timestamp_ms: text(activity, "timestamp")
                     .and_then(|time| chrono::DateTime::parse_from_rfc3339(&time).ok())
@@ -259,7 +260,7 @@ mod tests {
         let feed = parse_feed(&json!({ "entities": [
             { "userEntity": { "uri": "spotify:user:a", "activity": {
                 "entityUri": "spotify:track:1", "isPlaying": true,
-                "timestamp": "2026-12-26T02:00:00.500Z", "contextUri": "spotify:playlist:p"
+                "timestamp": "2026-12-26T02:00:00.500Z", "contextUri": "spotify:user:a:playlist:p"
             } } },
             { "followEntity": { "uri": "spotify:user:b", "activity": { "entityUri": "spotify:track:2" } } },
             { "followEntity": { "uri": "spotify:user:c" } },

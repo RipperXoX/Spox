@@ -161,6 +161,24 @@ html:is(:lang(ar), :lang(hi), :lang(bn)) :is(.truncate, .leading-tight, .leading
   padding-bottom: var(--page-y, 0px);
 }
 
+/* Above another part the page is cut in the middle of something. It fades out there, or it would look
+   as if the part lay on top of it. */
+.ends-early .spox-page-scroll {
+  -webkit-mask-image: linear-gradient(to top, transparent, black 44px);
+  mask-image: linear-gradient(to top, transparent, black 44px);
+}
+
+.spox-shell.under-player .ends-early .spox-page-scroll {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* A list in a panel goes on below its end. */
+.spox-fade-end {
+  -webkit-mask-image: linear-gradient(to top, transparent, black 32px);
+  mask-image: linear-gradient(to top, transparent, black 32px);
+}
+
 /* A short list inside a page that scrolls as a whole. */
 .spox-page .spox-page-scroll .spox-track-scroll {
   margin-bottom: 0;
@@ -214,6 +232,16 @@ html:is(:lang(ar), :lang(hi), :lang(bn)) :is(.truncate, .leading-tight, .leading
   inset: calc(-1 * var(--page-y, 0px)) calc(-1 * var(--page-x, 0px)) -72px;
   pointer-events: none;
   background: linear-gradient(180deg, rgba(var(--tint), 0.42), rgba(var(--tint), 0.2) 55%, rgba(var(--tint), 0));
+}
+
+/* Below a warning they start softly under it, and do not run over it. */
+.spox-page > .spox-view-enter:not(:first-child) :is(.spox-cover-wall, .spox-list-tint) {
+  top: -16px;
+}
+
+.spox-page > .spox-view-enter:not(:first-child) .spox-list-tint {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 40px);
+  mask-image: linear-gradient(to bottom, transparent, black 40px);
 }
 
 /* Behind the words that say that a song has no lyrics. */
@@ -797,6 +825,10 @@ html.light *::-webkit-scrollbar-thumb {
   transform-origin: right center;
 }
 
+.spox-big-lyric.is-centered {
+  transform-origin: center;
+}
+
 /* The lines of the home page. Each comes from afar, is sung, and goes. */
 .spox-home-lyric {
   position: absolute;
@@ -980,11 +1012,6 @@ html[data-surface="joined"] {
     border-radius: 0;
   }
 
-  .spox-stack {
-    gap: 1px;
-    margin-top: 0;
-  }
-
   .spox-gap {
     position: relative;
     z-index: 1;
@@ -1012,6 +1039,46 @@ html[data-surface="joined"] {
     width: auto;
     height: 1px;
   }
+}
+
+/* Between two parts that can be made wider: a small grip instead of a stripe along the whole gap.
+   The button holds the pointer while it is dragged, so it stays `:active` and keeps its cursor. */
+button.spox-gap {
+  position: relative;
+  z-index: 1;
+}
+
+button.spox-gap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: auto;
+  width: 4px;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition:
+    opacity 0.18s ease-out,
+    transform 0.18s ease-out,
+    background-color 0.18s ease-out;
+}
+
+button.spox-gap.is-flat::before {
+  width: 2.25rem;
+  height: 4px;
+  transform: scaleX(0.6);
+}
+
+button.spox-gap:is(:hover, :active, :focus-visible)::before {
+  opacity: 1;
+  transform: none;
+}
+
+button.spox-gap:active::before {
+  background: var(--spox-accent);
 }
 
 /* Rows of covers. */
@@ -1191,6 +1258,51 @@ html[data-head="slim"] {
   }
 }
 
+/* Scrolled down, the songs get the room, whichever top was chosen: one line with the buttons. */
+.spox-head,
+.spox-head-cover {
+  transition: 0.2s ease-out;
+  transition-property: width, height, margin, gap;
+}
+
+html .spox-head.small {
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 0.875rem;
+  margin-bottom: 0.75rem;
+  text-align: start;
+
+  .spox-head-cover {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .spox-head-text {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.875rem;
+    width: auto;
+  }
+
+  .spox-head-text > :not(h1, :last-child) {
+    display: none;
+  }
+
+  .spox-head-text h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+  }
+
+  .spox-head-text > :last-child {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    margin-top: 0;
+  }
+}
+
 /* The position of the song as a line on the edge of the slim bar. */
 input[type="range"].spox-slider.spox-edge-line {
   height: 3px;
@@ -1314,6 +1426,9 @@ html.spox-moving {
   }
   [data-part="info"] {
     view-transition-name: part-info;
+  }
+  [data-part="lyrics"] {
+    view-transition-name: part-lyrics;
   }
 }
 

@@ -10,6 +10,8 @@ import {
   getDownloadsState,
   getLikedTrackIds,
   getLikedTracks,
+  getLastSong,
+  type LastSong,
   getLocalEngineStatus,
   getPlaybackState,
   getPlaylistTracks,
@@ -103,14 +105,8 @@ export interface RecentTrackEntry {
   playedAt: number;
 }
 
-interface SavedLastPlayback {
-  track: TrackItem;
-  contextUri: string | null;
-  progressMs: number;
-  savedAt: number;
-}
-
 const RECENT_TRACKS_KEY = "spox:recent-tracks:v1";
+const GOES_ON_WITHIN_MS = 10 * 60_000;
 const LAST_PLAYBACK_KEY = "spox:last-playback:v1";
 const CACHED_USER_KEY = "spox:cached-user:v1";
 const CACHED_PLAYLISTS_KEY = "spox:cached-playlists:v1";
@@ -640,7 +636,7 @@ class SpotifyStore {
     const now = Date.now();
     if (!force && now - this.lastSavedPlaybackAt < 3000) return;
     this.lastSavedPlaybackAt = now;
-    const payload: SavedLastPlayback = {
+    const payload: LastSong = {
       track,
       contextUri: this.lastContextUri,
       progressMs: Math.max(0, Math.round(progressMs)),
@@ -673,9 +669,24 @@ class SpotifyStore {
     saveJson(RECENT_TRACKS_KEY, []);
   }
 
+  /// From the tray Spox plays on without this page, so Rust may know a later song.
+  /// Returns whether it was still playing a short while ago, so that a restart or an update does
+  /// not end the music. After a night it would only startle.
+  private async catchUpLastPlayback(): Promise<boolean> {
+    const later = await getLastSong().catch(() => null);
+    const saved = loadJson<LastSong | null>(LAST_PLAYBACK_KEY, null);
+    const goesOn = Boolean(later?.playing) && Date.now() - (later?.savedAt ?? 0) < GOES_ON_WITHIN_MS;
+    if (!later || later.savedAt <= (saved?.savedAt ?? 0)) return goesOn && saved?.track.uri === later?.track.uri;
+    // Rust does not know the list of songs that were sent to it one by one.
+    const contextUri = saved?.track?.uri === later.track.uri ? saved.contextUri : (later.contextUri ?? saved?.contextUri);
+    saveJson(LAST_PLAYBACK_KEY, { ...later, contextUri: contextUri ?? null });
+    rememberEpisode(later.track.uri, later.progressMs, later.track.durationMs);
+    return goesOn;
+  }
+
   private restoreLastPlaybackIfEmpty() {
     if (this.playback?.track) return;
-    const saved = loadJson<SavedLastPlayback | null>(LAST_PLAYBACK_KEY, null);
+    const saved = loadJson<LastSong | null>(LAST_PLAYBACK_KEY, null);
     if (!saved?.track) return;
     this.lastContextUri = saved.contextUri ?? null;
     this.restoredFromDisk = true;
@@ -727,6 +738,9 @@ class SpotifyStore {
       if (payload.eventType === "connection_changed" && payload.status.connection === "not_premium") {
         if (!this.isMiniWindow) void this.leaveWithoutPremium();
         return;
+      }
+      if (payload.eventType === "connection_changed" && payload.status.connection === "connected" && !this.isMiniWindow) {
+        this.retryFailedLists();
       }
 
       // Starting another engine is left to the main window.
@@ -968,6 +982,7 @@ class SpotifyStore {
         if (this.playlists.length === 0) {
           this.playlists = loadJson<PlaylistSummary[]>(CACHED_PLAYLISTS_KEY, []);
         }
+        const goesOn = await this.catchUpLastPlayback();
         this.restoreLastPlaybackIfEmpty();
         void downloadsStore.refreshDownloadedIds();
 
@@ -986,6 +1001,8 @@ class SpotifyStore {
             this.localEngine.volumePercent = savedVol;
           }
           await this.loadAuthenticatedData(false);
+          // Unless something else plays by now, here or on another device.
+          if (goesOn && epoch === this.sessionEpoch && this.restoredFromDisk && !this.guest) void this.playExplicit();
         }
       }
     } catch (err) {
@@ -1573,6 +1590,12 @@ class SpotifyStore {
     }
   }
 
+  /// Spotify gives the key for a song each time it plays, so without internet not even a download
+  /// can start.
+  private get hasNoInternet(): boolean {
+    return !navigator.onLine || this.localEngine?.connection === "waiting_network";
+  }
+
   /// `songs` is the order on screen when it is not the one of the list on Spotify. The player then
   /// gets these songs instead of the list.
   async playTrack(track: TrackItem, contextUri?: string, positionMs = 0, songs?: TrackItem[]) {
@@ -1597,8 +1620,10 @@ class SpotifyStore {
     const player = isRemoteDevice ? null : this.officialPlayer;
     // Instant 0ms optimistic UI update for the bottom player bar & progress track.
     this.seekGuardUntil = performance.now() + 1200;
+    // It counts as playing once the engine says so.
+    const waits = !isRemoteDevice && this.hasNoInternet;
     this.playback = {
-      isPlaying: true,
+      isPlaying: !waits,
       progressMs: positionMs,
       device: isRemoteDevice && activeDev
         ? activeDev
@@ -1611,6 +1636,12 @@ class SpotifyStore {
           },
       track,
     };
+    if (waits && player) {
+      this.parkSong(positionMs);
+      this.showToast(t("Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister."));
+      return;
+    }
+    if (waits) this.showToast(t("İnternet yok. Şarkı, bağlantı gelince başlayacak."));
     try {
       if (isRemoteDevice && activeDev?.id) {
         await playOnDevice({
@@ -1631,6 +1662,8 @@ class SpotifyStore {
           deviceId: devId,
           ...what,
           positionMs,
+          // Only tried with Soloist so far.
+          songsFrom: list && player === soloistEngine ? contextUri : undefined,
         });
         if (player === soloistEngine) void this.checkSoloistPlays();
         this.queueVersion += 1;
@@ -1749,6 +1782,7 @@ class SpotifyStore {
         this.queueVersion += 1;
         return;
       }
+      if (this.hasNoInternet) this.showToast(t("İnternet yok. Şarkı, bağlantı gelince başlayacak."));
       await playSpotify({ contextUri, shuffle: shuffled });
       await this.refreshPlayback();
       this.queueVersion += 1;
@@ -1788,6 +1822,11 @@ class SpotifyStore {
   }
 
   private async resumeHere() {
+    // An engine that is still connected may have the rest of the song already.
+    if (this.playback && this.hasNoInternet && this.localEngine?.connection !== "connected") {
+      this.playback = { ...this.playback, isPlaying: false };
+      this.showToast(t("İnternet yok. Şarkı, bağlantı gelince başlayacak."));
+    }
     const pb = this.playback;
     this.playRequestedAt = performance.now();
     await playSpotify({

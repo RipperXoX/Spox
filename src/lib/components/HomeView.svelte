@@ -30,6 +30,7 @@
   import { downloadsStore } from "../stores/downloads.svelte";
   import { mostPlayed } from "../mostPlayed";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { look } from "../stores/look.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
   import BlendCard from "./BlendCard.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
@@ -206,9 +207,9 @@
 
 <div class="spox-page-scroll no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
   <!-- Header -->
-  <div class="mt-2 mb-8 flex flex-wrap items-end justify-between gap-3">
+  <div class="{look.pageIsLow ? 'mb-4' : 'mt-2 mb-8'} flex flex-wrap items-end justify-between gap-3">
     <div>
-      <h1 class="text-3xl font-extrabold tracking-tight text-ink">
+      <h1 class="{look.pageIsLow ? 'text-2xl' : 'text-3xl'} font-extrabold tracking-tight text-ink">
         {covers ? t("Sana Özel") : t("Merhaba, {0}", spotifyStore.user?.displayName ?? "Spox")}
       </h1>
       {#if covers}
@@ -279,7 +280,7 @@
         </button>
         <button
           type="button"
-          onclick={() => tabsStore.toggleLyricsMain()}
+          onclick={() => look.show("lyrics")}
           class="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.1] hover:text-white"
         >
           <Icon name="lyrics" size={13} />

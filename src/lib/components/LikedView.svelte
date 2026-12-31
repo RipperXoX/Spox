@@ -8,6 +8,8 @@
   import PlaylistBackdrop from "./PlaylistBackdrop.svelte";
   import TrackList from "./TrackList.svelte";
 
+  let scrolled = $state(false);
+
   const chosen = $derived(likedFilter.chosen);
   const tracks = $derived(likedFilter.songs(spotifyStore.likedTracks));
   const loading = $derived(spotifyStore.likedLoadingMore || !spotifyStore.likedLoaded);
@@ -34,11 +36,11 @@
   }
 </script>
 
-<div class="relative mb-5 flex min-h-24 shrink-0 items-end justify-between">
+<div class="relative flex shrink-0 items-end justify-between transition-[min-height,margin] duration-200 {scrolled ? 'mb-3 min-h-0' : 'mb-5 min-h-24'}">
   <PlaylistBackdrop tracks={spotifyStore.likedTracks} />
   <div class="relative">
     <h1 class="text-2xl font-bold tracking-tight text-ink">{t("Beğenilen Şarkılar")}</h1>
-    <p class="mt-0.5 text-xs text-muted">
+    <p class="mt-0.5 text-xs text-muted {scrolled ? 'hidden' : ''}">
       {#if chosen}
         {t("{0} parça", tracks.length)}{spotifyStore.likedHasMore && loading ? ` · ${t("Yükleniyor...")}` : ""}
       {:else}
@@ -84,6 +86,7 @@
 {#key chosen}
   <TrackList
     {tracks}
+    bind:scrolled
     contextUri={spotifyStore.likedUri}
     playAsShown={chosen !== null}
     showFilter={true}

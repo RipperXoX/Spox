@@ -218,17 +218,56 @@ pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
     state.cache.clear_responses().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn set_ui_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
-    let clamped = if scale.is_finite() {
-        scale.clamp(0.85, 1.45)
-    } else {
-        1.10
-    };
-    if let Some(win) = app.get_webview_window("main") {
-        win.set_zoom(clamped).map_err(|e| e.to_string())?;
+/// The size the user chose, whether it grows with the window, and what the page is shown with.
+struct UiZoom {
+    scale: f64,
+    grows: bool,
+    shown: f64,
+}
+
+static UI_ZOOM: std::sync::Mutex<UiZoom> =
+    std::sync::Mutex::new(UiZoom { scale: 1.10, grows: true, shown: 0.0 });
+
+/// A maximized window on a 1080p screen, which the page is drawn for.
+const USUAL_WINDOW: (f64, f64) = (1920.0, 1040.0);
+
+/// How much larger everything is in a window of this size. The narrower side counts, so that a
+/// screen that stands upright is not made larger. It goes in steps, because each one lays out the
+/// page again while the window is dragged larger.
+fn growth(width: f64, height: f64) -> f64 {
+    let room = (width / USUAL_WINDOW.0).min(height / USUAL_WINDOW.1);
+    (room.clamp(1.0, 2.0) * 20.0 + 1e-6).floor() / 20.0
+}
+
+/// Called when the window gets another size or goes to another screen.
+pub fn fit_ui_zoom(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    if win.is_minimized().unwrap_or(false) {
+        return;
     }
-    Ok(())
+    let (Ok(size), Ok(factor)) = (win.inner_size(), win.scale_factor()) else { return };
+    let size = size.to_logical::<f64>(factor);
+    let mut zoom = UI_ZOOM.lock().unwrap_or_else(|e| e.into_inner());
+    let wanted = zoom.scale * if zoom.grows { growth(size.width, size.height) } else { 1.0 };
+    if (wanted - zoom.shown).abs() < 0.001 {
+        return;
+    }
+    match win.set_zoom(wanted) {
+        Ok(()) => zoom.shown = wanted,
+        Err(e) => log::warn!("the page keeps its size: {e}"),
+    }
+}
+
+#[tauri::command]
+pub fn set_ui_zoom(app: AppHandle, scale: f64, grows: bool) {
+    {
+        let mut zoom = UI_ZOOM.lock().unwrap_or_else(|e| e.into_inner());
+        zoom.scale = if scale.is_finite() { scale.clamp(0.85, 1.45) } else { 1.10 };
+        zoom.grows = grows;
+        // A new page starts without any.
+        zoom.shown = 0.0;
+    }
+    fit_ui_zoom(&app);
 }
 
 #[tauri::command]
@@ -270,4 +309,21 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
 #[tauri::command]
 pub fn set_web_sdk_state(app: AppHandle, state: State<'_, AppState>, loaded: bool, playing: bool) {
     state.system.set_web_sdk_state(&app, loaded, playing);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::growth;
+
+    #[test]
+    fn only_a_window_larger_than_1080p_makes_everything_larger() {
+        assert_eq!(growth(1180.0, 760.0), 1.0);
+        assert_eq!(growth(1920.0, 1040.0), 1.0);
+        assert_eq!(growth(2560.0, 1392.0), 1.3);
+        assert_eq!(growth(3840.0, 2112.0), 2.0);
+        assert_eq!(growth(7680.0, 4272.0), 2.0);
+        // Upright, or very wide and low.
+        assert_eq!(growth(1440.0, 2512.0), 1.0);
+        assert_eq!(growth(3440.0, 1392.0), 1.3);
+    }
 }

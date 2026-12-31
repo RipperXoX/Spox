@@ -1,21 +1,24 @@
-## Spox v__VERSION__ — Düzeni Sana Ait
+## Spox v__VERSION__ — Birbirine Oturan Paneller
 
 ### Yenilikler
-- **Parçaları Taşı:** Çalma sırası, Arkadaşlar, Çalan Parça, kenar çubuğu, yan panel ve oynatıcı artık tutup taşınıyor. Sıra, Arkadaşlar ve Çalan Parça solda, sağda, altta ya da serbest bir pencerede durabilir. Ayarlar > Düzen > Düzenle.
-- **Her Parçaya Yeni Görünümler:** Sıra kapaklarla ya da zaman çizgisiyle, arkadaşlar satır ya da yüz olarak görünebilir. Kapak boyutu, şarkı satırları, liste başlıkları, köşeler, paneller ve hareketler de seçilir.
-- **Hazır Düzenler:** Beş hazır düzenden biriyle başlayıp istediğin parçasını değiştirebilirsin.
-- **Yeni Ana Sayfa:** Ana sayfa sadeleşti: çalan şarkının akan üç satır sözü, listelerin ve son çaldıkların. Mixler ve kapaklar artık Sana Özel sayfasında. Eskisini istersen Ayarlar > Düzen > Ana Sayfa > Kapaklarla dolu.
-- **Cam Ada:** Oynatıcı için camdan yeni bir görünüm. İçerik altından akar, kenarlarında ışık kırılır.
-- **Masaüstü ve Özel Temaları:** Masaüstü teması duvar kâğıdını buzlu cam gibi geçirir, Wallpaper Engine ile de çalışır (yalnızca Windows). Özel temada bir renk seçersin, Spox gerisini ona göre kurar.
-- **Karşılama ve Açılış:** İlk açılışta dilini, rengini, düzenini, hesabını ve ses motorunu adım adım seçersin. Her açılışta kısa bir animasyon oynar, Ayarlar > Düzen'den kapatılır.
-- **Gizli Oturum:** Açıkken Spox'ta çaldıkların arkadaşlarına ve Discord'a gösterilmez. Arkadaşlar'daki göz simgesinden ya da Ayarlar > Genel'den açılır, Spox kapanınca biter. Yalnızca Spox motoruyla çalışır.
-- **Arkadaşlar:** Kişinin kendi fotoğrafı öne çıktı, uzun şarkı adları iki satıra iniyor, Jam düğmesi başlığın yanında.
-- **Profil:** Takipçilerin artık profilinde görünüyor.
+- **Yan Yana Paneller:** Bir paneli başka birinin sağına, soluna, üstüne ya da altına bırak, oraya yerleşsin. Taşırken tam oturacağı yer gösterilir. Başka bir panelin ortasına bırakırsan yer değiştirirler, sayfanın ortasına bırakırsan serbest kalır. Bütün sınırlar çekilebilir.
+- **Panel Olarak Sözler:** Sözler artık her sayfanın yanında durabilir. Araçlarındaki tutamaktan sürükle ya da Ayarlar > Düzen > Düzenle'den aç.
+- **Daha Kolay Düzenleme:** Ayarlar > Düzen > Düzenle ekranında paneller tek dokunuşla açılıp kapanır, Vazgeç önceki düzenini geri getirir.
+- **Yan Panelden Sürükle:** Yan paneldeki bir parçayı adından tutup istediğin yere koyabilirsin.
+- **Yanda Oynatıcı:** Oynatıcı solda ya da sağda dikey bir cam ada olarak durabilir ve şarkı ilerledikçe suyla dolar. İstersen pencereyi taşırken su sallanır: oynatıcıdaki düzen düğmesini aç, "Su sallansın"ı seç.
+- **2K ve 4K'da Daha Büyük:** Büyük pencerede yazılar ve düğmeler de büyür. Ayarlar > Görünüm'deki "Büyük pencerede büyüt" ile kapatılır.
+- **Yalnızca Sözler:** Söz sayfasında artık sözlerden başka bir şey yok. Araçlar fare üzerindeyken görünür, çıkınca gider.
+- **Şarkılara Daha Çok Yer:** Liste, albüm ve Beğenilenler başlığı aşağı kaydırınca küçülür.
+- **Köşede Kapak:** "Yalnız kapak" görünümünde Çalan Parça bir köşeye, örneğin sıranın yanına oturan bir kare olur.
 
 ### Düzeltmeler
-- **Liste Yerine Albüm Adı:** Sıraladığın ya da süzdüğün bir listeyi çalarken arkadaşların listenin adı yerine albümü görüyordu. Spox motorunda düzeltildi.
-- **Çalmaya Devam:** En çok dinlediklerin, geçmiş, özet ve profildeki şarkılar artık birbiri ardına çalıyor.
-- **Adsız Listeler:** Yeni bir listenin adı bazen Spotify'a ulaşmıyordu. Spox artık bunu denetler ve gerekirse yeniden yazar.
+- **Müzik Kaldığı Yerden:** Spox yeniden açılınca ya da güncellenince aynı şarkıya, aynı yerden döner. 10 dakikadan kısa süre önce çalıyorduysa kendiliğinden başlar.
+- **Boş Sıra:** Açılıştan sonra çalma sırası sonraki şarkıya kadar boş kalabiliyordu. Artık kendiliğinden doluyor.
+- **Açılmayan Listeler:** Açılışta ya da bağlantı kopunca bir liste hata verebiliyordu. Spox artık bağlantıyı bekleyip yeniden deniyor.
+- **Herkese Açık ya da Gizli:** Listeyi kimin göreceği ayarı Spotify'a her zaman ulaşmıyordu. Spox artık bunu doğrudan kitaplığında ayarlıyor, olmazsa eski yolu deniyor.
+- **Arkadaşlarda Liste Adı:** Bazı listeler eski tür bir adresle gönderiliyordu, bu da adlarını arkadaşlardan gizleyebiliyordu. Artık bilinen adresle gidiyorlar.
+- **Çevrimdışı:** İnternet yokken şarkı çalıyor görünüyor ama ses gelmiyordu. Spox artık indirilenler dahil Spotify şarkılarının başlamak için internet istediğini söylüyor.
+- **Jam Menüsü:** Dar panelde artık kesilmiyor.
 
 ### Windows Kurulumu
 - **Önerilen:** `Spox___VERSION___x64-setup.exe` dosyasını indirip çalıştırın (yönetici izni gerektirmez).

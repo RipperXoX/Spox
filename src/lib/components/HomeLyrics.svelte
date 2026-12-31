@@ -14,7 +14,10 @@
   /** Three lines of the song that plays: the sung one, the one before and the one that comes from afar.
       Without lyrics that run along there is nothing here. */
 
-  const ROW_PX = 44;
+  /// Below this height of the page there is room for the sung line alone.
+  const ONE_LINE_BELOW = 215;
+  const rowPx = $derived(look.pageIsLow ? 34 : 44);
+  const alone = $derived(look.pageIsLow && look.pageHeight < ONE_LINE_BELOW);
 
   const playback = $derived(spotifyStore.playback);
   const track = $derived(playback?.track ?? null);
@@ -66,9 +69,9 @@
   <section transition:slide={{ duration: look.still ? 0 : 320 }}>
     <button
       type="button"
-      onclick={() => tabsStore.toggleLyricsMain()}
+      onclick={() => look.show("lyrics")}
       class="relative block w-full overflow-hidden rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      style="height: {ROW_PX * 3}px;"
+      style="height: {rowPx * (alone ? 1 : 3)}px;"
       title={t("Sözleri Aç")}
       aria-label={t("Sözleri Aç")}
     >
@@ -78,7 +81,8 @@
             dir="auto"
             aria-hidden={step !== 0}
             class="spox-home-lyric"
-            style:--row="{ROW_PX}px"
+            style:--row="{rowPx}px"
+            style:top={alone ? "0" : null}
             style:--step={step}
             data-step={step}
           >

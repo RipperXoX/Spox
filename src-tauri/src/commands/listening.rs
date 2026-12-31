@@ -2,10 +2,16 @@
 
 use super::{AppState, SESSION_WAIT};
 use crate::cache::history::{self, Play, PlayedBy};
+use crate::cache::last_song::LastSong;
 use crate::spotify::{
     ArtistSummary, FriendActivityItem, HistoryEntry, ListeningActivity, NotificationItem, TrackItem,
 };
 use tauri::State;
+
+#[tauri::command]
+pub fn get_last_song(state: State<'_, AppState>) -> Option<LastSong> {
+    state.cache.last_song()
+}
 
 #[tauri::command]
 pub async fn get_notifications(

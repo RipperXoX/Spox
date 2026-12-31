@@ -160,7 +160,7 @@ fn playlists_of(uris: &[String]) -> Vec<&String> {
 }
 
 impl LocalAudioEngine {
-    async fn library(&self) -> Result<Contents, String> {
+    pub(super) async fn library(&self) -> Result<Contents, String> {
         let user = self.open_session().await?.username();
         let query = "decorate=revision,attributes,length,owner,capabilities,status_code&";
         self.contents_of(format!("/playlist/v2/user/{user}/rootlist"), query).await

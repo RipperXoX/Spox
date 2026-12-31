@@ -65,6 +65,7 @@ pub(super) const PLAY_ON_NEW_DEVICE_RETRIES: u32 = 8;
 pub(super) const SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn play_on_device(
     state: State<'_, AppState>,
     device_id: String,
@@ -72,6 +73,7 @@ pub async fn play_on_device(
     uris: Option<Vec<String>>,
     offset_uri: Option<String>,
     position_ms: Option<u32>,
+    songs_from: Option<String>,
 ) -> Result<(), String> {
     let pick = state.audio.new_pick();
     // The command goes through the local session, which a reconnect takes away for a few seconds.
@@ -90,6 +92,7 @@ pub async fn play_on_device(
             uris.as_deref(),
             offset_uri.as_deref(),
             position_ms,
+            songs_from.as_deref(),
         )
     };
     let mut sent = send().await;
@@ -159,7 +162,7 @@ pub async fn transfer_playback(
             let uris = state.audio.followed_by_radio(vec![track_uri]).await;
             if state
                 .audio
-                .spclient_play_on_device(&device_id, None, Some(&uris), None, None)
+                .spclient_play_on_device(&device_id, None, Some(&uris), None, None, None)
                 .await
                 .is_ok()
             {

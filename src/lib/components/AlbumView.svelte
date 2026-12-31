@@ -99,6 +99,7 @@
   });
 
   let saved = $state(false);
+  let scrolled = $state(false);
   let saveBusy = $state(false);
 
   async function toggleSaveAlbum() {
@@ -135,7 +136,7 @@
   </div>
 {:else if album}
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="spox-head mb-5 flex shrink-0 flex-wrap items-end gap-5">
+    <div class="spox-head {scrolled ? 'small' : ''} mb-5 flex shrink-0 flex-wrap items-end gap-5">
       <div class="spox-head-cover h-28 w-28 shrink-0">
         <PlaylistCover
           imageUrl={album.imageUrl}
@@ -231,6 +232,6 @@
       </div>
     </div>
 
-    <TrackList tracks={album.tracks} contextUri={album.uri} showFilter={true} />
+    <TrackList tracks={album.tracks} contextUri={album.uri} showFilter={true} bind:scrolled />
   </div>
 {/if}

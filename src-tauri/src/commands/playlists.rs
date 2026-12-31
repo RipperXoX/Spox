@@ -1,7 +1,8 @@
 //! The playlists of the user and their songs.
 
-use super::AppState;
+use super::{AppState, SESSION_WAIT};
 use crate::audio::playlist_edit::SongAt;
+use crate::audio::reconnect::ConnectionPhase;
 use crate::spotify::{PagedTracks, PlaylistSummary};
 use tauri::State;
 
@@ -82,6 +83,21 @@ pub async fn create_playlist(
     new_playlist(&state, &name, description.as_deref().unwrap_or(""), is_public).await
 }
 
+async fn set_visibility(
+    state: &AppState,
+    playlist_id: &str,
+    name: &str,
+    desc: &str,
+    public: bool,
+) -> Result<(), String> {
+    let Err(first) = state.audio.show_on_profile(playlist_id, public).await else {
+        return Ok(());
+    };
+    log::info!("playlist visibility, first way: {first}");
+    let second = state.spotify.update_playlist_details(playlist_id, name, desc, Some(public)).await;
+    second.map_err(|e| e.to_string())
+}
+
 pub async fn new_playlist(
     state: &AppState,
     name: &str,
@@ -96,10 +112,7 @@ pub async fn new_playlist(
         Ok(pl) => {
             if let Some(pub_flag) = is_public {
                 // Best-effort visibility sync without blocking creation on Web API rate limits
-                let _ = state
-                    .spotify
-                    .update_playlist_details(&pl.id, trimmed, desc, Some(pub_flag))
-                    .await;
+                let _ = set_visibility(state, &pl.id, trimmed, desc, pub_flag).await;
             }
             pl
         }
@@ -140,12 +153,8 @@ pub async fn update_playlist_details(
         .await
         .is_ok()
     {
-        if is_public.is_some() {
-            let shared = state
-                .spotify
-                .update_playlist_details(&playlist_id, trimmed, desc, is_public)
-                .await;
-            if let Err(e) = shared {
+        if let Some(public) = is_public {
+            if let Err(e) = set_visibility(&state, &playlist_id, trimmed, desc, public).await {
                 log::warn!("playlist visibility: {e}");
                 let _ = state.cache.delete_by_prefix("playlists_v2:");
                 return Err("Ad ve açıklama kaydedildi, ama Spotify gizlilik ayarını değiştirmedi. Biraz sonra yeniden dene.".to_string());
@@ -348,6 +357,24 @@ pub async fn remove_folder_from_spotify(state: State<'_, AppState>, id: String) 
     state.audio.remove_folder(&id).await
 }
 
+/// Right after the start the engine still connects, and the other way refuses most lists. Without
+/// the internet there is nothing to wait for, and the page shows what is downloaded.
+async fn connected_soon(state: &AppState) -> bool {
+    let until = tokio::time::Instant::now() + SESSION_WAIT;
+    while !state.audio.is_running().await {
+        let phase = state.audio.status().await.connection;
+        let hopeless = matches!(
+            phase,
+            ConnectionPhase::WaitingNetwork | ConnectionPhase::NotPremium | ConnectionPhase::Failed
+        );
+        if hopeless || tokio::time::Instant::now() >= until {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    true
+}
+
 #[tauri::command]
 pub async fn get_playlist_tracks(
     state: State<'_, AppState>,
@@ -368,26 +395,42 @@ pub async fn get_playlist_tracks(
     }
 
     // Prefer internal SpClient playlist + batched extended-metadata (zero Web API 429!).
-    if state.audio.is_running().await {
-        if let Ok(page) = state
-            .audio
-            .fetch_spclient_playlist_tracks(&playlist_id, lim, off)
-            .await
-        {
-            let expected = page.total.saturating_sub(off).min(lim);
-            if expected == 0 || page.items.len() * 2 >= expected {
-                let ttl = if page.items.is_empty() { 60 } else { 300 };
-                let _ = state.cache.set_cached_json(&cache_key, &page, ttl);
+    let mut dropped = false;
+    for again in [false, true] {
+        if again {
+            // The connection may just have dropped. A new one is there within a few seconds.
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        }
+        if !connected_soon(&state).await {
+            dropped = true;
+            break;
+        }
+        match state.audio.fetch_spclient_playlist_tracks(&playlist_id, lim, off).await {
+            Ok(page) => {
+                let expected = page.total.saturating_sub(off).min(lim);
+                if expected == 0 || page.items.len() * 2 >= expected {
+                    let ttl = if page.items.is_empty() { 60 } else { 300 };
+                    let _ = state.cache.set_cached_json(&cache_key, &page, ttl);
+                }
+                return Ok(page);
             }
-            return Ok(page);
+            Err(e) => {
+                log::warn!("songs of playlist {playlist_id}: {e}");
+                dropped = true;
+            }
         }
     }
 
-    state
-        .spotify
-        .get_playlist_tracks(&playlist_id, lim as u32, off as u32, force)
-        .await
-        .map_err(|e| e.to_string())
+    let songs = state.spotify.get_playlist_tracks(&playlist_id, lim as u32, off as u32, force).await;
+    songs.map_err(|e| {
+        log::warn!("songs of playlist {playlist_id}, second way: {e}");
+        // This way knows few lists of other people, so its answer says nothing about the list.
+        if dropped {
+            "Spotify bağlantısı henüz hazır değil. Birazdan yeniden dene.".to_string()
+        } else {
+            e.to_string()
+        }
+    })
 }
 
 #[tauri::command]

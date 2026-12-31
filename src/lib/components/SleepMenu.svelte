@@ -2,6 +2,7 @@
   import { locale, t } from "../i18n";
   import { alarmStore } from "../stores/alarm.svelte";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { sleepTimer } from "../stores/sleepTimer.svelte";
 
   let { onClose }: { onClose: () => void } = $props();
@@ -13,9 +14,7 @@
   onclick={onClose}
 >
   <div
-    class="spox-pop-enter fixed end-24 {appState.playerPosition === 'bottom'
-      ? 'bottom-22'
-      : 'top-28'} w-52 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
+    class="spox-pop-enter fixed {look.playerMenuAt(appState.playerPosition === 'bottom' ? 'end-24 bottom-22' : 'end-24 top-28')} w-52 rounded-2xl bg-raised p-2 shadow-[0_16px_44px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.08]"
     role="menu"
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}

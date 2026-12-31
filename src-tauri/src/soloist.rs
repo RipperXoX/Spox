@@ -366,18 +366,27 @@ impl Soloist {
         let Ok(message) = serde_json::from_str::<Value>(text) else {
             return;
         };
-        let (active, playing) = {
+        let (was_active, active, playing) = {
             let mut session = self.session();
+            let was_active = session.active;
             session.apply(&message);
-            (session.active, session.playing)
+            (was_active, session.active, session.playing)
         };
         let history = &app.state::<AppState>().cache;
         match song_of(&message["item"]).filter(|_| active) {
             Some(song) => {
                 let position = message["position"]["position_ms"].as_u64().unwrap_or(u64::MAX);
                 history.song_seen(PlayedBy::Soloist, &song, playing, position);
+                if position != u64::MAX {
+                    history.keep_song(&song, None, position, playing);
+                }
             }
-            None => history.song_plays(PlayedBy::Soloist, active && playing),
+            None => {
+                history.song_plays(PlayedBy::Soloist, active && playing);
+                if !active && was_active {
+                    history.song_stopped();
+                }
+            }
         }
         let _ = app.emit(EVENT, message);
     }

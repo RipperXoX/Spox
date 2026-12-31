@@ -3,6 +3,7 @@
   import type { TrackItem } from "../ipc/commands";
   import { appState } from "../stores/app.svelte";
   import { downloadsStore } from "../stores/downloads.svelte";
+  import { look } from "../stores/look.svelte";
   import { playlistEdits } from "../stores/playlistEdits.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore } from "../stores/tabs.svelte";
@@ -33,9 +34,9 @@
   onclick={onClose}
 >
   <div
-    class="fixed start-4 z-50 w-60 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08] {appState.playerPosition === 'bottom'
-      ? 'bottom-[90px]'
-      : 'top-[126px]'}"
+    class="fixed z-50 w-60 rounded-2xl bg-raised p-1.5 text-[12.5px] shadow-[0_18px_48px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08] {look.playerMenuAt(
+      appState.playerPosition === 'bottom' ? 'start-4 bottom-[90px]' : 'start-4 top-[126px]'
+    )}"
     role="menu"
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}
@@ -176,7 +177,7 @@
       <button
         type="button"
         onclick={() => {
-          tabsStore.toggleLyricsMain();
+          look.toggle("lyrics");
           onClose();
         }}
         class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start text-dim transition-colors hover:bg-white/[0.07] hover:text-white"

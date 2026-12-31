@@ -258,7 +258,7 @@
     <div class="grid grid-cols-2 gap-2">
       <button
         type="button"
-        onclick={() => tabsStore.openTab({ id: "lyrics", title: t("Şarkı Sözleri"), kind: "lyrics" })}
+        onclick={() => look.show("lyrics")}
         class="flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-white/[0.11]"
       >
         <Icon name="lyrics" size={14} />

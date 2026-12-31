@@ -114,16 +114,21 @@
 
   // Set heights, so the place under the pointer is known while the rows still move.
   const songHeight = $derived(look.views.queue === "times" ? 36 : 44);
+  let listHeight = $state(0);
+  /// Not even a small cover with its name below it fits, so the name goes next to it.
+  const beside = $derived(strip && listHeight > 0 && listHeight < 88);
+  const BESIDE_WIDTH = 176;
   /// Covers side by side, in one line or in several. Without covers there is only the list.
   const tiled = $derived(!ecoHideCovers && (strip || look.views.queue === "covers"));
+  /// The covers stand in one line that goes on to the side.
+  const inLine = $derived(strip && tiled);
   const times = $derived(!tiled && look.views.queue === "times");
   const TILE_GAP = 12;
   const TILE_TEXT = 38;
   let listWidth = $state(0);
-  let listHeight = $state(0);
   const columns = $derived(Math.max(2, Math.floor((listWidth + TILE_GAP) / (92 + TILE_GAP))));
   const tileWidth = $derived(
-    strip ? Math.max(64, listHeight - TILE_TEXT - 4) : (listWidth - (columns - 1) * TILE_GAP) / columns
+    beside ? Math.max(28, Math.min(44, listHeight - 1)) : strip ? Math.max(46, listHeight - TILE_TEXT - 4) : (listWidth - (columns - 1) * TILE_GAP) / columns
   );
   const LABEL_HEIGHT = 24;
   const ROW_GAP = 2;
@@ -171,9 +176,9 @@
   function tileAt(x: number, y: number): number {
     const box = listEl!.getBoundingClientRect();
     const across = onward === 1 ? x - box.left + listEl!.scrollLeft : box.right - x - listEl!.scrollLeft;
-    const column = Math.max(0, Math.floor(across / (tileWidth + TILE_GAP)));
-    const row = strip ? 0 : Math.floor((y - box.top + listEl!.scrollTop) / (tileWidth + TILE_TEXT + TILE_GAP));
-    const place = strip ? column : Math.max(0, row) * columns + Math.min(columns - 1, column);
+    const column = Math.max(0, Math.floor(across / ((beside ? BESIDE_WIDTH : tileWidth) + TILE_GAP)));
+    const row = inLine ? 0 : Math.floor((y - box.top + listEl!.scrollTop) / (tileWidth + TILE_TEXT + TILE_GAP));
+    const place = inLine ? column : Math.max(0, row) * columns + Math.min(columns - 1, column);
     return Math.min(shown.songs.length - 1, place);
   }
 
@@ -190,7 +195,7 @@
   });
 
   function onWheel(e: WheelEvent) {
-    if (!strip || !listEl || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (!inLine || !listEl || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
     listEl.scrollLeft += e.deltaY * onward;
   }
@@ -293,10 +298,15 @@
 
   // The playback is read every few seconds. Only another song may ask for the queue again.
   const playingUri = $derived(spotifyStore.playback?.track?.uri ?? null);
+  /// After a start the last song is on screen before the device plays it and knows what comes next.
+  const isPlaying = $derived(spotifyStore.playback?.isPlaying ?? false);
+  /// A device that has just started may need a moment, so an empty answer is asked for again.
+  const EMPTY_RETRIES_MS = [2_000, 6_000];
 
   $effect(() => {
     void spotifyStore.queueVersion;
     const uri = playingUri;
+    const retries = isPlaying ? EMPTY_RETRIES_MS : [];
     if (!spotifyStore.isAuthenticated) return;
     untrack(() => {
       // The first song of the queue has started, so it leaves the list at once.
@@ -305,8 +315,11 @@
         queued = Math.max(0, queued - 1);
       }
     });
-    const timer = setTimeout(() => void refresh(), SETTLE_MS);
-    return () => clearTimeout(timer);
+    const timers = [
+      setTimeout(() => void refresh(), SETTLE_MS),
+      ...retries.map((ms) => setTimeout(() => remoteQueue.length === 0 && !drag && void refresh(), ms)),
+    ];
+    return () => timers.forEach(clearTimeout);
   });
 </script>
 
@@ -422,11 +435,11 @@
       onclick={() => {
         if (!justDragged) void play(track, idx);
       }}
-      class="block w-full text-start {drag ? 'cursor-grabbing' : ''}"
+      class="w-full text-start {beside ? 'flex items-center gap-2.5' : 'block'} {drag ? 'cursor-grabbing' : ''}"
     >
       <span
-        class="relative flex items-center justify-center overflow-hidden rounded-xl bg-white/[0.05] text-faint"
-        style="height: {tileWidth}px;"
+        class="relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/[0.05] text-faint"
+        style="height: {tileWidth}px;{beside ? ` width: ${tileWidth}px;` : ''}"
       >
         {#if track.albumImageUrl}
           <img
@@ -451,8 +464,10 @@
           <span class="absolute start-1.5 bottom-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-black/40"></span>
         {/if}
       </span>
-      <span dir="auto" class="mt-1.5 block truncate text-xs text-ink">{track.name}</span>
-      <span dir="auto" class="block truncate text-[11px] text-muted">{track.artists.join(", ")}</span>
+      <span class={beside ? "min-w-0 flex-1" : "mt-1.5 block"}>
+        <span dir="auto" class="block truncate text-xs text-ink">{track.name}</span>
+        <span dir="auto" class="block truncate text-[11px] text-muted">{track.artists.join(", ")}</span>
+      </span>
     </button>
     {#if remoteQueue.length > 0 && !drag}
       <button
@@ -491,8 +506,8 @@
   {/if}
 
   <div class="mb-1.5 flex shrink-0 items-center justify-between">
-    <div class="flex items-center gap-1.5">
-      <span class="text-[11px] font-medium text-muted">
+    <div class="flex min-w-0 items-center gap-1.5">
+      <span class="truncate text-[11px] font-medium text-muted">
         {t("Sıradakiler ({0})", displayQueue.length)}
       </span>
       {#if ecoQueueLimited}
@@ -501,7 +516,7 @@
         </span>
       {/if}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex shrink-0 items-center gap-2">
       {#if queued > 0}
         <button
           type="button"
@@ -537,13 +552,13 @@
       role="list"
       ondragstart={(e) => e.preventDefault()}
       onwheel={onWheel}
-      style={strip && tiled
+      style={inLine
         ? `gap: ${TILE_GAP}px;`
         : tiled
           ? `gap: ${TILE_GAP}px; grid-template-columns: repeat(${columns}, minmax(0, 1fr));`
           : `gap: ${ROW_GAP}px;`}
-      class="no-scrollbar relative min-h-0 flex-1 {strip && tiled
-        ? 'flex overflow-x-auto overflow-y-hidden'
+      class="no-scrollbar relative min-h-0 flex-1 {inLine
+        ? 'spox-scroll-x-mask flex overflow-x-auto overflow-y-hidden pe-8'
         : tiled
           ? 'grid content-start overflow-x-hidden overflow-y-auto'
           : 'spox-page-scroll flex flex-col overflow-x-hidden overflow-y-auto'} {drag
@@ -555,7 +570,7 @@
           role="listitem"
           animate:flip={{ duration: dropped === row.key ? 0 : motionMs }}
           style={tiled
-            ? `height: ${tileWidth + TILE_TEXT}px;${strip ? ` width: ${tileWidth}px;` : ""}`
+            ? `height: ${beside ? tileWidth : tileWidth + TILE_TEXT}px;${inLine ? ` width: ${beside ? BESIDE_WIDTH : tileWidth}px;` : ""}`
             : `height: ${heightOf(row)}px;`}
           class="min-w-0 shrink-0"
         >

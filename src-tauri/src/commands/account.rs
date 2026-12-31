@@ -115,6 +115,7 @@ pub async fn logout_spotify(app: AppHandle, state: State<'_, AppState>) -> Resul
     state.sleep_timer.stop();
     state.along.stop(&app);
     state.audio.shutdown().await;
+    state.cache.forget_song();
     crate::audio::jam::forget(&app);
     crate::audio::blocked::forget(&app);
     state.soloist.stop().await;

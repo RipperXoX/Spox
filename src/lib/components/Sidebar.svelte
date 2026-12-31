@@ -164,8 +164,8 @@
   <button
     type="button"
     onmousedown={startResize}
-    class="spox-gap w-2 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-white/[0.06]"
-    title={t("Kenar çubuğunu boyutlandır")}
+    onpointerdown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+    class="spox-gap w-2 shrink-0 cursor-col-resize"
     aria-label={t("Kenar çubuğunu boyutlandır")}
   ></button>
 {:else}

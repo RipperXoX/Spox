@@ -9,7 +9,8 @@
  "Ayarlar": "সেটিংস",
  "Klasik kenar çubuğuna genişlet": "ক্লাসিক সাইডবারে বড় করুন",
  "Kenar çubuğunu boyutlandır": "সাইডবারের প্রস্থ বদলান",
- "Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.": "অফলাইন মোড: আপনি ডাউনলোড করা প্লেলিস্ট ও গান দেখতে পারবেন।",
+ "Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister.": "আপনি অফলাইনে আছেন। ডাউনলোড করা গানসহ Spotify-এর সব গান চালাতে ইন্টারনেট লাগে।",
+ "İnternet yok. Şarkı, bağlantı gelince başlayacak.": "ইন্টারনেট নেই। সংযোগ ফিরলে গানটি শুরু হবে।",
  "İndirilenleri Aç": "ডাউনলোড খুলুন",
  "Yeni Spox sürümü hazır:": "Spox-এর নতুন সংস্করণ প্রস্তুত:",
  "İndiriliyor...": "ডাউনলোড হচ্ছে...",
@@ -1722,7 +1723,7 @@
  "Zaman çizgisi": "সময়রেখা",
  "{0} yeri": "জায়গা: {0}",
  "{0}: görünümü ve yeri": "{0}: চেহারা ও জায়গা",
- "Çerçeveli her parça taşınır. Açık olmayanları buradan tutup bırakabilirsin.": "ফ্রেম করা প্রতিটি অংশ সরানো যায়। যেগুলো খোলা নেই সেগুলো এখান থেকে টানুন।",
+ "Bir parçayı başka birinin kenarına bırak, yanına yerleşir. Ortasına bırakırsan yer değiştirirler. Aşağıdakilere dokununca açılıp kapanırlar.": "একটি অংশ অন্যটির কিনারায় ছাড়ুন, সেটি পাশে বসবে। মাঝখানে ছাড়লে দুটি জায়গা বদলাবে। নিচেরগুলো খুলতে বা বন্ধ করতে ট্যাপ করুন।",
  "Üstte": "উপরে",
  "İnce": "সরু",
  "İyi akşamlar": "শুভ সন্ধ্যা",
@@ -1756,6 +1757,12 @@
  "Başka dilde selam ver": "অন্য ভাষায় শুভেচ্ছা জানান",
  "Bir renk seç, bütün uygulama ona göre boyanır. Açık bir renk açık tema yapar.": "একটি রং বেছে নিন, পুরো অ্যাপ সেই অনুযায়ী রঙিন হবে। হালকা রং হালকা থিম তৈরি করে।",
  "Masaüstü": "ডেস্কটপ",
+ "Solda ya da sağda dikey bir cam adaya dönüşür ve şarkı ilerledikçe su gibi dolar.": "বাঁয়ে বা ডানে এটি খাড়া কাচের দ্বীপ হয়ে যায়, গান এগোলে জলের মতো ভরে ওঠে।",
+ "Su sallansın": "জল দুলুক",
+ "Oynatıcıyı ya da pencereyi taşıyınca su çalkalanır, sonra durulur.": "প্লেয়ার বা উইন্ডো সরালে জল দুলে ওঠে, তারপর শান্ত হয়।",
  "Cam ada": "কাচের দ্বীপ",
- "Adsız liste": "নামহীন প্লেলিস্ট"
+ "Adsız liste": "নামহীন প্লেলিস্ট",
+ "Büyük pencerede büyüt": "বড় উইন্ডোতে বড় করুন",
+ "2K ve 4K ekranlarda pencere büyüdükçe yazılar ve düğmeler de büyür.": "2K ও 4K স্ক্রিনে উইন্ডোর সঙ্গে লেখা ও বোতামও বড় হয়।",
+ "Sayfada": "পাতায়"
 }

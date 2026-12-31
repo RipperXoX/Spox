@@ -3,6 +3,7 @@
   import { itemMenu } from "../itemMenu.svelte";
   import { mostPlayed } from "../mostPlayed";
   import { appState } from "../stores/app.svelte";
+  import { look } from "../stores/look.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { tabsStore, type TabKind } from "../stores/tabs.svelte";
   import Greeting from "./Greeting.svelte";
@@ -52,7 +53,7 @@
 {/snippet}
 
 <div class="spox-page-scroll no-scrollbar @container min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-  <div class="mx-auto flex w-full max-w-[860px] flex-col gap-10 pt-6 pb-10">
+  <div class="mx-auto flex w-full max-w-[860px] flex-col pb-10 {look.pageIsLow ? 'gap-4' : 'gap-10 pt-6'}">
     <header class="flex flex-wrap items-center justify-between gap-4">
       <Greeting />
       {#if appState.layout === "zen"}

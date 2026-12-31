@@ -12,6 +12,15 @@ use librespot_metadata::{Metadata, Playlist as MetaPlaylist, Track as MetaTrack}
 use serde::Serialize;
 use std::time::Duration;
 
+/// Playlists of a library can come with their owner in the address, as Spotify wrote it long ago.
+/// Its friend activity passes that on, and nobody finds the name of the list with it.
+pub(super) fn playlist_address(uri: &str) -> String {
+    match uri.strip_prefix("spotify:user:").and_then(|rest| rest.split_once(":playlist:")) {
+        Some((_, id)) => format!("spotify:playlist:{id}"),
+        None => uri.to_string(),
+    }
+}
+
 const SHORT_LINK_HOSTS: [&str; 2] = ["spotify.link", "spotify.app.link"];
 const SHORT_LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -301,6 +310,14 @@ mod tests {
 
     fn link(kind: LinkKind, id: &str) -> Option<SpotifyLink> {
         Some(SpotifyLink { kind, id: id.to_string() })
+    }
+
+    #[test]
+    fn a_playlist_has_one_address() {
+        assert_eq!(playlist_address("spotify:user:me:playlist:x"), "spotify:playlist:x");
+        for uri in ["spotify:playlist:x", "spotify:user:me:collection", "spotify:album:x"] {
+            assert_eq!(playlist_address(uri), uri);
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
   import { language, locale, t } from "../i18n";
   import { HELLO, type Language } from "../i18n/languages";
   import { onMount } from "svelte";
+  import { look } from "../stores/look.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
 
   /** The hello of the home page. A click on it says hello in the next language. */
@@ -24,8 +25,8 @@
   const hello = $derived(turn < 0 ? words : HELLO[others[turn]]);
 </script>
 
-<div class="min-w-0">
-  <h1 dir="auto" class="text-[34px] leading-tight font-semibold tracking-[-0.03em] text-ink">
+<div class="min-w-0 {look.pageIsLow ? 'flex flex-wrap items-baseline gap-x-3' : ''}">
+  <h1 dir="auto" class="{look.pageIsLow ? 'text-[24px]' : 'text-[34px]'} leading-tight font-semibold tracking-[-0.03em] text-ink">
     <button
       type="button"
       onclick={() => (turn = turn + 1 === others.length ? -1 : turn + 1)}

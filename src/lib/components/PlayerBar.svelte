@@ -274,7 +274,7 @@
 
   <div class="relative flex min-w-0 items-center justify-end gap-1.5">
     {#if spotifyStore.isAuthenticated}
-      {@const lyricsOpen = tabsStore.activeTab?.kind === "lyrics"}
+      {@const lyricsOpen = look.isOpen("lyrics")}
       {@const displayedVolume = isDraggingVolume
         ? volumeDraft
         : spotifyStore.muted
@@ -300,7 +300,7 @@
 
       <button
         type="button"
-        onclick={() => tabsStore.toggleLyricsMain()}
+        onclick={() => look.toggle("lyrics")}
         class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors {lyricsOpen
           ? 'bg-white/[0.1] text-ink'
           : 'text-mid hover:bg-white/[0.05] hover:text-ink'}"

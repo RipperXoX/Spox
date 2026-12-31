@@ -9,7 +9,8 @@
  "Ayarlar": "Ajustes",
  "Klasik kenar çubuğuna genişlet": "Ampliar a la barra lateral clásica",
  "Kenar çubuğunu boyutlandır": "Cambiar el ancho de la barra lateral",
- "Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.": "Modo sin conexión: puedes ver tus playlists y canciones descargadas.",
+ "Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister.": "Estás sin conexión. Todas las canciones de Spotify, también las descargadas, necesitan internet para sonar.",
+ "İnternet yok. Şarkı, bağlantı gelince başlayacak.": "Sin internet. La canción empezará cuando vuelva la conexión.",
  "İndirilenleri Aç": "Abrir descargas",
  "Yeni Spox sürümü hazır:": "Nueva versión de Spox lista:",
  "İndiriliyor...": "Descargando...",
@@ -1722,7 +1723,7 @@
  "Zaman çizgisi": "Cronología",
  "{0} yeri": "Lugar: {0}",
  "{0}: görünümü ve yeri": "{0}: aspecto y lugar",
- "Çerçeveli her parça taşınır. Açık olmayanları buradan tutup bırakabilirsin.": "Cada parte enmarcada se puede mover. Las que no están abiertas, arrástralas desde aquí.",
+ "Bir parçayı başka birinin kenarına bırak, yanına yerleşir. Ortasına bırakırsan yer değiştirirler. Aşağıdakilere dokununca açılıp kapanırlar.": "Suelta una parte en el borde de otra y se coloca al lado. En el centro, intercambian su lugar. Toca las de abajo para abrirlas o cerrarlas.",
  "Üstte": "Arriba",
  "İnce": "Fino",
  "İyi akşamlar": "Buenas noches",
@@ -1756,6 +1757,12 @@
  "Başka dilde selam ver": "Saludar en otro idioma",
  "Bir renk seç, bütün uygulama ona göre boyanır. Açık bir renk açık tema yapar.": "Elige un color y toda la app se pinta a juego. Un color claro crea un tema claro.",
  "Masaüstü": "Escritorio",
+ "Solda ya da sağda dikey bir cam adaya dönüşür ve şarkı ilerledikçe su gibi dolar.": "A la izquierda o a la derecha se convierte en una isla de cristal vertical que se llena como de agua con la canción.",
+ "Su sallansın": "Que el agua se balancee",
+ "Oynatıcıyı ya da pencereyi taşıyınca su çalkalanır, sonra durulur.": "Al mover el reproductor o la ventana, el agua se agita y luego se calma.",
  "Cam ada": "Isla de cristal",
- "Adsız liste": "Playlist sin nombre"
+ "Adsız liste": "Playlist sin nombre",
+ "Büyük pencerede büyüt": "Ampliar en ventanas grandes",
+ "2K ve 4K ekranlarda pencere büyüdükçe yazılar ve düğmeler de büyür.": "En pantallas 2K y 4K, los textos y botones crecen con la ventana.",
+ "Sayfada": "En la página"
 }

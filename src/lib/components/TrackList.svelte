@@ -34,6 +34,8 @@
     onRetry?: () => void;
     /** Set when the page scrolls as a whole and the list does not on its own. */
     page?: HTMLElement | null;
+    /** Set while the songs are scrolled down, for a heading that makes room for them. */
+    scrolled?: boolean;
   }
 
   let {
@@ -50,6 +52,7 @@
     errorText = null,
     onRetry,
     page = null,
+    scrolled = $bindable(false),
   }: Props = $props();
 
   const OVERSCAN = 8;
@@ -234,6 +237,9 @@
     if (page) return;
     const el = e.currentTarget as HTMLDivElement;
     scrollTop = el.scrollTop;
+    // A list that would fit once the heading is small would jump back up and make it large again.
+    if (!scrolled) scrolled = scrollTop > 48 && el.scrollHeight - el.clientHeight > 320;
+    else if (scrollTop < 8) scrolled = false;
     loadAhead(el);
   }
 

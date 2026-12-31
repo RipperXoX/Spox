@@ -30,6 +30,14 @@
   /** In a low and wide place the friends stand in one line. */
   let { strip = false }: { strip?: boolean } = $props();
 
+  /// A line of friends has as much room as the panel is high: first the heading goes, then the
+  /// buttons move next to the song.
+  const CARD_PX = 134;
+  const HEADING_PX = 36;
+  let height = $state(0);
+  const noHeading = $derived(strip && height > 0 && height < CARD_PX + HEADING_PX);
+  const flatCards = $derived(strip && height > 0 && height < CARD_PX);
+
   let loading = $state(false);
   let items = $state<FriendActivityItem[]>(memFriends);
   let error = $state<string | null>(null);
@@ -264,10 +272,10 @@
   </button>
 {/snippet}
 
-{#snippet card(item: FriendActivityItem)}
+{#snippet card(item: FriendActivityItem, oneLine = false)}
   {@const color = item.isPlaying ? cardColor(item.trackImageUrl) : null}
-  <div class="rounded-2xl p-3 transition-colors duration-500 {color ? '' : 'bg-white/[0.05]'}" style:background-color={color}>
-    <div class="flex items-center gap-4">
+  <div class="rounded-2xl p-3 @max-[250px]/part:p-2.5 transition-colors duration-500 {color ? '' : 'bg-white/[0.05]'}" style:background-color={color}>
+    <div class="flex items-center gap-4 @max-[250px]/part:gap-3">
       {@render art(item, 54, 26)}
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
@@ -275,22 +283,51 @@
           {#if item.isPlaying}
             <span class="spox-live-bars" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
           {:else}
-            <span class="shrink-0 text-[11px] text-mid">{ago(item.timestampMs)}</span>
+            <span class="shrink-0 text-[11px] text-mid @max-[250px]/part:hidden">{ago(item.timestampMs)}</span>
           {/if}
         </div>
-        {@render songName(item, "mt-1 line-clamp-2 text-[13px] leading-snug text-ink")}
+        {@render songName(item, `mt-1 text-[13px] leading-snug text-ink ${oneLine ? "truncate" : "line-clamp-2"}`)}
         <div dir="auto" class="mt-0.5 truncate text-[11.5px] text-dim" title={item.artistName}>{item.artistName}</div>
       </div>
     </div>
     <div class="mt-3 flex h-7 items-center gap-1.5 text-[11.5px] text-dim">
       {#if item.contextName}
-        <Icon name="disc" size={13} class="shrink-0" />
-        {@render source(item)}
+        <span class="flex min-w-0 items-center gap-1.5 @max-[250px]/part:hidden">
+          <Icon name="disc" size={13} class="shrink-0" />
+          {@render source(item)}
+        </span>
       {/if}
       <span class="flex-1"></span>
       {#if item.isPlaying}{@render alongButton(item)}{/if}
       {@render queueButton(item, "-me-1")}
     </div>
+  </div>
+{/snippet}
+
+<!-- For a line that is too low for the card. -->
+{#snippet flatCard(item: FriendActivityItem)}
+  {@const color = item.isPlaying ? cardColor(item.trackImageUrl) : null}
+  {@const slim = height < 72}
+  <div
+    class="flex h-full max-h-20 items-center gap-3.5 rounded-2xl px-3 transition-colors duration-500 {color ? '' : 'bg-white/[0.05]'}"
+    style:background-color={color}
+  >
+    {@render art(item, slim ? 32 : 46, slim ? 16 : 22)}
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-2">
+        {@render friendName(item)}
+        {#if item.isPlaying}
+          <span class="spox-live-bars" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
+        {:else}
+          <span class="shrink-0 text-[11px] text-mid">{ago(item.timestampMs)}</span>
+        {/if}
+      </div>
+      {@render songName(item, "truncate text-[12.5px] text-soft")}
+      {#if !slim}
+        <div dir="auto" class="truncate text-[11.5px] text-dim" title={item.artistName}>{item.artistName}</div>
+      {/if}
+    </div>
+    {#if item.isPlaying}{@render alongButton(item)}{:else}{@render queueButton(item, "-me-1")}{/if}
   </div>
 {/snippet}
 
@@ -310,10 +347,10 @@
 {/snippet}
 
 {#snippet heading(text: string)}
-  <h3 class="text-[13px] font-semibold text-ink">{text}</h3>
+  <h3 class="min-w-0 truncate text-[13px] font-semibold text-ink">{text}</h3>
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col">
+<div bind:clientHeight={height} class="flex min-h-0 flex-1 flex-col">
   {#if items.length === 0}
     {#if loading}
       <div class="flex flex-1 items-center justify-center text-xs text-muted">
@@ -341,6 +378,7 @@
       </div>
     {/if}
   {:else}
+    {#if !noHeading}
     <div class="mb-2 flex h-7 shrink-0 items-center justify-between">
       {@render heading(live.length > 0 ? t("Şimdi dinliyor") : t("Son dinledikleri"))}
       <button
@@ -354,6 +392,7 @@
           <span class={loading ? "animate-spin" : ""}><Icon name="refresh" size={13} /></span>
         </button>
     </div>
+    {/if}
 
     {#if strip}
       <ul
@@ -362,14 +401,14 @@
           e.preventDefault();
           e.currentTarget.scrollLeft += e.deltaY * onward;
         }}
-        class="no-scrollbar flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden"
+        class="no-scrollbar spox-scroll-x-mask flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden pe-8"
       >
         {#each items as item (item.userUri)}
-          <li class="w-72 shrink-0">{@render card(item)}</li>
+          <li class="w-72 shrink-0">{#if flatCards}{@render flatCard(item)}{:else}{@render card(item, true)}{/if}</li>
         {/each}
       </ul>
     {:else if look.views.friends === "faces"}
-      <div class="no-scrollbar min-h-0 flex-1 overflow-y-auto pt-2">
+      <div class="no-scrollbar spox-fade-end min-h-0 flex-1 overflow-y-auto pt-2 pb-6">
         <ul class="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-x-2 gap-y-4">
           {#each items as item (item.userUri)}
             {@const on = item === chosen}
@@ -395,13 +434,13 @@
         {/key}
       {/if}
     {:else if look.views.friends === "rows"}
-      <ul class="no-scrollbar -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <ul class="no-scrollbar spox-fade-end -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-6">
         {#each items as item (item.userUri)}
           <li class="group relative flex h-12 items-center gap-3 rounded-xl px-2 text-[12px] transition-colors hover:bg-white/[0.05]">
             <button type="button" onclick={() => openFriend(item)} class="flex" title={t("{0} profilini aç", item.userName)} aria-label={t("{0} profilini aç", item.userName)}>
               {@render face(item, 26)}
             </button>
-            <span dir="auto" class="w-[34%] shrink-0 truncate text-[12.5px] {item.isPlaying ? 'font-semibold text-ink' : 'text-dim'}">{item.userName}</span>
+            <span dir="auto" class="w-[34%] shrink-0 truncate @max-[250px]/part:w-[42%] text-[12.5px] {item.isPlaying ? 'font-semibold text-ink' : 'text-dim'}">{item.userName}</span>
             <span class="min-w-0 flex-1">
               {@render songName(item, "truncate text-soft")}
               {#if item.contextName}
@@ -411,7 +450,7 @@
             {#if item.isPlaying}
               <span class="spox-live-bars shrink-0 group-focus-within:hidden group-hover:hidden" role="img" aria-label={t("Şu an dinliyor")}><i></i><i></i><i></i></span>
             {:else}
-              <span class="shrink-0 text-[11px] text-muted group-focus-within:hidden group-hover:hidden">{ago(item.timestampMs)}</span>
+              <span class="shrink-0 text-[11px] text-muted group-focus-within:hidden group-hover:hidden @max-[250px]/part:hidden">{ago(item.timestampMs)}</span>
             {/if}
             <span class="hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
               {#if item.isPlaying}{@render alongButton(item)}{/if}
@@ -421,7 +460,7 @@
         {/each}
       </ul>
     {:else}
-    <div class="no-scrollbar -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2">
+    <div class="no-scrollbar spox-fade-end -mx-2 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-6">
       {#if live.length > 0}
         <ul class="space-y-2">
           {#each live as item (item.userUri)}
@@ -436,23 +475,25 @@
       <ul class="-mx-2">
         {#each earlier as item (item.userUri)}
           <li
-            class="group relative flex items-center gap-4 rounded-xl px-2 py-2.5 transition-colors hover:bg-white/[0.05]"
+            class="group relative flex items-center gap-4 rounded-xl px-2 py-2.5 @max-[250px]/part:gap-3 transition-colors hover:bg-white/[0.05]"
           >
             {@render art(item, 42, 22)}
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline justify-between gap-2">
                 {@render friendName(item)}
-                <span class="shrink-0 text-[11px] text-mid">{ago(item.timestampMs)}</span>
+                <span class="shrink-0 text-[11px] text-mid @max-[250px]/part:hidden">{ago(item.timestampMs)}</span>
               </div>
               <div class="transition-[padding] duration-150 group-focus-within:pe-8 group-hover:pe-8">
                 {@render songName(item, "mt-0.5 truncate text-[12.5px] text-soft")}
                 <div class="flex gap-1 text-[11.5px] text-mid">
-                  <span dir="auto" class="shrink-0 truncate {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
+                  <span dir="auto" class="shrink-0 truncate @max-[250px]/part:max-w-full {item.contextName ? 'max-w-[60%]' : 'max-w-full'}" title={item.artistName}>
                     {item.artistName}
                   </span>
                   {#if item.contextName && item.contextName !== item.artistName}
-                    <span aria-hidden="true">·</span>
-                    {@render source(item)}
+                    <span class="flex min-w-0 gap-1 @max-[250px]/part:hidden">
+                      <span aria-hidden="true">·</span>
+                      {@render source(item)}
+                    </span>
                   {/if}
                 </div>
               </div>

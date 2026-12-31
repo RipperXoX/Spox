@@ -546,9 +546,12 @@ export async function playOnDevice(params: {
   uris?: string[];
   offsetUri?: string;
   positionMs?: number;
+  /** The list `uris` are from, when they play in the order the user sorted them. */
+  songsFrom?: string;
 }): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke("play_on_device", {
+    songsFrom: params.songsFrom ?? null,
     positionMs: params.positionMs ? Math.round(params.positionMs) : null,
     deviceId: params.deviceId,
     contextUri: params.contextUri ?? null,
@@ -1035,6 +1038,21 @@ const NO_SOLOIST: SoloistStatus = {
   error: null,
 };
 
+/** The song that played last, also when it played without the page. */
+export interface LastSong {
+  track: TrackItem;
+  contextUri: string | null;
+  progressMs: number;
+  savedAt: number;
+  /** Whether Spox was closed in the middle of it. Only Rust knows. */
+  playing?: boolean;
+}
+
+export async function getLastSong(): Promise<LastSong | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke("get_last_song");
+}
+
 export async function getSoloistStatus(): Promise<SoloistStatus> {
   if (!isTauriRuntime()) return NO_SOLOIST;
   return invoke("get_soloist_status");
@@ -1380,9 +1398,10 @@ export async function getAudioLevels(): Promise<AudioLevels> {
   }
 }
 
-export async function setUiZoom(scale: number): Promise<void> {
+/** `grows`: larger than that in a window larger than a 1080p screen. */
+export async function setUiZoom(scale: number, grows: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
-  await invoke("set_ui_zoom", { scale }).catch(() => {});
+  await invoke("set_ui_zoom", { scale, grows }).catch(() => {});
 }
 
 export interface HistoryEntry {

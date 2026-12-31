@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n";
   import { isOwnPlaylist } from "../playlistOwner";
+  import { carryPart } from "../partDrag.svelte";
   import { appState, type RightPaneMode } from "../stores/app.svelte";
   import { jamStore } from "../stores/jam.svelte";
   import { look, type PanelId } from "../stores/look.svelte";
@@ -49,44 +50,58 @@
   class="spox-page spox-panel-enter flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-panel p-5"
 >
   <div class="mb-3.5 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
-    {#if (split.kind === "now-playing" || split.kind === "lyrics") && mode === "info"}
-      <h2 dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
-    {:else if split.kind === "now-playing" || split.kind === "lyrics"}
-      <div class="flex min-w-0 items-center gap-4">
-        {#each tabs as tab (tab.id)}
-          {@const active =
-            mode === tab.id || (tab.id === "queue" && mode === "recent")}
-          <button
-            type="button"
-            onclick={() => (appState.rightPaneMode = tab.id as RightPaneMode)}
-            title={tab.title}
-            class="relative flex {tab.id === 'friends'
-              ? 'min-w-0'
-              : 'shrink-0'} pb-1 text-[13px] transition-colors {active
-              ? 'font-semibold text-ink'
-              : 'font-medium text-muted hover:text-dim'}"
-          >
-            <span dir="auto" class="truncate">{tab.label}</span>
-            {#if tab.id === "jam"}
-              <span class="ms-1.5 h-1.5 w-1.5 self-center rounded-full bg-accent"></span>
-            {/if}
-            {#if tab.id === "queue" && songRequestsStore.list.length > 0}
-              <span
-                class="ms-1 rounded-full bg-violet-500/25 px-1.5 text-[10px] leading-4 font-semibold text-violet-200"
-                title={t("Şarkı istekleri")}
-              >
-                {songRequestsStore.list.length}
-              </span>
-            {/if}
-            {#if active}
-              <span class="absolute end-0 -bottom-[9px] start-0 h-[2px] rounded-full bg-accent"></span>
-            {/if}
-          </button>
-        {/each}
-      </div>
-    {:else}
-      <h2 dir="auto" class="truncate text-[13px] font-medium text-ink">{split.title}</h2>
-    {/if}
+    <!-- Each part can be taken out of here by its name, the one on top also by the space next to it. -->
+    <div
+      role="presentation"
+      onpointerdown={(e) => part && carryPart(e, part)}
+      class="group flex min-w-0 flex-1 items-center gap-1 self-stretch {part ? '-ms-2 cursor-grab active:cursor-grabbing' : ''}"
+    >
+      {#if part}
+        <Icon name="grip" size={13} class="shrink-0 text-faint opacity-50 transition-opacity group-hover:opacity-100" />
+      {/if}
+      {#if (split.kind === "now-playing" || split.kind === "lyrics") && mode === "info"}
+        <h2 dir="auto" class="truncate text-[13px] font-semibold text-ink">{t("Çalan Parça")}</h2>
+      {:else if split.kind === "now-playing" || split.kind === "lyrics"}
+        <div class="flex min-w-0 items-center gap-4">
+          {#each tabs as tab (tab.id)}
+            {@const active =
+              mode === tab.id || (tab.id === "queue" && mode === "recent")}
+            <button
+              type="button"
+              onclick={() => (appState.rightPaneMode = tab.id as RightPaneMode)}
+              onpointerdown={(e) => {
+                e.stopPropagation();
+                if (tab.id !== "jam") carryPart(e, tab.id as PanelId);
+              }}
+              title={tab.title}
+              class="relative flex {tab.id === 'friends'
+                ? 'min-w-0'
+                : 'shrink-0'} pb-1 text-[13px] transition-colors {active
+                ? 'font-semibold text-ink'
+                : 'font-medium text-muted hover:text-dim'}"
+            >
+              <span dir="auto" class="truncate">{tab.label}</span>
+              {#if tab.id === "jam"}
+                <span class="ms-1.5 h-1.5 w-1.5 self-center rounded-full bg-accent"></span>
+              {/if}
+              {#if tab.id === "queue" && songRequestsStore.list.length > 0}
+                <span
+                  class="ms-1 rounded-full bg-violet-500/25 px-1.5 text-[10px] leading-4 font-semibold text-violet-200"
+                  title={t("Şarkı istekleri")}
+                >
+                  {songRequestsStore.list.length}
+                </span>
+              {/if}
+              {#if active}
+                <span class="absolute end-0 -bottom-[9px] start-0 h-[2px] rounded-full bg-accent"></span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <h2 dir="auto" class="truncate text-[13px] font-medium text-ink">{split.title}</h2>
+      {/if}
+    </div>
     <div class="flex shrink-0 items-center gap-0.5">
       {#if part === "friends"}<JamMenu /><PrivateButton size={24} />{/if}
       {#if part}<PartMenu {part} />{/if}

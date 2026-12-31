@@ -9,7 +9,8 @@
  "Ayarlar": "Einstellungen",
  "Klasik kenar çubuğuna genişlet": "Zur klassischen Seitenleiste ausklappen",
  "Kenar çubuğunu boyutlandır": "Breite der Seitenleiste ändern",
- "Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.": "Offline-Modus: Du kannst deine heruntergeladenen Playlists und Songs ansehen.",
+ "Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister.": "Du bist offline. Alle Spotify-Songs, auch heruntergeladene, brauchen zum Abspielen Internet.",
+ "İnternet yok. Şarkı, bağlantı gelince başlayacak.": "Kein Internet. Der Song startet, sobald die Verbindung wieder da ist.",
  "İndirilenleri Aç": "Downloads öffnen",
  "Yeni Spox sürümü hazır:": "Neue Spox-Version bereit:",
  "İndiriliyor...": "Wird geladen...",
@@ -1722,7 +1723,7 @@
  "Zaman çizgisi": "Zeitachse",
  "{0} yeri": "Platz: {0}",
  "{0}: görünümü ve yeri": "{0}: Aussehen und Platz",
- "Çerçeveli her parça taşınır. Açık olmayanları buradan tutup bırakabilirsin.": "Jeder umrahmte Bereich lässt sich verschieben. Was nicht offen ist, ziehst du von hier.",
+ "Bir parçayı başka birinin kenarına bırak, yanına yerleşir. Ortasına bırakırsan yer değiştirirler. Aşağıdakilere dokununca açılıp kapanırlar.": "Lege einen Bereich am Rand eines anderen ab, dann steht er daneben. In der Mitte tauschen sie die Plätze. Tippe unten, um Bereiche zu öffnen oder zu schließen.",
  "Üstte": "Oben",
  "İnce": "Schmal",
  "İyi akşamlar": "Guten Abend",
@@ -1756,6 +1757,12 @@
  "Başka dilde selam ver": "In einer anderen Sprache grüßen",
  "Bir renk seç, bütün uygulama ona göre boyanır. Açık bir renk açık tema yapar.": "Wähle eine Farbe, und die ganze App wird passend eingefärbt. Eine helle Farbe ergibt ein helles Design.",
  "Masaüstü": "Desktop",
+ "Solda ya da sağda dikey bir cam adaya dönüşür ve şarkı ilerledikçe su gibi dolar.": "Links oder rechts wird er zu einer senkrechten Glasinsel, die sich im Lauf des Songs wie mit Wasser füllt.",
+ "Su sallansın": "Wasser schwappen lassen",
+ "Oynatıcıyı ya da pencereyi taşıyınca su çalkalanır, sonra durulur.": "Wenn du den Player oder das Fenster bewegst, schwappt das Wasser und beruhigt sich dann.",
  "Cam ada": "Glasinsel",
- "Adsız liste": "Playlist ohne Namen"
+ "Adsız liste": "Playlist ohne Namen",
+ "Büyük pencerede büyüt": "In großen Fenstern vergrößern",
+ "2K ve 4K ekranlarda pencere büyüdükçe yazılar ve düğmeler de büyür.": "Auf 2K- und 4K-Bildschirmen wachsen Schrift und Tasten mit dem Fenster.",
+ "Sayfada": "Auf der Seite"
 }

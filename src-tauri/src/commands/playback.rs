@@ -148,6 +148,7 @@ pub async fn play_spotify(
                 uris.as_deref(),
                 track_uri.as_deref().filter(|_| context_uri.is_some()),
                 position_ms,
+                None,
             )
             .await;
         if sent.is_ok() {

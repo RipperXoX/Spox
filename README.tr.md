@@ -39,6 +39,7 @@
 - **Masaüstü & Sosyal Entegrasyonlar:** Gerçek **"Spox dinliyor"** Discord Rich Presence, Windows SMTC medya kontrolleri, global kısayollar, dinleme etkinliği istatistikleri, podcast desteği ve otomatik uygulama güncellemesi.
 - **Spox Özeti & Akıllı Listeler:** Haftalık, aylık ve yıllık dinleme özeti, paylaşılacak kart ve dinleme geçmişine göre kendini güncelleyen listeler.
 - **Liste Araçları:** Toplu seçim ve sıralama, klasörler, otomatik liste yedeği, tekrar eden ve çalınamayan şarkıları temizleme.
+- **Sana Ait Düzen:** Sıra, Arkadaşlar, Çalan Parça ve Sözler birbirinin yanına, altına ya da serbest bir pencereye sürüklenir; oynatıcı üstte, altta ya da yanlarda durabilir.
 - **Yayıncılar İçin:** Twitch sohbetinden ve Kick sadakat puanıyla şarkı isteği, OBS kartında canlı sözler.
 - **Birlikte Dinleme:** **Jam** başlatma ve katılma (QR kod, bağlantı ya da Discord üzerinden), **Blend** ortak listeleri ve bir arkadaşının dinlediği şarkılara **Eşlik et**. **Gizli oturumda** çaldıkların arkadaşlarına ve Discord'a gösterilmez.
 - **13 dilde arayüz (bilgisayarının dilini kendiliğinden seçer), Last.fm, oyun modu ve terminal komutu** (`spox next`, `spox volume 40`).

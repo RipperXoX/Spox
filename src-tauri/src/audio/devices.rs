@@ -5,6 +5,7 @@ use super::{
     normalize_spotify_image_url, resolve_tracks_batch,
 };
 use super::ask::{access_token, SPCLIENT};
+use super::links::playlist_address;
 use crate::spotify::{SpotifyDevice, TrackItem};
 use librespot_core::SpotifyUri;
 use librespot_metadata::{Metadata, Track as MetaTrack};
@@ -34,6 +35,13 @@ fn read_device(id: &str, device: &Value, is_active: bool) -> SpotifyDevice {
         is_active,
         volume_percent: volume.map(|volume| ((volume * 100) / 65535).min(100) as u8),
     }
+}
+
+/// The songs to play, named after the list they are from or else after the first of them.
+fn songs_context(uris: &[String], songs_from: Option<&str>) -> Value {
+    let tracks: Vec<Value> = uris.iter().map(|uri| json!({ "uri": uri })).collect();
+    let name = songs_from.filter(|_| uris.len() > 1).unwrap_or(&uris[0]);
+    json!({ "uri": name, "pages": [{ "tracks": tracks }] })
 }
 
 impl LocalAudioEngine {
@@ -401,6 +409,9 @@ impl LocalAudioEngine {
 
     /// Starts playback of a context or track on a specific Spotify Connect device (e.g. Web Playback SDK)
     /// via zero-429 SpClient `connect-state/v1/player/command`.
+    /// When `track_uris` are a list in the order the user sorted it, `songs_from` is the address of
+    /// that list, for those who see what is playing.
+    #[allow(clippy::too_many_arguments)]
     pub async fn spclient_play_on_device(
         &self,
         target_device_id: &str,
@@ -408,7 +419,10 @@ impl LocalAudioEngine {
         track_uris: Option<&[String]>,
         offset_uri: Option<&str>,
         position_ms: Option<u32>,
+        songs_from: Option<&str>,
     ) -> Result<(), String> {
+        let (context_uri, songs_from) = (context_uri.map(playlist_address), songs_from.map(playlist_address));
+        let (context_uri, songs_from) = (context_uri.as_deref(), songs_from.as_deref());
         let picked = offset_uri.or_else(|| track_uris?.first().map(String::as_str));
         self.blocked.starts(context_uri, picked);
         let session = self.open_session().await?;
@@ -433,16 +447,9 @@ impl LocalAudioEngine {
             }
             cmd
         } else if let Some(uris) = track_uris.filter(|u| !u.is_empty()) {
-            let tracks_arr: Vec<Value> = uris
-                .iter()
-                .map(|u| json!({ "uri": u }))
-                .collect();
             json!({
                 "endpoint": "play",
-                "context": {
-                    "uri": uris[0],
-                    "pages": [{ "tracks": tracks_arr }]
-                },
+                "context": songs_context(uris, songs_from),
                 "options": offset_uri
                     .map_or_else(|| json!({}), |uri| json!({ "skip_to": { "track_uri": uri } }))
             })
@@ -468,5 +475,23 @@ impl LocalAudioEngine {
             return Err(format!("connect-state play {st}: {txt}"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorted_songs_keep_their_order_and_name_their_list() {
+        let uris = ["spotify:track:b".to_string(), "spotify:track:a".to_string()];
+        let context = songs_context(&uris, Some("spotify:playlist:p"));
+        assert_eq!(context["uri"], "spotify:playlist:p");
+        assert_eq!(
+            context["pages"][0]["tracks"],
+            json!([{ "uri": "spotify:track:b" }, { "uri": "spotify:track:a" }])
+        );
+        assert_eq!(songs_context(&uris, None)["uri"], "spotify:track:b");
+        assert_eq!(songs_context(&uris[..1], Some("spotify:playlist:p"))["uri"], "spotify:track:b");
     }
 }

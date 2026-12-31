@@ -27,7 +27,7 @@
 
 {#if isOffline}
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 ring-1 ring-amber-400/20">
-    <span>{t("Çevrimdışı mod — indirilen çalma listelerin ve parçaların görüntülenebilir.")}</span>
+    <span>{t("Çevrimdışısın. İndirilenler dahil bütün Spotify şarkıları çalmak için internet ister.")}</span>
     <button
       type="button"
       onclick={() => tabsStore.openTab({ id: "downloads", title: t("İndirilenler"), kind: "downloads" })}
