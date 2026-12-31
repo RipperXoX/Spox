@@ -1,0 +1,11 @@
+# The build tools in the workflows are fixed to one commit, so that nobody can change them under the
+# same name. This proposes the newer ones. Known holes in libraries are reported by GitHub itself.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]

@@ -4,12 +4,14 @@
   import {
     getLyrics,
     getObsOverlayStatus,
+    isTauriRuntime,
     setObsOverlayEnabled,
     setObsWidgetOptions,
     type LyricLine,
     type ObsOverlayStatus,
   } from "../ipc/commands";
   import { errorMessage } from "../errorMessage";
+  import { IS_WINDOWS } from "../platform";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import ColorPicker from "./ColorPicker.svelte";
@@ -18,6 +20,13 @@
   import Segmented from "./Segmented.svelte";
   import SettingRow from "./SettingRow.svelte";
   import Toggle from "./Toggle.svelte";
+
+  /** Spox serves the card itself. In a browser, where there is no Spox, the page is put in whole. */
+  const CARD_URL = !isTauriRuntime()
+    ? undefined
+    : IS_WINDOWS
+      ? "http://spox-card.localhost/"
+      : "spox-card://localhost/";
 
   const LAYOUTS = [
     { value: "card", label: t("Kart") },
@@ -202,7 +211,9 @@
       options = { ...DEFAULTS, ...saved };
       if (!boxReady) tab = "setup";
     });
-    void import("../../../src-tauri/src/extras/obs_widget.html?raw").then((file) => (page = file.default));
+    if (!CARD_URL) {
+      void import("../../../src-tauri/src/extras/obs_widget.html?raw").then((file) => (page = file.default));
+    }
     const onMessage = (event: MessageEvent) => {
       if (!frame || event.source !== frame.contentWindow) return;
       const widget = event.data?.obsWidget;
@@ -432,7 +443,7 @@
           class="spox-obs-stage flex items-center justify-center overflow-hidden rounded-xl {onScreen ? '' : 'min-h-36 py-3'}"
         >
           <!-- A frame that starts without a size may stay unpainted. -->
-          {#if page && stageWidth > 0}
+          {#if (CARD_URL || page) && stageWidth > 0}
             <div
               class="overflow-hidden"
               style="width: {shown.width * scale}px; height: {shown.height * scale}px; transition: none;"
@@ -440,7 +451,8 @@
               <iframe
                 bind:this={frame}
                 title={t("Yayın kartının önizlemesi")}
-                srcdoc={page}
+                src={CARD_URL}
+                srcdoc={CARD_URL ? undefined : page}
                 sandbox="allow-scripts"
                 class="block border-0"
                 style="width: {shown.width}px; height: {shown.height}px; transform: scale({scale}); transform-origin: 0 0; transition: none; color-scheme: light;"

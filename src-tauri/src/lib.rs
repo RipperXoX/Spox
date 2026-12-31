@@ -182,6 +182,14 @@ pub fn run() {
                 }
             });
         })
+        // The preview of the card for OBS. As a page of its own it is free of the rules that
+        // `csp` in tauri.conf.json sets for Spox, which would stop the script inside it.
+        .register_uri_scheme_protocol("spox-card", |_ctx, _request| {
+            tauri::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .body(extras::obs::OBS_WIDGET_HTML.as_bytes())
+                .unwrap()
+        })
         .manage(app_state)
         .setup(|app| {
             audio::start_log_file();

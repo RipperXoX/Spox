@@ -201,10 +201,12 @@ impl ObsOverlayManager {
     }
 }
 
+/// Without a header that lets other pages read it, a website in the user's browser cannot find out
+/// what plays. The card itself comes from this server.
 async fn send_json(socket: &mut tokio::net::TcpStream, answer: &impl Serialize) {
     let body = serde_json::to_string(answer).unwrap_or_else(|_| "{}".to_string());
     let resp = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     );
@@ -251,7 +253,7 @@ async fn handle_connection(
     let req = String::from_utf8_lossy(&buf[..n]);
     let first_line = req.lines().next().unwrap_or("");
     let path = first_line.split_whitespace().nth(1).unwrap_or("/");
-    let route = path.split('?').next().unwrap_or("/");
+    let route = if is_for_this_computer(&req) { path.split('?').next().unwrap_or("/") } else { "" };
 
     match route {
         "/api/now-playing" => {
@@ -301,6 +303,16 @@ async fn handle_connection(
     }
 }
 
+/// A website can let its own name lead to this computer, and the browser then takes the answers for
+/// those of the website. The name it asked for gives that away.
+fn is_for_this_computer(request: &str) -> bool {
+    let host = request.lines().skip(1).take_while(|line| !line.is_empty()).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("host").then(|| value.trim())
+    });
+    host.is_some_and(|host| matches!(host.split(':').next(), Some("127.0.0.1" | "localhost")))
+}
+
 /// OBS adds its name to the browser's, so a page from before the update is known too.
 fn box_of(request: &str) -> Option<ObsBox> {
     let path = request.lines().next()?.split_whitespace().nth(1)?;
@@ -333,7 +345,7 @@ fn remember_box(seen: &SeenBox, shown: ObsBox, now: Instant) {
     *seen = Some((shown, now));
 }
 
-const OBS_WIDGET_HTML: &str = include_str!("obs_widget.html");
+pub const OBS_WIDGET_HTML: &str = include_str!("obs_widget.html");
 
 /// The options come back in every answer of the server, so only a short query string is taken.
 fn is_query(options: &str) -> bool {
@@ -354,6 +366,16 @@ mod tests {
             assert!(obs.set_options(bad).is_err(), "{bad}");
         }
         assert_eq!(obs.status().options, "style=card&theme=none&hidePaused=1");
+    }
+
+    #[test]
+    fn answers_only_under_the_names_of_this_computer() {
+        let asked = |host: &str| is_for_this_computer(&format!("GET /api/now-playing HTTP/1.1\r\n{host}\r\n\r\n"));
+        assert!(asked("Host: 127.0.0.1:17492"));
+        assert!(asked("host: localhost:17492"));
+        for other in ["Host: example.com:17492", "Host: 127.0.0.1.example.com", "Accept: */*", "X: 1\r\n\r\nHost: localhost"] {
+            assert!(!asked(other), "{other}");
+        }
     }
 
     #[test]
