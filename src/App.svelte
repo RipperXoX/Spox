@@ -580,7 +580,7 @@
       >
         <PageNotices {isOffline} update={availableUpdate} installing={installingUpdate} onInstall={() => void handleInstallUpdate()} />
 
-        {#if spotifyStore.bootstrapping}
+        {#if spotifyStore.bootstrapping && !(spotifyStore.knownFromDisk && activeKind === "home")}
           <div class="flex flex-1 items-center justify-center text-xs text-muted">
             {t("Yükleniyor...")}
           </div>

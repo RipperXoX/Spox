@@ -18,6 +18,8 @@ const MOST_SONGS: usize = 200;
 /// So often heard before that it was a favourite.
 const FAVOURITE_AFTER: usize = 3;
 const WRITE_EVERY: Duration = Duration::from_secs(60 * 60);
+/// A playlist that Spotify does not find this often in a row was deleted, or is of another account.
+const GONE_AFTER: usize = 3;
 const FIRST_WRITE_AFTER: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -235,17 +237,39 @@ impl AppState {
     }
 }
 
+fn is_gone(error: &str) -> bool {
+    error.contains("404 Not Found")
+}
+
 /// Keeps the playlists on Spotify up to date for as long as Spox is open.
 pub async fn keep_written(app: AppHandle) {
     tokio::time::sleep(FIRST_WRITE_AFTER).await;
+    let mut not_found: HashMap<String, usize> = HashMap::new();
     loop {
         let state = app.state::<AppState>();
         for list in state.smart_lists().iter().filter(|list| list.playlist_id.is_some()) {
             if !state.audio.is_running().await {
                 break;
             }
-            if let Err(e) = state.write_smart_list(list).await {
-                log::warn!("smart list {:?}: {e}", list.rule);
+            let Err(e) = state.write_smart_list(list).await else {
+                not_found.remove(&list.id);
+                continue;
+            };
+            log::warn!("smart list {:?}: {e}", list.rule);
+            if !is_gone(&e) {
+                continue;
+            }
+            let times = not_found.entry(list.id.clone()).or_default();
+            *times += 1;
+            if *times >= GONE_AFTER {
+                not_found.remove(&list.id);
+                // Unless the user linked it to another one meanwhile.
+                let unlinked = state.change_smart_list(&list.id, |now| {
+                    if now.playlist_id == list.playlist_id {
+                        now.playlist_id = None;
+                    }
+                });
+                log::warn!("smart list {:?}: no longer written to Spotify ({})", list.rule, unlinked.is_ok());
             }
         }
         tokio::time::sleep(WRITE_EVERY).await;
@@ -396,6 +420,13 @@ mod tests {
         assert_eq!(start(Period::ThisMonth), Local.with_ymd_and_hms(2026, 5, 1, 0, 0, 0).unwrap());
         assert_eq!(start(Period::ThisYear), Local.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
         assert_eq!(now.timestamp() - Period::Days7.start(now), 7 * 86_400);
+    }
+
+    #[test]
+    fn only_a_missing_playlist_counts_as_gone() {
+        let gone = "playlist x: Requested entity was not found { Response status code: 404 Not Found }";
+        assert!(is_gone(gone));
+        assert!(!is_gone("playlist x: Service unavailable { Response status code: 503 Service Unavailable }"));
     }
 
     #[test]

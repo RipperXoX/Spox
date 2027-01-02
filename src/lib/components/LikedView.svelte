@@ -28,6 +28,21 @@
     void spotifyStore.loadMoreLikedTracks();
   });
 
+  const playing = $derived(spotifyStore.isFrom(spotifyStore.likedUri) && Boolean(spotifyStore.playback?.isPlaying));
+
+  /// Plays what is on the page: all liked songs, or only those of the chosen filter.
+  function play() {
+    const uri = spotifyStore.likedUri;
+    if (spotifyStore.isFrom(uri) || !chosen) void spotifyStore.playOrPauseContext(uri);
+    else if (tracks.length > 0) void spotifyStore.playTrack(tracks[0], uri, 0, tracks);
+  }
+
+  function playShuffled() {
+    const uri = spotifyStore.likedUri;
+    if (spotifyStore.isFrom(uri)) void spotifyStore.toggleShuffle();
+    else void spotifyStore.playContext(uri, true);
+  }
+
   /// The cross makes the chosen button wider, and it may have been chosen on an earlier visit.
   function bringIntoView(button: HTMLElement) {
     const show = () =>
@@ -50,17 +65,47 @@
       {/if}
     </p>
   </div>
-  <button
-    type="button"
-    onclick={() => {
-      void spotifyStore.loadLikedTracks(true);
-      void likedFilter.load();
-    }}
-    class="relative inline-flex items-center gap-1.5 rounded-xl bg-raised px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] hover:text-white"
-  >
-    <Icon name="refresh" size={13} />
-    <span>{t("Yenile")}</span>
-  </button>
+  <div class="relative flex items-center gap-2">
+    <button
+      type="button"
+      disabled={tracks.length === 0}
+      onclick={play}
+      class="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ink px-3.5 text-xs font-semibold text-inverse transition-colors hover:bg-white active:scale-95 disabled:opacity-40"
+      title={playing ? t("Duraklat") : t("Oynat")}
+      aria-label={playing ? t("Duraklat") : t("Listeyi oynat")}
+    >
+      <Icon name={playing ? "pause" : "play"} size={12} />
+      <span>{playing ? t("Duraklat") : t("Oynat")}</span>
+    </button>
+    {#if !chosen}
+      <button
+        type="button"
+        disabled={tracks.length === 0}
+        onclick={playShuffled}
+        class="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-white/[0.06] active:scale-95 disabled:opacity-40 {spotifyStore.shuffle
+          ? 'text-accent'
+          : 'text-mid hover:text-white'}"
+        title={spotifyStore.shuffle ? t("Karışık çalma açık") : t("Karıştırarak oynat")}
+        aria-label={t("Karıştırarak oynat")}
+      >
+        <Icon name="shuffle" size={17} />
+        {#if spotifyStore.shuffle}
+          <span class="absolute bottom-1 h-1 w-1 rounded-full bg-accent"></span>
+        {/if}
+      </button>
+    {/if}
+    <button
+      type="button"
+      onclick={() => {
+        void spotifyStore.loadLikedTracks(true);
+        void likedFilter.load();
+      }}
+      class="relative inline-flex items-center gap-1.5 rounded-xl bg-raised px-3 py-1.5 text-xs text-dim transition-colors hover:bg-white/[0.09] hover:text-white"
+    >
+      <Icon name="refresh" size={13} />
+      <span>{t("Yenile")}</span>
+    </button>
+  </div>
 </div>
 {#if likedFilter.filters.length > 0}
   <div class="mb-4 shrink-0">

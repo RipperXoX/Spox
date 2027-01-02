@@ -24,6 +24,11 @@ fn uri(track: &Value) -> &str {
     track.get("uri").and_then(Value::as_str).unwrap_or("")
 }
 
+/// How often these songs wait among those the user added.
+fn times_queued(player: &Value, uris: &[String]) -> usize {
+    next_tracks(player).iter().filter(|t| is_queued(t) && uris.iter().any(|u| u == uri(t))).count()
+}
+
 fn is_queued(track: &Value) -> bool {
     track.get("provider").and_then(Value::as_str) == Some("queue")
 }
@@ -200,24 +205,29 @@ impl LocalAudioEngine {
 
     /// Returns only once the song really is in the queue.
     pub async fn add_to_play_queue(&self, track_uri: &str) -> Result<(), String> {
-        self.blocked.asked_for(&[track_uri.to_string()]);
+        let song = [track_uri.to_string()];
+        self.blocked.asked_for(&song);
         let (device, player) = self.active_player().await?;
-        let count = |player: &Value| {
-            next_tracks(player).iter().filter(|t| is_queued(t) && uri(t) == track_uri).count()
-        };
-        let before = count(&player);
         let command = json!({
             "endpoint": "add_to_queue",
             "track": queued_song(track_uri, self.host_name().await.as_deref()),
         });
         self.send_player_command(&device, command).await?;
-        for _ in 0..SETTLE_TRIES {
-            tokio::time::sleep(SETTLE).await;
-            if count(&self.active_player().await?.1) > before {
-                return Ok(());
-            }
+        if self.comes_into_queue(&song, times_queued(&player, &song)).await {
+            return Ok(());
         }
         Err("Cihaz şarkıyı sıraya almadı".to_string())
+    }
+
+    /// A device says nothing when it does not take a song, and Spotify may hear late of one it took.
+    async fn comes_into_queue(&self, uris: &[String], before: usize) -> bool {
+        for _ in 0..SETTLE_TRIES {
+            tokio::time::sleep(SETTLE).await;
+            if self.active_player().await.is_ok_and(|(_, player)| times_queued(&player, uris) > before) {
+                return true;
+            }
+        }
+        false
     }
 
     async fn rewrite_queue(
@@ -240,10 +250,10 @@ impl LocalAudioEngine {
     pub async fn add_all_to_play_queue(&self, uris: &[String], first: bool) -> Result<(), String> {
         self.blocked.asked_for(uris);
         let host = self.host_name().await;
-        self.rewrite_queue(|tracks| Ok(with_added(tracks, uris, first, host.as_deref()))).await?;
-        // A device that does not know this way says nothing about it.
-        let next = self.active_player().await?.1;
-        if next_tracks(&next).iter().any(|t| is_queued(t) && uris.iter().any(|u| u == uri(t))) {
+        let (device, player) = self.active_player().await?;
+        let next = with_added(next_tracks(&player).to_vec(), uris, first, host.as_deref());
+        self.send_queue(&device, &player, next).await?;
+        if self.comes_into_queue(uris, times_queued(&player, uris)).await {
             return Ok(());
         }
         Err("Cihaz şarkıları sıraya almadı".to_string())

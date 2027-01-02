@@ -148,6 +148,7 @@ class DownloadsStore {
     // The whole list may be known from its download.
     const known = this.downloadedPlaylists[playlistId];
     const keepKnown = page.hasMore && (known?.trackIds.length ?? 0) > page.items.length;
+    if (this.keepsUp(known)) void this.downloadNew(known, page);
     this.keepSnapshot({
       id: playlist.id,
       uri: playlist.uri,
@@ -160,6 +161,64 @@ class DownloadsStore {
       chosen: known?.chosen,
       updatedAt: Date.now(),
     });
+  }
+
+  /// Whether songs that come into the list are downloaded as well: the user downloaded the list and
+  /// has not deleted it since.
+  private keepsUp(list: DownloadedPlaylistSnapshot | undefined): list is DownloadedPlaylistSnapshot {
+    return Boolean(list?.chosen && list.trackIds.some((id) => this.downloadedIds[id]));
+  }
+
+  /// Songs that came into a downloaded list elsewhere, for example on the phone.
+  private async downloadNew(
+    known: DownloadedPlaylistSnapshot,
+    page: { items: TrackItem[]; total: number; hasMore: boolean }
+  ) {
+    const before = new Set(known.trackIds);
+    let songs = page.items;
+    if (page.hasMore) {
+      if (page.total <= (known.whole ?? known.trackIds.length)) return;
+      // The page is noted down right after this was called.
+      await Promise.resolve();
+      try {
+        songs = await this.loadWholePlaylist(known.id, page.items);
+      } catch {
+        return;
+      }
+      const now = this.downloadedPlaylists[known.id] ?? known;
+      this.keepSnapshot({ ...now, trackIds: songs.map((t) => t.id), whole: Math.max(page.total, songs.length) });
+    }
+    await this.downloadQuietly(songs.filter((track) => !before.has(track.id)));
+  }
+
+  /// The user put songs into a list in Spox.
+  async songsAdded(playlistId: string, songs: TrackItem[]) {
+    const known = this.downloadedPlaylists[playlistId];
+    if (!this.keepsUp(known)) return;
+    this.keepSnapshot({
+      ...known,
+      trackIds: [...new Set([...known.trackIds, ...songs.map((track) => track.id)])],
+      whole: known.whole === undefined ? undefined : known.whole + songs.length,
+    });
+    await this.downloadQuietly(songs);
+  }
+
+  /// Nobody asked for it just now, so only a failure is worth a message.
+  private async downloadQuietly(songs: TrackItem[]) {
+    const missing = withoutRepeats([], songs).filter(
+      (track) => track.uri.startsWith("spotify:track:") && !this.downloadedIds[track.id]
+    );
+    if (missing.length === 0) return;
+    try {
+      const result = await downloadTracks(missing, appState.downloadIncludeLyrics, appState.downloadIncludeCovers);
+      await this.refreshDownloadedIds();
+      const failed = missing.length - result.already - result.downloaded - result.notOffered;
+      if (failed > 0 && !result.stopped) {
+        spotifyStore.showToast(t("{0} parça indirildi, {1} parça indirilemedi", result.downloaded, failed));
+      }
+    } catch (e) {
+      spotifyStore.showToast(t("İndirme hatası: {0}", errorMessage(e)));
+    }
   }
 
   private keepSnapshot(snapshot: DownloadedPlaylistSnapshot) {

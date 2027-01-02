@@ -14,6 +14,7 @@ import {
   type TrackItem,
 } from "../ipc/commands";
 import type { RestoredPlaylist } from "../ipc/lists";
+import { downloadsStore } from "./downloads.svelte";
 import { spotifyStore } from "./spotify.svelte";
 import { tabsStore } from "./tabs.svelte";
 
@@ -83,6 +84,7 @@ class PlaylistEdits {
           this.setSongs(playlistId, [...loaded, ...mine]);
         }
         this.countSongs(playlistId, songs.length, true);
+        void downloadsStore.songsAdded(playlistId, songs);
       }
       const again =
         skipped.length > 0

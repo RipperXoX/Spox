@@ -71,6 +71,7 @@ import { webSdkEngine } from "../audio/webSdk";
 import { WEB_SDK_SUPPORTED } from "../platform";
 import { rememberEpisode } from "../episodeProgress";
 import { errorMessage } from "../errorMessage";
+import { QueuedLists } from "../queuedLists";
 import { loadJson, saveJson } from "../savedJson";
 import { withoutRepeats } from "../withoutRepeats";
 import { hasSpotifyLink } from "../spotifyLink";
@@ -188,6 +189,9 @@ class SpotifyStore {
   queueVersion = $state(0);
 
   bootstrapping = $state(true);
+  /// The account and its playlists were on disk, so the pages made of them can show before Spotify
+  /// has answered.
+  knownFromDisk = $state(false);
   loginBusy = $state(false);
   localEngineBusy = $state(false);
   searching = $state(false);
@@ -211,6 +215,7 @@ class SpotifyStore {
   /// Goes up whenever a volume is chosen, unlike one that only passes by.
   volumePicks = 0;
   private playRequestedAt = -Infinity;
+  private queuedLists = new QueuedLists();
 
   get playsInEngine(): boolean {
     return this.remoteDeviceId === null && this.officialPlayer === null;
@@ -558,7 +563,7 @@ class SpotifyStore {
               }
             }
             if (pb.track) {
-              this.recordTrackActivity(pb.track, this.lastContextUri, this.playback.progressMs);
+              this.recordTrackActivity(pb.track, this.listOf(pb.track), this.playback.progressMs);
             }
           }
           this.officialQueue = nextQueue;
@@ -815,7 +820,7 @@ class SpotifyStore {
           },
           track: localTrack,
         };
-        this.recordTrackActivity(localTrack, this.lastContextUri, resolvedPos);
+        this.recordTrackActivity(localTrack, this.listOf(localTrack), resolvedPos);
       } else if (
         payload.eventType === "playback_stopped" ||
         payload.eventType === "engine_stopped"
@@ -982,6 +987,7 @@ class SpotifyStore {
         if (this.playlists.length === 0) {
           this.playlists = loadJson<PlaylistSummary[]>(CACHED_PLAYLISTS_KEY, []);
         }
+        this.knownFromDisk = this.user !== null && this.playlists.length > 0;
         const goesOn = await this.catchUpLastPlayback();
         this.restoreLastPlaybackIfEmpty();
         void downloadsStore.refreshDownloadedIds();
@@ -994,6 +1000,8 @@ class SpotifyStore {
             await this.startLocalAudio();
             if (epoch !== this.sessionEpoch) return;
           }
+          // The other pages only need the engine. What is newer comes in while they show.
+          if (this.knownFromDisk) this.bootstrapping = false;
           void this.openSoloist();
           const savedVol = this.muted ? 0 : this.lastVolume;
           void setVolume(savedVol).catch(() => {});
@@ -1101,6 +1109,8 @@ class SpotifyStore {
     this.lastRecordedTrackUri = null;
     this.lastContextUri = null;
     this.playback = null;
+    this.knownFromDisk = false;
+    this.queuedLists.clear();
   }
 
   /// Rust has signed the account out already. Here everything of it goes from the screen.
@@ -1210,11 +1220,13 @@ class SpotifyStore {
 
     const remotePlayback = await getPlaybackState().catch(() => null);
     if (epoch !== this.sessionEpoch) return;
-    if (remotePlayback?.track) {
+    if (this.playback?.track && performance.now() - this.playRequestedAt < PLAY_SETTLE_MS) {
+      // The user chose a song meanwhile, and the answer may still be about the one before.
+    } else if (remotePlayback?.track) {
       this.restoredFromDisk = false;
       this.playback = remotePlayback;
       this.syncVolumeState(remotePlayback.device?.volumePercent);
-      this.recordTrackActivity(remotePlayback.track, this.lastContextUri, remotePlayback.progressMs);
+      this.recordTrackActivity(remotePlayback.track, this.listOf(remotePlayback.track), remotePlayback.progressMs);
     } else if (this.localEngine?.currentTrack) {
       this.restoredFromDisk = false;
       this.playback = {
@@ -1232,7 +1244,7 @@ class SpotifyStore {
       this.syncVolumeState(this.localEngine.volumePercent);
       this.recordTrackActivity(
         this.localEngine.currentTrack,
-        this.lastContextUri,
+        this.listOf(this.localEngine.currentTrack),
         this.localEngine.positionMs
       );
     } else {
@@ -1602,6 +1614,7 @@ class SpotifyStore {
     this.errorMessage = null;
     this.restoredFromDisk = false;
     this.lastContextUri = contextUri ?? null;
+    this.queuedLists.pick(track.uri);
     this.lastPlayIntent = { trackUri: track.uri, contextUri };
     this.onPick?.(track.uri);
     this.playRequestedAt = performance.now();
@@ -1706,9 +1719,21 @@ class SpotifyStore {
       this.playback = before;
       return false;
     }
-    this.recordTrackActivity(track, this.lastContextUri, 0);
+    this.recordTrackActivity(track, this.listOf(track), 0);
     this.queueVersion += 1;
     return true;
+  }
+
+  /// The list the song that plays is from, which is another one while a queued list plays.
+  private listOf(track: TrackItem): string | null {
+    this.lastContextUri = this.queuedLists.follow(track.uri, this.lastContextUri);
+    return this.lastContextUri;
+  }
+
+  /// The user took songs out of the queue: this one, or all of them.
+  leftQueue(trackUri?: string) {
+    if (trackUri) this.queuedLists.take(trackUri);
+    else this.queuedLists.clear();
   }
 
   /// Whether the song on screen was started from this list.
@@ -1761,6 +1786,7 @@ class SpotifyStore {
     }
     this.errorMessage = null;
     this.lastContextUri = contextUri;
+    this.queuedLists.pick(null);
     this.lastPlayIntent = { contextUri, shuffled };
     this.onPick?.(undefined);
     this.raisePlayedPlaylist(contextUri);
@@ -2128,7 +2154,10 @@ class SpotifyStore {
 
   /// `first` puts them right after the song that plays.
   /// Resolves to whether they got in.
-  async enqueueTracks(tracks: TrackItem[], { first = false, done = "" } = {}): Promise<boolean> {
+  async enqueueTracks(
+    tracks: TrackItem[],
+    { first = false, done = "", list = null as string | null } = {}
+  ): Promise<boolean> {
     if (tracks.length === 0) return false;
     const what = tracks.length > 1 ? t("{0} şarkı", tracks.length) : tracks[0].name;
     try {
@@ -2144,6 +2173,7 @@ class SpotifyStore {
       } else {
         await addToQueue(uris, first);
       }
+      this.queuedLists.add(uris, list, first);
       this.queueVersion += 1;
       this.showToast(done || (first ? t("Sıradaki: {0}", what) : t("Sıraya eklendi: {0}", what)));
       return true;
@@ -2186,7 +2216,7 @@ class SpotifyStore {
       }
       songs = songs.filter((song) => song.uri.startsWith("spotify:track:")).slice(0, QUEUE_LIST_MAX);
       if (songs.length === 0) return this.showToast(t("Bu listede sıraya eklenecek şarkı yok"));
-      if ((await this.enqueueTracks(songs)) && total > QUEUE_LIST_MAX) {
+      if ((await this.enqueueTracks(songs, { list: uri })) && total > QUEUE_LIST_MAX) {
         this.showToast(t("Listenin ilk {0} şarkısı sıraya eklendi", songs.length));
       }
     } catch (err) {
@@ -2200,6 +2230,7 @@ class SpotifyStore {
     try {
       // The radio belongs to no list. Set first, because the first song is noted down with it.
       this.lastContextUri = null;
+      this.queuedLists.pick(null);
       const usesOfficial = this.officialPlayer !== null;
       const tracks = await startRadio(seedUri, !usesOfficial && !this.guest);
       if (tracks.length === 0) {

@@ -147,7 +147,7 @@
     const auth = spotifyStore.isAuthenticated;
     // Without the engine there is no answer, so both are asked for again once it runs.
     void engineRunning;
-    if (!auth) return;
+    if (!auth || spotifyStore.bootstrapping) return;
 
     untrack(() => {
       const fresh = memHomeArtistsLoadedAt > 0 && Date.now() - memHomeArtistsLoadedAt < 300_000;
@@ -634,7 +634,7 @@
       </div>
     </div>
 
-    {#if artistsLoading && topArtists.length === 0}
+    {#if (artistsLoading || spotifyStore.bootstrapping) && topArtists.length === 0}
       <div class="flex gap-5 overflow-hidden">
         {#each [1, 2, 3, 4, 5, 6] as n (n)}
           <div class="flex w-36 shrink-0 flex-col items-center sm:w-40">

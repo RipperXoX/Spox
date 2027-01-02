@@ -265,12 +265,12 @@
     void changeQueue(
       remoteQueue.filter((_, i) => i !== idx),
       idx < queued ? queued - 1 : queued,
-      () => removeQueueTrack(track.uri, idx)
+      () => removeQueueTrack(track.uri, idx).then(() => spotifyStore.leftQueue(track.uri))
     );
   }
 
   function handleClear() {
-    void changeQueue(remoteQueue.slice(queued), 0, clearQueue);
+    void changeQueue(remoteQueue.slice(queued), 0, () => clearQueue().then(() => spotifyStore.leftQueue()));
   }
 
   /// Goes on from this song with the same queue. Only when the device does not take that, the song
