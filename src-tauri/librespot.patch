@@ -690,3 +690,49 @@ diff --git a/core/src/http_client.rs b/core/src/http_client.rs
          Ok(client)
      }
  
+diff --git a/core/src/socket.rs b/core/src/socket.rs
+--- a/core/src/socket.rs
++++ b/core/src/socket.rs
+@@ -1,10 +1,31 @@
+-use std::{io, net::ToSocketAddrs};
++use std::{
++    io,
++    net::{SocketAddr, ToSocketAddrs},
++    time::Duration,
++};
+ 
+-use tokio::net::TcpStream;
++use tokio::{net::TcpStream, time::timeout};
+ use url::Url;
+ 
+ use crate::proxytunnel;
+ 
++/// Spox: about one in eight connections to an access point opens only when Windows asks again after
++/// half a second. Those go dead within seconds, in the middle of the first song. All others are open
++/// after one round trip, and so is a new one in place of a late one.
++const OPENS_WITHIN: Duration = Duration::from_millis(450);
++const LATE_TRIES: usize = 5;
++
++async fn open(address: &SocketAddr) -> io::Result<TcpStream> {
++    for _ in 0..LATE_TRIES {
++        match timeout(OPENS_WITHIN, TcpStream::connect(address)).await {
++            Ok(opened) => return opened,
++            Err(_) => warn!("the access point answers late, asking anew"),
++        }
++    }
++    // It is far away or the network is slow. A late connection is better than none.
++    TcpStream::connect(address).await
++}
++
+ pub async fn connect(host: &str, port: u16, proxy: Option<&Url>) -> io::Result<TcpStream> {
+     let socket = if let Some(proxy_url) = proxy {
+         info!("Using proxy \"{proxy_url}\"");
+@@ -28,7 +49,7 @@ pub async fn connect(host: &str, port: u16, proxy: Option<&Url>) -> io::Result<T
+             )
+         })?;
+ 
+-        TcpStream::connect(&socket_addr).await?
++        open(&socket_addr).await?
+     };
+     Ok(socket)
+ }

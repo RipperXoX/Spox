@@ -41,6 +41,8 @@ const TAKEOVER_GRACE: Duration = Duration::from_secs(15);
 /// About one in ten connections to Spotify's access point opens half a second late. Those still
 /// answer at first but go dead within four seconds, which only shows when something is sent.
 /// librespot sends nothing before the first song, so that song was lost.
+///
+/// `librespot.patch` opens another one in place of a late one. This finds what still gets through.
 const TEST_DELAYS: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(5)];
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 const LOOK_EVERY_AT_FIRST: Duration = Duration::from_millis(500);
