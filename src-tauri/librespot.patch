@@ -600,3 +600,93 @@ index 333678f..5579c82 100644
  
                  session
                      .0
+diff --git a/core/Cargo.toml b/core/Cargo.toml
+--- a/core/Cargo.toml
++++ b/core/Cargo.toml
+@@ -31,20 +31,17 @@
+ default = ["native-tls"]
+ native-tls = [
+     "dep:hyper-tls",
+-    "hyper-proxy2/tls",
+     "librespot-oauth/native-tls",
+     "tokio-tungstenite/native-tls",
+ ]
+ rustls-tls-native-roots = [
+     "__rustls",
+-    "hyper-proxy2/rustls",
+     "hyper-rustls/native-tokio",
+     "librespot-oauth/rustls-tls-native-roots",
+     "tokio-tungstenite/rustls-tls-native-roots",
+ ]
+ rustls-tls-webpki-roots = [
+     "__rustls",
+-    "hyper-proxy2/rustls-webpki",
+     "hyper-rustls/webpki-tokio",
+     "librespot-oauth/rustls-tls-webpki-roots",
+     "tokio-tungstenite/rustls-tls-webpki-roots",
+@@ -115,10 +112,6 @@
+     "http2",
+ ]
+ 
+-[dependencies.hyper-proxy2]
+-version = "0.1"
+-default-features = false
+-
+ [dependencies.hyper-rustls]
+ version = "0.27"
+ features = [
+diff --git a/core/src/http_client.rs b/core/src/http_client.rs
+--- a/core/src/http_client.rs
++++ b/core/src/http_client.rs
+@@ -9,10 +9,9 @@
+     Quota, RateLimiter, clock::MonotonicClock, middleware::NoOpMiddleware,
+     state::keyed::DefaultKeyedStateStore,
+ };
+-use http::{Uri, header::HeaderValue};
++use http::header::HeaderValue;
+ use http_body_util::{BodyExt, Full};
+ use hyper::{HeaderMap, Request, Response, StatusCode, body::Incoming, header::USER_AGENT};
+-use hyper_proxy2::{Intercept, Proxy, ProxyConnector};
+ use hyper_util::{
+     client::legacy::{Client, ResponseFuture, connect::HttpConnector},
+     rt::TokioExecutor,
+@@ -92,7 +91,7 @@
+     }
+ }
+ 
+-type HyperClient = Client<ProxyConnector<HttpsConnector<HttpConnector>>, Full<bytes::Bytes>>;
++type HyperClient = Client<HttpsConnector<HttpConnector>, Full<bytes::Bytes>>;
+ 
+ pub struct HttpClient {
+     user_agent: HeaderValue,
+@@ -145,6 +144,11 @@
+     }
+ 
+     fn try_create_hyper_client(proxy_url: Option<&Url>) -> Result<HyperClient, Error> {
++        // Spox: no proxy for these requests. hyper-proxy2 needs an old rustls with known flaws.
++        if proxy_url.is_some() {
++            return Err(Error::unimplemented("HTTP requests through a proxy"));
++        }
++
+         // configuring TLS is expensive and should be done once per process
+ 
+         #[cfg(all(feature = "__rustls", not(feature = "native-tls")))]
+@@ -159,17 +163,9 @@
+         #[cfg(all(feature = "native-tls", not(feature = "__rustls")))]
+         let https_connector = HttpsConnector::new();
+ 
+-        // When not using a proxy a dummy proxy is configured that will not intercept any traffic.
+-        // This prevents needing to carry the Client Connector generics through the whole project
+-        let proxy = match &proxy_url {
+-            Some(proxy_url) => Proxy::new(Intercept::All, proxy_url.to_string().parse()?),
+-            None => Proxy::new(Intercept::None, Uri::from_static("0.0.0.0")),
+-        };
+-        let proxy_connector = ProxyConnector::from_proxy(https_connector, proxy)?;
+-
+         let client = Client::builder(TokioExecutor::new())
+             .http2_adaptive_window(true)
+-            .build(proxy_connector);
++            .build(https_connector);
+         Ok(client)
+     }
+ 
