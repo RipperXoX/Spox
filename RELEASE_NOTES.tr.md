@@ -1,10 +1,18 @@
-## Spox v__VERSION__ — Çok Daha Hafif
+## Spox v__VERSION__ — Açılır Açılmaz Hazır
+
+### Yenilikler
+- **İndirilen Listeler Güncel Kalıyor:** İndirdiğin bir listeye eklediğin şarkı artık kendiliğinden iniyor. Telefondan eklediklerin de listeyi Spox'ta açınca iniyor.
+- **Beğenilenleri Oynat:** Beğenilen Şarkılar sayfasına oynat ve karıştır tuşları geldi. Bir tür ya da ruh hali seçiliyse oynat yalnızca o şarkıları çalıyor.
 
 ### İyileştirmeler
-- **Daha Az İşlemci ve Ekran Kartı:** Müzik çalarken sözler, arkadaşlar ve oynatıcıdaki su, ekranın izin verdiği kadar sık, saniyede 180 kereye kadar çiziliyordu. Artık hepsi sakin, ortak bir ritimle hareket ediyor. 180 Hz bir ekranda ölçüldüğünde işlemci yükü yaklaşık %4,5'ten %1-2'ye, ekran kartı yükü %4'e yakınken %1'in altına indi. Kazancın bilgisayarına ve ekranına göre değişir.
-- **Arka Planda Sessiz:** Windows'ta Spox simge durumundayken ya da başka pencerelerin arkasındayken bile çizmeye devam ediyordu. Artık kimse görmüyorken her şey duruyor, müzik çalmayı sürdürüyor. Geri döndüğünde yarım saniye içinde yeniden hareketleniyor.
-- **Daha Hafif Tam Ekran:** Tam ekran oynatıcının arkasında gezen renkler işlemciyi daha az yoruyor.
+- **Ana Sayfa Hemen Geliyor:** Ana sayfa artık Spotify'ı beklemiyor. Spox bildiklerini hemen gösteriyor, bağlantıyı bu sırada kuruyor. Ölçümde 4-5 saniye yerine 0,7 saniyede geldi.
+- **Açılışta Müzik Kesilmiyor:** Spotify'a açılan bazı bağlantılar açılıştan birkaç saniye sonra ölüyor ve müziği kesiyordu. Spox bunları artık daha açılırken fark edip yenisini kuruyor.
+- **Daha Güvenli:** Bilinen güvenlik açıkları olan eski bir kütüphane çıkarıldı. Spox'un içinde geliyordu ama kullanılmıyordu.
+
+### Düzeltmeler
+- Sıraya eklediğin liste çalmaya başlayınca artık önceki liste değil, o liste çalıyor görünüyor.
+- Spotify onayı biraz geciktirdiğinde haksız yere çıkan "Sıraya eklenemedi" yazısı giderildi.
+- Spotify'daki listesi artık var olmayan bir akıllı liste, oraya yazmaya çalışmayı bırakıyor. İstediğin zaman yeniden bağlayabilirsin.
 
 ### Bilmen gerekenler
-- Spox arka planda yalnızca tamamen örtüldüğünde dinlenir. Bir kenarı görünüyorsa hareket etmeye devam eder.
-- Küçük çubuklar, arkadaşların çevresindeki halka ve su, eskisine göre biraz daha büyük adımlarla hareket eder.
+- Yeni şarkılar yalnızca bütün olarak indirdiğin ve sonradan silmediğin listelerde kendiliğinden iner.

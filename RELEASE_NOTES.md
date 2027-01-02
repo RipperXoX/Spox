@@ -1,10 +1,18 @@
-## Spox v__VERSION__ — Much Lighter
+## Spox v__VERSION__ — Ready at Once
+
+### New
+- **Downloaded Playlists Keep Up:** A song you add to a downloaded playlist is now downloaded as well. Songs you add on your phone follow when you open the playlist in Spox.
+- **Play Liked Songs:** The Liked Songs page has buttons to play and to shuffle. With a genre or mood chosen, play starts only those songs.
 
 ### Improvements
-- **Less CPU and Graphics Card:** While music played, lyrics, friends and the water in the player were drawn as often as the screen allows, up to 180 times a second. They now move on one calm beat. Measured on a 180 Hz screen, the processor load fell from about 4.5% to 1-2%, and the graphics card from almost 4% to under 1%. How much you gain depends on your computer and screen.
-- **Quiet in the Background:** On Windows, Spox kept drawing even when it was minimized or behind other windows. Now everything stands still while nobody can see it, and the music goes on. When you come back, it moves again within half a second.
-- **Lighter Full Screen:** The colours that drift behind the full screen player need less of the processor.
+- **Home at Once:** The home page no longer waits for Spotify. It shows what Spox already knows and connects meanwhile. Measured, it was there after 0.7 seconds instead of 4 to 5.
+- **No More Break After the Start:** Some connections to Spotify went dead a few seconds after the start and cut off the music. Spox now notices them while they open and takes another one.
+- **Safer:** An old library with known security flaws is gone. Spox came with it but did not use it.
+
+### Fixes
+- When a playlist from the queue plays, that playlist is shown as playing, and not the one before it.
+- "Could not be added to the queue" no longer appears when Spotify only takes a little longer to confirm.
+- A smart list whose playlist no longer exists on Spotify stops trying to write to it. You can link it again at any time.
 
 ### Good to know
-- Spox only rests in the background when it is fully covered. If an edge of it can be seen, it keeps moving.
-- The small bars, the ring around friends and the water move in slightly larger steps than before.
+- New songs are only downloaded for playlists that you downloaded as a whole and have not deleted since.
