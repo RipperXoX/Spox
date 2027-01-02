@@ -12,6 +12,7 @@
 <script lang="ts">
   import { getAudioLevels, type AudioLevels } from "../ipc/commands";
   import { MusicMood } from "../musicMood";
+  import { sight } from "../sight.svelte";
   import type { Rgb } from "../softLight";
   import { appState } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -30,7 +31,7 @@
   ];
 
   let canvas = $state<HTMLCanvasElement | null>(null);
-  const playing = $derived(Boolean(spotifyStore.playback?.isPlaying));
+  const playing = $derived(Boolean(spotifyStore.playback?.isPlaying) && !sight.hidden);
   const uri = $derived(spotifyStore.playback?.track?.uri);
   const dark = $derived(onDark || !appState.isLight);
   const colors = $derived.by(() => {

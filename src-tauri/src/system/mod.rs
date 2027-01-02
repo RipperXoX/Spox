@@ -14,6 +14,8 @@ pub mod game;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod shortcuts;
+#[cfg(any(windows, test))]
+pub mod sight;
 pub mod sleep_timer;
 #[cfg(target_os = "windows")]
 mod taskbar;

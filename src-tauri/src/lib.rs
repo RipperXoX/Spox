@@ -242,6 +242,8 @@ pub fn run() {
             tauri::async_runtime::spawn(extras::lastfm::keep_sending(handle.clone()));
             tauri::async_runtime::spawn(extras::kick::keep_looking(handle.clone()));
             tauri::async_runtime::spawn(system::game::watch(handle.clone()));
+            #[cfg(windows)]
+            tauri::async_runtime::spawn(system::sight::watch(handle.clone()));
 
             Ok(())
         })

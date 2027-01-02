@@ -3,6 +3,7 @@
   import { t } from "../i18n";
   import { getLyrics, type LyricsResult } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { sight } from "../sight.svelte";
   import { appState } from "../stores/app.svelte";
   import Icon from "./Icon.svelte";
   import SungLine from "./SungLine.svelte";
@@ -71,7 +72,7 @@
     if (idx < 0) return;
     const el = lineEls[idx];
     if (el) {
-      el.scrollIntoView({ behavior: appState.calm ? "auto" : "smooth", block: "center" });
+      el.scrollIntoView({ behavior: appState.calm || sight.hidden ? "auto" : "smooth", block: "center" });
     }
   });
 </script>

@@ -5,6 +5,7 @@ import {
   setWebSdkState,
   syncOsMedia,
 } from "../ipc/commands";
+import { sight } from "../sight.svelte";
 import { appState } from "../stores/app.svelte";
 import { sleepTimer } from "../stores/sleepTimer.svelte";
 import { privateSession } from "../stores/privateSession.svelte";
@@ -40,7 +41,7 @@ export function followPlayback(isSeeking: () => boolean) {
   $effect(() => {
     const isPlaying = Boolean(spotifyStore.playback?.isPlaying);
     if (!isPlaying) return;
-    const stepMs = appState.calm ? 1000 : 400;
+    const stepMs = appState.calm || sight.hidden ? 1000 : 400;
     let lastTick = performance.now();
     let id: ReturnType<typeof setInterval> | null = null;
 

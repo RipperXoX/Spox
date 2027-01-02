@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { getLyrics, type LyricsResult, type TrackItem } from "../ipc/commands";
   import { spotifyStore } from "../stores/spotify.svelte";
+  import { sight } from "../sight.svelte";
   import { appState } from "../stores/app.svelte";
   import AudioFlowBackground from "./AudioFlowBackground.svelte";
   import Icon from "./Icon.svelte";
@@ -150,7 +151,7 @@
     // In another size of the panel the line is somewhere else at once, there is nothing to follow.
     const resized = size !== centeredIn;
     centeredIn = size;
-    el.scrollIntoView({ behavior: resized || appState.calm ? "auto" : "smooth", block: "center" });
+    el.scrollIntoView({ behavior: resized || appState.calm || sight.hidden ? "auto" : "smooth", block: "center" });
   });
 
   function pauseAutoScrollBriefly() {

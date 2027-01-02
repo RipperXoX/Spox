@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { sight } from "../sight.svelte";
   import { mixScenes, paint, type Scene } from "../softLight";
 
   interface Props {
@@ -13,7 +14,9 @@
 
   const CHANGE_MS = 1000;
   /// While something changes, fewer pixels are enough. The still picture is then painted sharp.
-  const ROUGH = 5;
+  const ROUGH = 7;
+  /// The lights wander so slowly that more pictures would not be seen. Each one is painted by the CPU.
+  const WANDER_MS = 125;
   const MOST_PIXELS = 2_600_000;
 
   let canvas = $state<HTMLCanvasElement>();
@@ -46,7 +49,7 @@
     if (!canvas) return;
     const target = scene;
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const wanders = moving && !calm;
+    const wanders = moving && !calm && !sight.hidden;
     const from = untrack(() => shown);
     const changes = from !== null && from.lights.length === target.lights.length && !calm;
     const start = performance.now();
@@ -60,7 +63,7 @@
       shown = part < 1 ? mixScenes(from!, target, part * part * (3 - 2 * part)) : target;
       const goesOn = part < 1 || wanders;
       if (!document.hidden) draw(wander(shown), goesOn);
-      if (goesOn) timer = setTimeout(step, part < 1 ? 33 : 80);
+      if (goesOn) timer = setTimeout(step, part < 1 ? 33 : WANDER_MS);
     };
     step();
 

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { cachedCoverUrl, getLyrics, isTauriRuntime, type LyricsResult } from "../ipc/commands";
+  import { sight } from "../sight.svelte";
   import { appState, FULLSCREEN_BACKGROUNDS } from "../stores/app.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
   import { IS_MAC } from "../platform";
@@ -191,7 +192,7 @@
       const sameLayout = lastScrolled.startsWith(`${showCover}:`);
       lastScrolled = place;
       lineEls[idx]?.scrollIntoView({
-        behavior: appState.calm || !sameLayout ? "auto" : "smooth",
+        behavior: appState.calm || sight.hidden || !sameLayout ? "auto" : "smooth",
         block: "center",
       });
     }

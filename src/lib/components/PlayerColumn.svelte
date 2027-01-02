@@ -5,6 +5,7 @@
   import { cachedCoverUrl } from "../ipc/commands";
   import { withKeys } from "../shortcuts";
   import { appState } from "../stores/app.svelte";
+  import { sight } from "../sight.svelte";
   import { look } from "../stores/look.svelte";
   import { sleepTimer } from "../stores/sleepTimer.svelte";
   import { spotifyStore } from "../stores/spotify.svelte";
@@ -44,6 +45,13 @@
   const playing = $derived(Boolean(spotifyStore.playback?.isPlaying));
   const shownMs = $derived(seeking ? draftMs : (spotifyStore.playback?.progressMs ?? 0));
   const filled = $derived(duration > 0 ? Math.min(1, Math.max(0, shownMs / duration)) : 0);
+  /** Another song, or another place in it. */
+  let jumps = $state(false);
+  let before = 0;
+  $effect.pre(() => {
+    jumps = Math.abs(filled - before) > 0.02;
+    before = filled;
+  });
   const liked = $derived(track ? spotifyStore.isTrackLiked(track.id) : false);
   const lyricsOpen = $derived(look.isOpen("lyrics"));
 
@@ -118,10 +126,10 @@
 >
   <GlassLens solid={appState.calm} />
 
-  <div class="water {seeking ? 'held' : ''}" style="transform: translateY({(1 - filled) * 100}%);" aria-hidden="true">
+  <div class="water {jumps && !seeking ? 'jumps' : ''}" style="transform: translateY({(1 - filled) * 100}%);" aria-hidden="true">
     {#if filled > 0}
       <div class="sway" style="transform: translateY({-sway.lift}px) skewY({sway.tilt}deg) scaleY({sway.chop});">
-        <div class="surface {playing ? '' : 'calm'} {look.still ? '' : 'flows'}">
+        <div class="surface {playing ? '' : 'calm'} {look.still || sight.hidden ? '' : 'flows'}">
           {#each WAVES as { line, back } (back)}
             <svg class={back ? "back" : ""} style="top: -{LEVEL_PX}px; width: {GLASS_PX * 2}px;">
               <defs>
@@ -377,10 +385,10 @@
     inset: 0;
     pointer-events: none;
     color: var(--spox-accent);
-    transition: transform 1s linear;
   }
-  .water.held {
-    transition: none;
+  /* Only then: the level rises all the time, and a transition would never end. */
+  .water.jumps {
+    transition: transform 350ms ease-out;
   }
   .sway,
   .surface {
@@ -399,11 +407,13 @@
     left: 0;
     height: 4000px;
   }
+  /* In steps of 1/15 s, see beat.ts. */
   .flows svg {
-    animation: flow 4.2s linear infinite;
+    animation: flow 4.2s steps(63) infinite;
   }
   .flows svg.back {
     animation-duration: 6.4s;
+    animation-timing-function: steps(96);
     animation-direction: reverse;
   }
   @keyframes flow {

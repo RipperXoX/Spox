@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { LyricLine } from "../ipc/commands";
+  import { QUICK_MS } from "../beat";
+  import { sight } from "../sight.svelte";
   import { EARLY_MS } from "../sungLine.svelte";
   import { appState } from "../stores/app.svelte";
 
@@ -23,7 +25,7 @@
   /** The position only comes every now and then. Up to this it is just late. */
   const DRIFT_MS = 120;
 
-  const words = $derived(active && !appState.calm && line.words?.length ? line.words : null);
+  const words = $derived(active && !appState.calm && !sight.hidden && line.words?.length ? line.words : null);
 
   // The browser fills the words by itself from this moment on, so nothing has to run for each frame.
   let start = $state.raw({ at: 0, now: 0, turn: 0 });
@@ -39,19 +41,21 @@
     });
   });
 
-  // A pause stops the filling where it is. The clock has to stand still as well.
+  // A pause stops the filling where it is. The clock has to stand still as well. Out of sight nothing
+  // fills, and it begins anew after that.
   $effect(() => {
-    void playing;
+    void [playing, sight.hidden];
     untrack(() => {
       if (start.turn > 0) start = { at: progressMs, now: performance.now(), turn: start.turn + 1 };
     });
   });
 
-  function lengthOf(index: number): number {
+  /** In steps of the beat. */
+  function stepsOf(index: number): number {
     const from = line.words![index].timeMs;
     // The next line comes a little early, and the last word has to be full by then.
     const to = line.words![index + 1]?.timeMs ?? (nextMs ? nextMs - EARLY_MS - 60 : from + LONGEST_WORD_MS);
-    return Math.max(80, Math.min(LONGEST_WORD_MS, to - from));
+    return Math.round(Math.max(80, Math.min(LONGEST_WORD_MS, to - from)) / QUICK_MS);
   }
 </script>
 
@@ -59,5 +63,5 @@
     >{#key start.turn}{#each line.words as word, i (i)}<span
           class="spox-word"
           style={words && start.turn > 0
-            ? `animation-duration: ${lengthOf(i)}ms; animation-delay: ${word.timeMs - start.at}ms; animation-play-state: ${playing ? "running" : "paused"};`
+            ? `animation-duration: ${stepsOf(i) * QUICK_MS}ms; animation-timing-function: steps(${stepsOf(i)}); animation-delay: ${word.timeMs - start.at}ms; animation-play-state: ${playing ? "running" : "paused"};`
             : undefined}>{word.text}</span>{/each}{/key}</span>{:else}{line.text || pause}{/if}
